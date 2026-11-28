@@ -15,6 +15,8 @@ import { useToast } from "@/hooks/use-toast";
 import { clearAllPersistedCheckoutCoupons } from "@/lib/checkoutCoupon";
 import { fetchSameOrigin, fetchSameOriginJson, queryClient } from "@/lib/queryClient";
 import { usePlatformSettings } from "@/hooks/usePlatformSettings";
+import { useMobileDevice } from "@/hooks/useMobileDevice";
+import MobileOrderPlaced from "@/pages/mobile/MobileOrderPlaced";
 
 interface Order {
   id: string;
@@ -34,7 +36,8 @@ export default function PaymentSuccess() {
   const [, navigate] = useLocation();
   const { formatPrice } = useLanguage();
   const { toast } = useToast();
-  const { logo, platformName, contactEmail, contactPhone } = usePlatformSettings();
+  const { logo, platformName, contactEmail, contactPhone, isExternalRiderSystemEnabled } = usePlatformSettings();
+  const { isMobile } = useMobileDevice();
   const cleanupCompletedRef = useRef(false);
   const [generatingPdf, setGeneratingPdf] = useState(false);
   const orderId =
@@ -117,11 +120,8 @@ export default function PaymentSuccess() {
 
     cleanupCompletedRef.current = true;
       clearAllPersistedCheckoutCoupons();
-      queryClient.setQueryData(["/api/cart"], []);
-      void fetchSameOrigin("/api/cart", {
-        method: "DELETE",
-        credentials: "include",
-      }).catch(() => {});
+      // The server removes only the bought cart rows after payment; unticked
+      // items stay in the cart, so the cart is refreshed rather than emptied.
       void queryClient.invalidateQueries({ queryKey: ["/api/cart"] });
       void queryClient.refetchQueries({ queryKey: ["/api/cart"], type: "active" });
       if (typeof window !== "undefined") {
@@ -227,6 +227,10 @@ export default function PaymentSuccess() {
         </Card>
       </div>
     );
+  }
+
+  if (isMobile) {
+    return <MobileOrderPlaced order={order as any} externalMode={isExternalRiderSystemEnabled} />;
   }
 
   return (

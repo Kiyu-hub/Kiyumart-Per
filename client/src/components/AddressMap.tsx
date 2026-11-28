@@ -26,9 +26,15 @@ type Props = {
   className?: string;
   selectedCoordinates?: [number, number] | null;
   hideCurrentLocationButton?: boolean;
+  /** Phone delivery page: the map only shows the chosen point (no dragging, no tapping, no movable pin). */
+  staticView?: boolean;
+  /** Ask for the device location when the map opens (default true, as on desktop). */
+  autoLocate?: boolean;
+  /** Map height in pixels (default 260). */
+  height?: number;
 };
 
-export default function AddressMap({ address, onAddressChange, onLocationChange, className, selectedCoordinates = null, hideCurrentLocationButton = false }: Props) {
+export default function AddressMap({ address, onAddressChange, onLocationChange, className, selectedCoordinates = null, hideCurrentLocationButton = false, staticView = false, autoLocate = true, height = 260 }: Props) {
   const { toast } = useToast();
   const [position, setPosition] = useState<[number, number] | null>(null);
   const [searching, setSearching] = useState(false);
@@ -248,6 +254,7 @@ export default function AddressMap({ address, onAddressChange, onLocationChange,
   }
 
   useEffect(() => {
+    if (!autoLocate) return;
     requestCurrentLocation("auto");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -468,16 +475,19 @@ export default function AddressMap({ address, onAddressChange, onLocationChange,
 
   return (
     <div className={className}>
-      <div style={{ height: 260 }} className="rounded-xl overflow-hidden border border-white/10 bg-slate-950/60 relative shadow-[0_18px_40px_rgba(0,0,0,0.18)]">
+      <div style={{ height }} className="rounded-xl overflow-hidden border border-white/10 bg-slate-950/60 relative shadow-[0_18px_40px_rgba(0,0,0,0.18)]">
         <MapContainer
           center={(position as LatLngExpression) || ghanaCenter}
           zoom={position ? 16 : 7}
           minZoom={6}
           maxZoom={19}
           style={{ height: "100%", width: "100%" }}
-          scrollWheelZoom
-          dragging
-          doubleClickZoom
+          scrollWheelZoom={!staticView}
+          dragging={!staticView}
+          touchZoom={!staticView}
+          doubleClickZoom={!staticView}
+          boxZoom={!staticView}
+          keyboard={!staticView}
           zoomControl
           attributionControl
           maxBounds={[[GH_BOUNDS.south, GH_BOUNDS.west], [GH_BOUNDS.north, GH_BOUNDS.east]]}
@@ -497,14 +507,14 @@ export default function AddressMap({ address, onAddressChange, onLocationChange,
           ) : (
             <MapTileLayer presetId="esri_satellite" />
           )}
-          <MapEvents />
+          {!staticView && <MapEvents />}
           <RecenterMap pos={position} />
           {position && (
             <Marker
               ref={markerRef}
               position={position}
               icon={markerIcon}
-              draggable
+              draggable={!staticView}
               eventHandlers={{
                 dragend: (event) => {
                   const marker = event.target;
@@ -522,7 +532,7 @@ export default function AddressMap({ address, onAddressChange, onLocationChange,
                 <div className="text-sm">
                   <div className="font-semibold">Delivery Location</div>
                   <div className="text-muted-foreground truncate">{shortAddress(address) || "Selected location"}</div>
-                  <div className="mt-1 text-xs text-muted-foreground">Drag the pin or tap the map to refine the drop-off point.</div>
+                  {!staticView && <div className="mt-1 text-xs text-muted-foreground">Drag the pin or tap the map to refine the drop-off point.</div>}
                 </div>
               </Popup>
             </Marker>

@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useMemo } from "react";
 import { useLocation } from "wouter";
-import { useQuery, useMutation } from "@tanstack/react-query";
+import { useQuery, useQueries, useMutation } from "@tanstack/react-query";
 import { fetchSameOrigin, fetchSameOriginJson, queryClient } from "@/lib/queryClient";
 import { useAuth } from "@/lib/auth";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -14,6 +14,16 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ArrowLeft, Package, Bike, Building2, CreditCard, Landmark, Loader2, LockKeyhole, MapPin, ShieldCheck, Smartphone, Tag } from "lucide-react";
 import AddressMap from "@/components/AddressMap";
+import { useMobileDevice } from "@/hooks/useMobileDevice";
+import { useSubpageDark } from "@/components/mobile/MobileSubpage";
+import MobileCheckout, { type CheckoutShopGroup } from "@/pages/mobile/MobileCheckout";
+import MobileDeliveryDetails from "@/pages/mobile/MobileDeliveryDetails";
+import {
+  composeDeliveryAddress,
+  readSavedMobileDelivery,
+  writeSavedMobileDelivery,
+  type SavedMobileDelivery,
+} from "@/lib/deliveryLocation";
 import { useToast } from "@/hooks/use-toast";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { usePlatformSettings } from "@/hooks/usePlatformSettings";
@@ -189,6 +199,37 @@ export default function CheckoutConnected() {
   const checkoutSubmissionLockedRef = useRef(false);
   const pendingMapLocationRef = useRef<{ lat: number; lng: number } | null>(null);
   const checkoutDraftStorageKey = user?.id ? `${CHECKOUT_DRAFT_STORAGE_PREFIX}.${user.id}` : null;
+  // Phone checkout (approved design 28 Nov 2026): its own screens on top of the same checkout state.
+  const { isMobile } = useMobileDevice();
+  const isDarkMobile = useSubpageDark();
+  const [mobileScreen, setMobileScreen] = useState<"checkout" | "details">("checkout");
+  const [mobileDetails, setMobileDetails] = useState<SavedMobileDelivery | null>(null);
+  // "Pick up at the shop" — collect from the seller instead of an admin pickup point.
+  const [pickupAtShop, setPickupAtShop] = useState(false);
+
+  function applyMobileDelivery(value: SavedMobileDelivery) {
+    suppressNextSuggestionLookupRef.current = true;
+    if (value.method === "pickup") {
+      setDeliveryMethod("pickup");
+      setSelectedPickupStationId(value.pickupAtShop ? "" : value.pickupStationId);
+      setPickupAtShop(value.pickupAtShop);
+    } else if (value.method === "rider") {
+      setDeliveryMethod("rider");
+      setSelectedZoneId(value.zoneId);
+      setPickupAtShop(false);
+    } else {
+      setDeliveryMethod("rider");
+      setExternalDeliveryType(value.method === "bus" ? "bus" : "third_party");
+      setPickupAtShop(false);
+    }
+    setDeliveryPhone(value.phone);
+    if (value.method !== "pickup") {
+      setDeliveryAddress(composeDeliveryAddress(value));
+      setDeliveryLat(value.lat);
+      setDeliveryLng(value.lng);
+    }
+    setMobileDetails(value);
+  }
 
   useEffect(() => {
     if (!isAuthenticated && !authLoading) {
@@ -363,6 +404,16 @@ export default function CheckoutConnected() {
     selectedPickupStationId,
     selectedZoneId,
   ]);
+
+  // Phone: bring back the delivery details saved on this device, once settings are known.
+  useEffect(() => {
+    if (!isMobile || !user?.id || !hasResolvedSettings || mobileDetails) return;
+    const saved = readSavedMobileDelivery(user.id);
+    if (!saved) return;
+    const fitsMode = isExternalRiderSystemEnabled ? saved.method !== "rider" : saved.method === "rider" || saved.method === "pickup";
+    if (fitsMode) applyMobileDelivery(saved);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isMobile, user?.id, hasResolvedSettings, isExternalRiderSystemEnabled]);
 
   useEffect(() => {
     const savedPhone = String(profile?.phone || user?.phone || "").trim();
@@ -751,6 +802,17 @@ export default function CheckoutConnected() {
   });
   const offeredCoupons = availableCoupons.filter((c) => c.sellerId && sellersWithoutCoupon.includes(c.sellerId));
 
+  // Shop names and locations for the phone checkout (public store fields only).
+  const shopStoreQueries = useQueries({
+    queries: cartSellerIds.map((sellerId) => ({
+      queryKey: ["/api/stores/by-seller", sellerId],
+      enabled: isMobile,
+      staleTime: 5 * 60_000,
+      retry: false,
+      queryFn: () => fetchSameOriginJson<{ name?: string; location?: string | null }>(`/api/stores/by-seller/${encodeURIComponent(sellerId)}`),
+    })),
+  });
+
   // Bring back coupons applied in the cart (or earlier at checkout) that still fit.
   useEffect(() => {
     if (!user?.id) return;
@@ -963,7 +1025,7 @@ export default function CheckoutConnected() {
       return false;
     }
 
-    if (deliveryMethod === "pickup" && pickupStations.length > 0 && !selectedPickupStationId) {
+    if (deliveryMethod === "pickup" && pickupStations.length > 0 && !selectedPickupStationId && !pickupAtShop) {
       toast({
         title: "Missing Information",
         description: "Please choose a pickup station",
@@ -1052,6 +1114,88 @@ export default function CheckoutConnected() {
     if (!isValid) return;
     setIsPaymentReviewOpen(true);
   };
+
+  if (isMobile) {
+    const shops = cartSellerIds.map((sellerId, index) => {
+      const store = shopStoreQueries[index]?.data;
+      return { sellerId, name: String(store?.name || "Shop"), location: store?.location ? String(store.location) : null };
+    });
+    if (mobileScreen === "details") {
+      return (
+        <MobileDeliveryDetails
+          isDark={isDarkMobile}
+          externalMode={isExternalRiderSystemEnabled}
+          showMap={showCheckoutDeliveryMap}
+          initial={mobileDetails}
+          defaultPhone={deliveryPhone || String(profile?.phone || user?.phone || "")}
+          pickupStations={pickupStations}
+          zones={deliveryZones}
+          deliveryFeeCommission={Number((settings as any)?.deliveryFeeCommission ?? 0)}
+          shops={shops}
+          formatPrice={formatPrice}
+          onBack={() => setMobileScreen("checkout")}
+          onSave={(value) => {
+            applyMobileDelivery(value);
+            writeSavedMobileDelivery(user?.id, value);
+            setMobileScreen("checkout");
+            window.scrollTo(0, 0);
+          }}
+        />
+      );
+    }
+    const groups: CheckoutShopGroup[] = shops.map((shop) => {
+      const applied = appliedCoupons.find((entry) => entry.sellerId === shop.sellerId);
+      const appliedAmount = couponDiscountBySeller.get(shop.sellerId) || 0;
+      const offer = !applied ? offeredCoupons.find((coupon) => coupon.sellerId === shop.sellerId) : undefined;
+      return {
+        ...shop,
+        lines: itemsWithProducts
+          .filter((item) => item.product?.sellerId === shop.sellerId)
+          .map((item) => {
+            const imageIndex = Number(item.selectedImageIndex) || 0;
+            const images = Array.isArray(item.product!.images) ? item.product!.images : [];
+            return {
+              id: item.id,
+              name: item.product!.name,
+              image: images[imageIndex] || images[0] || null,
+              option: [item.selectedSize ? `Size ${item.selectedSize}` : "", item.selectedColor || ""].filter(Boolean).join(" · "),
+              quantity: item.quantity,
+              lineTotal: getCurrentSellingPrice(item.product!) * item.quantity,
+            };
+          }),
+        coupon: applied && appliedAmount > 0 ? { code: String(applied.coupon.code), amount: appliedAmount } : null,
+        onRemoveCoupon: applied ? () => removeAppliedCoupon(shop.sellerId) : undefined,
+        offer: offer
+          ? {
+              code: offer.code,
+              label: `${offer.code} · ${offer.discountType === "percentage" ? `${offer.discountValue}% off` : `${formatPrice(parseFloat(offer.discountValue))} off`} this shop`,
+              onApply: () => handleQuickApplyCoupon(offer),
+            }
+          : null,
+      };
+    });
+    return (
+      <MobileCheckout
+        isDark={isDarkMobile}
+        details={mobileDetails}
+        stationName={selectedPickupStation?.name || null}
+        groups={groups}
+        itemCount={itemsWithProducts.reduce((sum, item) => sum + item.quantity, 0)}
+        subtotal={subtotal}
+        couponTotal={couponDiscount}
+        deliveryFee={deliveryFee}
+        processingPercent={processingFeePercent}
+        processingFee={processingFee}
+        total={total}
+        busy={isInlinePaymentBusy || isRedirectingToSuccess}
+        busyLabel={isVerifyingInlinePayment || isRedirectingToSuccess ? "Confirming payment…" : "Opening Paystack…"}
+        formatPrice={formatPrice}
+        onBack={() => navigate("/cart")}
+        onEditDetails={() => { setMobileScreen("details"); window.scrollTo(0, 0); }}
+        onPay={() => void submitCheckoutForInlinePayment()}
+      />
+    );
+  }
 
   return (
     <div className="min-h-screen bg-background">

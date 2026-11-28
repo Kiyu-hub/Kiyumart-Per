@@ -29,6 +29,8 @@ import React from "react";
 // Bolt-style mobile tracker for food orders. Lazy-loaded so non-food / desktop
 // orders don't pay for it.
 const MobileFoodOrderTracking = lazyWithRetry(() => import("@/pages/mobile/MobileFoodOrderTracking"));
+// Phone tracker for shop orders (approved design 28 Nov 2026).
+const MobileOrderTracking = lazyWithRetry(() => import("@/pages/mobile/MobileOrderTracking"));
 
 interface Order {
   id: string;
@@ -104,7 +106,7 @@ export default function OrderTracking() {
   // mobile, and the order came from a food vendor / restaurant, defer to the
   // dedicated Bolt-style tracker instead of the generic timeline.
   const { isMobile: isMobileDevice } = useMobileDevice();
-  const { data: foodCheckOrder } = useQuery<{ storeId?: string | null; sellerId?: string | null } & Record<string, any>>({
+  const { data: foodCheckOrder, isLoading: foodCheckOrderLoading } = useQuery<{ storeId?: string | null; sellerId?: string | null } & Record<string, any>>({
     queryKey: ["/api/orders", requestedOrderId, "food-check"],
     queryFn: async () => {
       if (!requestedOrderId) return {} as any;
@@ -116,7 +118,7 @@ export default function OrderTracking() {
     staleTime: 30_000,
   });
   const foodCheckStoreId = foodCheckOrder?.storeId;
-  const { data: foodCheckStore } = useQuery<any | null>({
+  const { data: foodCheckStore, isLoading: foodCheckStoreLoading } = useQuery<any | null>({
     queryKey: ["/api/stores", foodCheckStoreId, "food-check"],
     queryFn: async () => {
       if (!foodCheckStoreId) return null;
@@ -132,6 +134,15 @@ export default function OrderTracking() {
     return (
       <React.Suspense fallback={null}>
         <MobileFoodOrderTracking />
+      </React.Suspense>
+    );
+  }
+  if (isMobileDevice && isSingleOrderMode) {
+    // Wait for the food check so the page doesn't flash the wrong tracker.
+    if (foodCheckOrderLoading || (foodCheckStoreId && foodCheckStoreLoading)) return null;
+    return (
+      <React.Suspense fallback={null}>
+        <MobileOrderTracking />
       </React.Suspense>
     );
   }
