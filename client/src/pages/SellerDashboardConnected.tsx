@@ -190,6 +190,43 @@ function safeNumber(value: unknown): number {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
+
+/** Plan name shown next to the shop status (same wording as the desktop header badge). */
+function getSellerPlanLabel(tier: any): string | null {
+  if (!tier) return null;
+  if (tier.isPremiumSeller || tier.sellerUpgradePlan === "plan_c") return "Plan C — Unlimited";
+  if (tier.sellerUpgradePlan === "plan_b" && !tier.planBExpired) return "Plan B — Monthly";
+  if (tier.sellerUpgradePlan === "plan_a") return "Plan A — Extra slots";
+  if (tier.sellerMonetizationEnabled) return "Basic Plan";
+  return null;
+}
+
+/** Listing-plan notice — same cases and wording as the desktop banner. */
+function getSellerTierNotice(tier: any): import("@/pages/mobile/MobileSellerDashboard").TierNotice | null {
+  if (!tier || !tier.sellerMonetizationEnabled) return null;
+  const { isPremiumSeller, sellerUpgradePlan, planBExpired, sellerBonusSlots, productCount, effectiveLimit, freeTierLimit } = tier;
+  const hasUnlimited = isPremiumSeller || sellerUpgradePlan === "plan_c" || (sellerUpgradePlan === "plan_b" && !planBExpired);
+  const limit = effectiveLimit > 0 ? effectiveLimit : null;
+  const remaining = limit !== null ? limit - productCount : null;
+  const atLimit = limit !== null && productCount >= limit;
+  const nearLimit = !atLimit && remaining !== null && remaining <= 3;
+  if (planBExpired) {
+    return { tone: "warn", title: "Plan B expired", text: "Your monthly unlimited plan has expired. Renew Plan B or upgrade to Plan C for permanent unlimited listings.", action: "Renew or upgrade" };
+  }
+  if (hasUnlimited) return null;
+  const planName = sellerUpgradePlan === "plan_a" ? `Plan A (${freeTierLimit} free + ${sellerBonusSlots} bonus)` : "Basic Plan";
+  if (atLimit) {
+    return { tone: "warn", title: "Listing limit reached", text: `You have listed ${productCount} of ${limit} products on your ${planName}. Upgrade to add more products.`, action: "Upgrade plan" };
+  }
+  if (nearLimit && remaining !== null) {
+    return { tone: "warn", title: remaining === 0 ? "No slots left" : `${remaining} listing slot${remaining !== 1 ? "s" : ""} remaining`, text: `You have used ${productCount} of ${limit} product slots on your ${planName}.`, action: "Upgrade plan" };
+  }
+  if (!sellerUpgradePlan && limit !== null) {
+    return { tone: "info", title: "Basic Plan", text: `${productCount} of ${limit} product${limit !== 1 ? "s" : ""} listed. Upgrade anytime for more slots or unlimited listings.`, action: "Upgrade" };
+  }
+  return null;
+}
+
 /**
  * Auth gate. Loading/redirect states are decided here so the dashboard below
  * always runs the same hooks in the same order (React requires this; an early
@@ -928,30 +965,51 @@ function SellerDashboardContent() {
 
   const { isMobile } = useMobileDevice();
   if (isMobile && activeItem === "dashboard") {
+    // Same data and rules as the desktop cards below (approved phone design, 29 Nov 2026).
+    const LOW_STOCK = 5;
+    const lowStock = safeProducts
+      .filter((pr) => pr.isActive && getProductRemainingStock(pr) <= LOW_STOCK && getProductRemainingStock(pr) >= 0)
+      .map((pr) => ({ name: pr.name, left: getProductRemainingStock(pr) }));
+    const storeAny = store as any;
     return (
-      <MobileSellerDashboard
-        user={{ name: user.name, profileImage: user.profileImage }}
-        stats={{
-          todayRevenue: 0,
-          totalRevenue: sellerEarnings ?? undefined,
-          pendingOrders,
-          totalOrders: sellerOrdersCount,
-          activeProducts: safeProducts.filter((p: any) => p.isActive).length,
-          totalProducts: safeProducts.length,
-          pendingPayouts: typeof analytics?.pendingPayoutValue === "number" ? analytics.pendingPayoutValue : 0,
-        }}
-        recentOrders={safeOrders.slice(0, 5).map((o: any) => ({
-          id: o.id,
-          orderNumber: o.orderNumber,
-          status: o.status,
-          // Orders store their total as `total` (was reading a non-existent field → "GHS NaN").
-          totalAmount: String(o.total ?? o.totalAmount ?? "0"),
-          createdAt: o.createdAt,
-          itemCount: o.items?.length,
-        }))}
-        isLoading={ordersLoading || productsLoading}
-        unreadCount={0}
-      />
+      <>
+        <MobileSellerDashboard
+          shopName={storeAny?.name || (sellerProfile as any)?.storeName || user.name}
+          logo={storeAny?.logo || null}
+          storeId={storeAny?.id || null}
+          planLabel={getSellerPlanLabel(tierInfo)}
+          metrics={visibleMetrics}
+          netEarnings={netPayout}
+          formatPrice={formatPrice}
+          actionOrders={displayedRecentOrders.map((o) => ({
+            id: o.id,
+            orderNumber: o.orderNumber,
+            status: o.status,
+            paymentStatus: o.paymentStatus,
+            total: safeNumber(o.total),
+            createdAt: o.createdAt,
+            deliveryMethod: o.deliveryMethod,
+          }))}
+          ordersLoading={shouldShowRecentOrdersLoading}
+          needsPayoutSetup={Boolean(store) && !hasCompletePayoutSetup}
+          storeMissing={!store && Boolean(user?.isApproved)}
+          refreshingStore={isStoreRefreshing}
+          onRefreshStore={() => { void Promise.all([refetchStore(), refetchSellerProfile()]); }}
+          lowStock={lowStock}
+          tierNotice={justUpgraded ? null : getSellerTierNotice(tierInfo)}
+          onUpgrade={handleUpgrade}
+        />
+        <SellerUpgradeModal
+          open={showUpgradeModal}
+          onClose={() => setShowUpgradeModal(false)}
+          onUpgraded={() => {
+            prevPlanRef.current = tierInfo?.sellerUpgradePlan ?? null;
+            setJustUpgraded(true);
+            setShowUpgradeModal(false);
+            queryClient.invalidateQueries({ queryKey: ["/api/seller/tier-info"] });
+          }}
+        />
+      </>
     );
   }
 
