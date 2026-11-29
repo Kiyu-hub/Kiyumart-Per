@@ -41,7 +41,7 @@ export default function MobileApplicationStatus({ info }: { info: ApplicationSta
   const how = info.preferredContact === "WhatsApp" ? "WhatsApp" : info.preferredContact === "Email" ? "email" : "a call";
   const contactLine = interview
     ? `Your interview is set for ${formatWhen(info.interviewAt) || "a time our team shared with you"}. Please keep your phone close.`
-    : `We may reach you by ${how}${info.phone ? ` on ${info.phone}` : ""} for a short chat or extra checks, such as more photos or a video call.`;
+    : `We may reach you by ${how}${info.phone ? ` on ${info.phone}` : ""} for a short chat or extra checks.`;
 
   // done = finished, now = in progress, next = not started
   const steps: { title: string; text: string; state: "done" | "now" | "next" }[] = [
