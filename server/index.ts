@@ -188,14 +188,15 @@ app.use(helmet({
   contentSecurityPolicy: process.env.NODE_ENV === 'production' ? {
     directives: {
       defaultSrc: ["'self'"],
-      scriptSrc: ["'self'", "'unsafe-inline'", "https://api.mapbox.com", "https://meet.jit.si"],
+      // Paystack: the official inline popup frames checkout.paystack.com and may load js.paystack.co.
+      scriptSrc: ["'self'", "'unsafe-inline'", "https://api.mapbox.com", "https://meet.jit.si", "https://js.paystack.co"],
       styleSrc: ["'self'", "'unsafe-inline'", "https://api.mapbox.com", "fonts.googleapis.com", "https://meet.jit.si"],
       imgSrc: ["'self'", "data:", "https:", "blob:"],
       fontSrc: ["'self'", "fonts.gstatic.com"],
       connectSrc: ["'self'", "https:", "wss:", "https://meet.jit.si", "wss://meet.jit.si"],
       workerSrc: ["'self'", "blob:"],
-      childSrc: ["'self'", "blob:", "https://meet.jit.si"],
-      frameSrc: ["'self'", "https://meet.jit.si"],
+      childSrc: ["'self'", "blob:", "https://meet.jit.si", "https://checkout.paystack.com", "https://*.paystack.com"],
+      frameSrc: ["'self'", "https://meet.jit.si", "https://checkout.paystack.com", "https://*.paystack.com"],
     },
   } : false,
   hsts: process.env.NODE_ENV === 'production' ? {
