@@ -137,6 +137,126 @@
       "h": 844,
       "title": "C · Step 4 — Verify and send",
       "radius": 28
+    },
+    "P1.dc.html": {
+      "x": 4380,
+      "y": 1900,
+      "w": 390,
+      "h": 942,
+      "title": "Type 1 · Clean — 1 About you",
+      "radius": 28
+    },
+    "P2.dc.html": {
+      "x": 4850,
+      "y": 1900,
+      "w": 390,
+      "h": 1019,
+      "title": "Type 1 · Clean — 2 Your shop",
+      "radius": 28
+    },
+    "P3.dc.html": {
+      "x": 5320,
+      "y": 1900,
+      "w": 390,
+      "h": 1159,
+      "title": "Type 1 · Clean — 3 Shop photos",
+      "radius": 28
+    },
+    "P4.dc.html": {
+      "x": 5790,
+      "y": 1900,
+      "w": 390,
+      "h": 1006,
+      "title": "Type 1 · Clean — 4 Check every view",
+      "radius": 28
+    },
+    "P5.dc.html": {
+      "x": 6260,
+      "y": 1900,
+      "w": 390,
+      "h": 844,
+      "title": "Type 1 · Clean — 5 Verify and send",
+      "radius": 28
+    },
+    "Q1.dc.html": {
+      "x": 4380,
+      "y": 3800,
+      "w": 390,
+      "h": 1109,
+      "title": "Type 2 · Cards — 1 About you",
+      "radius": 28
+    },
+    "Q2.dc.html": {
+      "x": 4850,
+      "y": 3800,
+      "w": 390,
+      "h": 1243,
+      "title": "Type 2 · Cards — 2 Your shop",
+      "radius": 28
+    },
+    "Q3.dc.html": {
+      "x": 5320,
+      "y": 3800,
+      "w": 390,
+      "h": 1315,
+      "title": "Type 2 · Cards — 3 Shop photos",
+      "radius": 28
+    },
+    "Q4.dc.html": {
+      "x": 5790,
+      "y": 3800,
+      "w": 390,
+      "h": 1143,
+      "title": "Type 2 · Cards — 4 Check every view",
+      "radius": 28
+    },
+    "Q5.dc.html": {
+      "x": 6260,
+      "y": 3800,
+      "w": 390,
+      "h": 866,
+      "title": "Type 2 · Cards — 5 Verify and send",
+      "radius": 28
+    },
+    "R1.dc.html": {
+      "x": 4380,
+      "y": 5700,
+      "w": 390,
+      "h": 1005,
+      "title": "Type 3 · Editorial — 1 About you",
+      "radius": 28
+    },
+    "R2.dc.html": {
+      "x": 4850,
+      "y": 5700,
+      "w": 390,
+      "h": 1041,
+      "title": "Type 3 · Editorial — 2 Your shop",
+      "radius": 28
+    },
+    "R3.dc.html": {
+      "x": 5320,
+      "y": 5700,
+      "w": 390,
+      "h": 1253,
+      "title": "Type 3 · Editorial — 3 Shop photos",
+      "radius": 28
+    },
+    "R4.dc.html": {
+      "x": 5790,
+      "y": 5700,
+      "w": 390,
+      "h": 1100,
+      "title": "Type 3 · Editorial — 4 Check every view",
+      "radius": 28
+    },
+    "R5.dc.html": {
+      "x": 6260,
+      "y": 5700,
+      "w": 390,
+      "h": 844,
+      "title": "Type 3 · Editorial — 5 Verify and send",
+      "radius": 28
     }
   },
   "order": [
@@ -148,6 +268,21 @@
     "C2.dc.html",
     "C3.dc.html",
     "C4.dc.html",
+    "P1.dc.html",
+    "P2.dc.html",
+    "P3.dc.html",
+    "P4.dc.html",
+    "P5.dc.html",
+    "Q1.dc.html",
+    "Q2.dc.html",
+    "Q3.dc.html",
+    "Q4.dc.html",
+    "Q5.dc.html",
+    "R1.dc.html",
+    "R2.dc.html",
+    "R3.dc.html",
+    "R4.dc.html",
+    "R5.dc.html",
     "Apply1.dc.html",
     "Apply2.dc.html",
     "Apply3.dc.html",
@@ -171,6 +306,27 @@
       "text": "A: three short steps (shop, photos, Ghana Card).  B: one page like desktop, numbered sections.  C (chosen): shop type first, then photos placed on the real phone shop page, then a check of all three places the cover appears (shops list, phone shop page, computer), then Ghana Card. No category, sizes or colours at sign-up. Neutral, solid styling.",
       "kind": "body",
       "maxW": 3000
+    },
+    "tp": {
+      "x": 4380,
+      "y": 1700,
+      "text": "Option C — Type 1 · Clean",
+      "kind": "title1",
+      "maxW": 2400
+    },
+    "tq": {
+      "x": 4380,
+      "y": 3600,
+      "text": "Option C — Type 2 · Cards",
+      "kind": "title1",
+      "maxW": 2400
+    },
+    "tr": {
+      "x": 4380,
+      "y": 5500,
+      "text": "Option C — Type 3 · Editorial",
+      "kind": "title1",
+      "maxW": 2400
     },
     "t1": {
       "x": 0,
