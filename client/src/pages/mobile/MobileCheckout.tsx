@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Bike, Bus, Car, ChevronRight, Loader2, MapPin, Phone, ShieldCheck, Store, Tag, X } from "lucide-react";
+import { Bike, Bus, Car, ChevronRight, Loader2, MapPin, Phone, Store, Tag, X } from "lucide-react";
 import {
   SubpageLabel,
   SubpageShell,
@@ -251,15 +251,7 @@ export default function MobileCheckout({
         </div>
       ))}
 
-      <SubpageLabel isDark={isDark}>Payment</SubpageLabel>
-      <div style={{ margin: "0 24px", display: "flex", gap: 14, alignItems: "flex-start", padding: "8px 0 14px", borderBottom: `1px solid ${c.line}` }}>
-        <ShieldCheck size={22} color={c.ink} strokeWidth={1.75} style={{ flexShrink: 0 }} aria-hidden="true" />
-        <div>
-          <div style={{ fontSize: 15, fontWeight: 600 }}>Paystack — Mobile Money or card</div>
-          <div style={{ fontSize: 13, color: c.soft, marginTop: 3, lineHeight: 1.45 }}>You pay securely in a Paystack window. KiyuMart never sees your card or MoMo PIN.</div>
-        </div>
-      </div>
-      <div style={{ margin: "14px 24px 0" }}><BuyerProtectionNote isDark={isDark} compact /></div>
+      <div style={{ margin: "20px 24px 0" }}><BuyerProtectionNote isDark={isDark} compact /></div>
 
       <SubpageLabel isDark={isDark}>Order summary</SubpageLabel>
       <div style={{ padding: "0 24px" }}>
