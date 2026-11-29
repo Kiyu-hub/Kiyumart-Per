@@ -188,15 +188,43 @@ export async function searchGhanaPlaces(query: string): Promise<PlaceSuggestion[
 
 const savedKey = (userId?: string | null) => (userId ? `kiyumart.checkout.mobileDelivery.${userId}` : null);
 
+const DELIVERY_METHODS: MobileDeliveryMethod[] = ["third_party", "bus", "pickup", "rider"];
+
+/**
+ * Saved details can come from an older version of the app, so every field is
+ * checked. Anything unexpected is dropped rather than allowed to break checkout.
+ */
+export function sanitizeSavedMobileDelivery(value: unknown): SavedMobileDelivery | null {
+  if (!value || typeof value !== "object") return null;
+  const v = value as Record<string, unknown>;
+  if (!DELIVERY_METHODS.includes(v.method as MobileDeliveryMethod)) return null;
+  const text = (x: unknown) => (typeof x === "string" ? x : typeof x === "number" ? String(x) : "");
+  const num = (x: unknown) => (typeof x === "number" && Number.isFinite(x) ? x : null);
+  const lat = num(v.lat);
+  const lng = num(v.lng);
+  return {
+    method: v.method as MobileDeliveryMethod,
+    phone: text(v.phone),
+    lat: lat !== null && lng !== null ? lat : null,
+    lng: lat !== null && lng !== null ? lng : null,
+    street: text(v.street),
+    area: text(v.area),
+    region: text(v.region),
+    landmark: text(v.landmark),
+    zoneId: text(v.zoneId),
+    pickupStationId: text(v.pickupStationId),
+    pickupAtShop: v.pickupAtShop === true,
+    savedAt: typeof v.savedAt === "number" ? v.savedAt : 0,
+  };
+}
+
 export function readSavedMobileDelivery(userId?: string | null): SavedMobileDelivery | null {
   const key = savedKey(userId);
   if (!key || typeof window === "undefined") return null;
   try {
     const raw = window.localStorage.getItem(key);
     if (!raw) return null;
-    const value = JSON.parse(raw);
-    if (!value || typeof value !== "object" || !value.method) return null;
-    return value as SavedMobileDelivery;
+    return sanitizeSavedMobileDelivery(JSON.parse(raw));
   } catch {
     return null;
   }

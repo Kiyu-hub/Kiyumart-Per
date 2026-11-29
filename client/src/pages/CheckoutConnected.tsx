@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useMemo } from "react";
 import { useLocation } from "wouter";
 import { useQuery, useQueries, useMutation } from "@tanstack/react-query";
-import { fetchSameOrigin, fetchSameOriginJson, queryClient } from "@/lib/queryClient";
+import { apiRequest, fetchSameOrigin, fetchSameOriginJson, queryClient } from "@/lib/queryClient";
 import { useAuth } from "@/lib/auth";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -12,7 +12,7 @@ import { Separator } from "@/components/ui/separator";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { ArrowLeft, Package, Bike, Building2, CreditCard, Landmark, Loader2, LockKeyhole, MapPin, ShieldCheck, Smartphone, Tag } from "lucide-react";
+import { AlertCircle, ArrowLeft, Package, Bike, Building2, CreditCard, Landmark, Loader2, LockKeyhole, MapPin, ShieldCheck, Smartphone, Tag } from "lucide-react";
 import AddressMap from "@/components/AddressMap";
 import BuyerProtectionNote from "@/components/BuyerProtectionNote";
 import { useMobileDevice } from "@/hooks/useMobileDevice";
@@ -258,7 +258,7 @@ export default function CheckoutConnected() {
     });
   }, [isAuthenticated]);
 
-  const { data: allCartItems = [] } = useQuery<CartItem[]>({
+  const { data: allCartItemsRaw } = useQuery<CartItem[]>({
     queryKey: ["/api/cart"],
     enabled: isAuthenticated,
     queryFn: () =>
@@ -271,13 +271,16 @@ export default function CheckoutConnected() {
     staleTime: 0,
   });
 
+  // Lists from the server are only trusted when they really are lists.
+  const allCartItems = useMemo(() => (Array.isArray(allCartItemsRaw) ? allCartItemsRaw : []), [allCartItemsRaw]);
+
   // The phone cart lets buyers untick items; only ticked, in-stock rows are checked out.
   const cartItems = useMemo(
     () => filterCheckoutCartItems(allCartItems, readExcludedCartIds(user?.id)),
     [allCartItems, user?.id],
   );
 
-  const { data: deliveryZones = [] } = useQuery<DeliveryZone[]>({
+  const { data: deliveryZonesRaw } = useQuery<DeliveryZone[]>({
     queryKey: ["/api/delivery-zones"],
     enabled: hasResolvedSettings && !isExternalRiderSystemEnabled,
     queryFn: () =>
@@ -290,7 +293,7 @@ export default function CheckoutConnected() {
     staleTime: 0,
   });
 
-  const { data: pickupStations = [] } = useQuery<DeliveryZone[]>({
+  const { data: pickupStationsRaw } = useQuery<DeliveryZone[]>({
     queryKey: ["/api/pickup-stations"],
     enabled: hasResolvedSettings,
     queryFn: () =>
@@ -303,18 +306,52 @@ export default function CheckoutConnected() {
     staleTime: 0,
   });
 
-  const { data: cartProducts = [], isLoading: productsLoading } = useQuery<Product[]>({
+  const deliveryZones = Array.isArray(deliveryZonesRaw) ? deliveryZonesRaw : [];
+  const pickupStations = Array.isArray(pickupStationsRaw) ? pickupStationsRaw : [];
+
+  // Each cart product is loaded on its own. A product that was removed (404) is
+  // reported as unavailable instead of emptying the whole checkout, and brief
+  // server hiccups (e.g. the server waking up) are retried.
+  const {
+    data: cartProductsResult,
+    isLoading: productsLoading,
+    isError: productsFailed,
+    refetch: refetchCartProducts,
+  } = useQuery<{ products: Product[]; missingIds: string[] }>({
     queryKey: ["/api/cart/products", cartItems],
     queryFn: async () => {
-      if (!cartItems.length) return [];
-      const productsData = await Promise.all(
-        cartItems.map((item) =>
-          fetchSameOriginJson<Product>(`/api/products/${item.productId}`, {
-            cache: "no-store",
-          })
-        )
-      );
-      return productsData;
+      if (!cartItems.length) return { products: [], missingIds: [] };
+      const loadOne = async (productId: string): Promise<Product | null> => {
+        let lastError: unknown = null;
+        for (let attempt = 0; attempt < 3; attempt++) {
+          try {
+            const product = await fetchSameOriginJson<Product>(`/api/products/${productId}`, { cache: "no-store" });
+            return product && typeof product === "object" && (product as any).id ? product : null;
+          } catch (error: any) {
+            if (/^404\b/.test(String(error?.message || ""))) return null;
+            lastError = error;
+            await new Promise((resolve) => setTimeout(resolve, 600 * (attempt + 1)));
+          }
+        }
+        throw lastError;
+      };
+      const uniqueIds = Array.from(new Set(cartItems.map((item) => item.productId)));
+      const results = await Promise.allSettled(uniqueIds.map((id) => loadOne(id)));
+      const products: Product[] = [];
+      const missingIds: string[] = [];
+      let networkFailures = 0;
+      results.forEach((result, index) => {
+        if (result.status === "fulfilled" && result.value) products.push(result.value);
+        else if (result.status === "fulfilled") missingIds.push(uniqueIds[index]);
+        else networkFailures++;
+      });
+      // Nothing could be loaded because of connection problems: show "Try again".
+      if (networkFailures > 0 && products.length === 0) throw new Error("Could not load your items");
+      // Products that failed after retries are treated as unavailable for now.
+      results.forEach((result, index) => {
+        if (result.status === "rejected") missingIds.push(uniqueIds[index]);
+      });
+      return { products, missingIds };
     },
     enabled: cartItems.length > 0,
     refetchOnMount: "always",
@@ -322,6 +359,20 @@ export default function CheckoutConnected() {
     refetchOnReconnect: true,
     staleTime: 0,
   });
+  const cartProducts = cartProductsResult?.products ?? [];
+  const unavailableCartItems = cartItems.filter((item) => (cartProductsResult?.missingIds ?? []).includes(item.productId));
+  const [removingUnavailable, setRemovingUnavailable] = useState(false);
+  const removeUnavailableItems = async () => {
+    setRemovingUnavailable(true);
+    try {
+      await Promise.all(unavailableCartItems.map((item) => apiRequest("DELETE", `/api/cart/${item.id}`)));
+      await queryClient.invalidateQueries({ queryKey: ["/api/cart"] });
+    } catch {
+      toast({ title: "Couldn't remove the item", description: "Please try again.", variant: "destructive" });
+    } finally {
+      setRemovingUnavailable(false);
+    }
+  };
 
   const { data: settings } = useQuery<PlatformSettings>({
     queryKey: ["/api/settings"],
@@ -859,6 +910,23 @@ export default function CheckoutConnected() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sellerSubtotalsKey, itemsWithProducts.length, subtotal, user?.id]);
 
+  // Items couldn't be loaded at all (connection problem): offer a retry instead of
+  // showing an empty checkout.
+  if (cartItems.length > 0 && productsFailed && !productsLoading) {
+    return (
+      <div className="min-h-screen bg-background flex items-center justify-center p-6">
+        <div className="max-w-sm text-center" data-testid="checkout-load-failed">
+          <h1 className="text-xl font-bold">We couldn't load your items</h1>
+          <p className="text-sm text-muted-foreground mt-2">Check your connection and try again. Nothing has been charged.</p>
+          <div className="mt-6 flex flex-col gap-2">
+            <Button onClick={() => void refetchCartProducts()} data-testid="button-checkout-retry">Try again</Button>
+            <Button variant="outline" onClick={() => navigate("/cart")}>Back to cart</Button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   // Early return AFTER all hooks — cart empty and loading done
   if (!cartItems.length && !productsLoading) {
     return (
@@ -1248,6 +1316,9 @@ export default function CheckoutConnected() {
         onBack={() => navigate("/cart")}
         onEditDetails={() => { setMobileScreen("details"); window.scrollTo(0, 0); }}
         onPay={() => void submitCheckoutForInlinePayment()}
+        unavailableCount={unavailableCartItems.length}
+        onRemoveUnavailable={() => void removeUnavailableItems()}
+        removingUnavailable={removingUnavailable}
       />
     );
   }
@@ -1312,6 +1383,20 @@ export default function CheckoutConnected() {
 
         <div className="grid md:grid-cols-3 gap-8">
           <div className="md:col-span-2 space-y-6">
+            {unavailableCartItems.length > 0 && (
+              <div className="flex items-start gap-3 rounded-xl border p-4" data-testid="checkout-unavailable">
+                <AlertCircle className="h-5 w-5 text-amber-600 shrink-0 mt-0.5" />
+                <div className="flex-1">
+                  <p className="font-semibold text-sm">
+                    {unavailableCartItems.length === 1 ? "1 item in your cart is no longer available" : `${unavailableCartItems.length} items in your cart are no longer available`}
+                  </p>
+                  <p className="text-sm text-muted-foreground mt-1">The shop may have removed it. You can still pay for the rest.</p>
+                </div>
+                <Button size="sm" variant="outline" onClick={() => void removeUnavailableItems()} disabled={removingUnavailable}>
+                  {removingUnavailable ? "Removing…" : "Remove"}
+                </Button>
+              </div>
+            )}
             <Card data-testid="card-delivery-method">
               <CardHeader>
                 <CardTitle>Delivery Method</CardTitle>

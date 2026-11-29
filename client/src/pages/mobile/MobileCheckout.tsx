@@ -63,6 +63,10 @@ interface Props {
   onBack: () => void;
   onEditDetails: () => void;
   onPay: () => void;
+  /** Cart items whose product was removed by the shop (shown as a notice). */
+  unavailableCount?: number;
+  onRemoveUnavailable?: () => void;
+  removingUnavailable?: boolean;
 }
 
 export default function MobileCheckout({
@@ -85,6 +89,9 @@ export default function MobileCheckout({
   onBack,
   onEditDetails,
   onPay,
+  unavailableCount = 0,
+  onRemoveUnavailable,
+  removingUnavailable = false,
 }: Props) {
   const c = subpageColors(isDark);
   const parcels = groups.length;
@@ -96,14 +103,16 @@ export default function MobileCheckout({
   // The address block only matters when a parcel is delivered.
   const deliveryChoice = groups.find((g) => g.choice.method !== "pickup")?.choice;
   const method = deliveryChoice?.method ?? groups[0]?.choice.method ?? details?.method;
-  const copy = method ? DELIVERY_COPY[method] : null;
+  const copy = method ? DELIVERY_COPY[method] ?? null : null;
   const MethodIcon = method ? iconFor(method) : Store;
-  const isPickup = !anyDelivery;
+  // While the cart is still loading there are no shop groups yet; fall back to the
+  // saved choice so the page never reads a group that isn't there.
+  const isPickup = groups.length > 0 ? !anyDelivery : details?.method === "pickup";
   const sameEverywhere = groups.every((g) => g.choice.method === groups[0]?.choice.method);
   const choiceLabel = (choice: ShopChoice) =>
     choice.method === "pickup"
       ? choice.pickupAtShop || !choice.pickupStationId ? DELIVERY_COPY.pickup.title : `Pick up at ${stationName(choice.pickupStationId) || "a pickup point"}`
-      : DELIVERY_COPY[choice.method].title;
+      : DELIVERY_COPY[choice.method]?.title ?? DELIVERY_COPY.third_party.title;
 
   const summaryRow = (label: string, value: string, opts: { color?: string; bold?: boolean; sub?: string } = {}) => (
     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, padding: "7px 0", fontSize: opts.bold ? 17 : 15, fontWeight: opts.bold ? 700 : 400 }}>
@@ -130,9 +139,10 @@ export default function MobileCheckout({
       });
   };
 
-  const placeTop = details ? details.street || details.area.split(",")[0] : "";
+  const area = String(details?.area || "");
+  const placeTop = details ? details.street || area.split(",")[0] : "";
   const placeRest = details
-    ? [details.street ? details.area : details.area.split(",").slice(1).join(",").trim(), details.region ? `${details.region} Region` : ""].filter(Boolean).join(" · ")
+    ? [details.street ? area : area.split(",").slice(1).join(",").trim(), details.region ? `${details.region} Region` : ""].filter(Boolean).join(" · ")
     : "";
 
   return (
@@ -155,7 +165,7 @@ export default function MobileCheckout({
           <div style={{ flex: 1, minWidth: 0 }}>
             {isPickup ? (
               <>
-                <div style={{ fontSize: 16, fontWeight: 700 }}>{parcels > 1 ? "You collect every parcel" : choiceLabel(groups[0].choice)}</div>
+                <div style={{ fontSize: 16, fontWeight: 700 }}>{parcels > 1 ? "You collect every parcel" : groups[0] ? choiceLabel(groups[0].choice) : DELIVERY_COPY.pickup.title}</div>
                 <div style={{ fontSize: 14, color: c.soft, marginTop: 2 }}>Free · each shop tells you when it's ready</div>
               </>
             ) : (
@@ -180,6 +190,20 @@ export default function MobileCheckout({
       )}
 
       <SubpageLabel isDark={isDark}>Your items</SubpageLabel>
+      {unavailableCount > 0 && (
+        <div data-testid="checkout-unavailable" style={{ margin: "4px 24px 6px", padding: 14, border: `1px solid ${c.line}`, borderRadius: 14, display: "flex", gap: 12, alignItems: "flex-start" }}>
+          <span style={{ flex: 1 }}>
+            <span style={{ display: "block", fontSize: 15, fontWeight: 700 }}>
+              {unavailableCount === 1 ? "1 item is no longer available" : `${unavailableCount} items are no longer available`}
+            </span>
+            <span style={{ display: "block", fontSize: 13, color: c.soft, marginTop: 3, lineHeight: 1.45 }}>The shop may have removed it. You can still pay for the rest.</span>
+          </span>
+          <button type="button" onClick={onRemoveUnavailable} disabled={removingUnavailable}
+            style={{ height: 36, padding: "0 14px", borderRadius: 18, border: `1.5px solid ${c.ink}`, background: "transparent", color: c.ink, fontSize: 14, fontWeight: 700, cursor: "pointer", fontFamily: SUB_F, flexShrink: 0 }}>
+            {removingUnavailable ? "Removing…" : "Remove"}
+          </button>
+        </div>
+      )}
       {groups.map((group, gi) => (
         <div key={group.sellerId} style={{ margin: "0 24px", borderBottom: `1px solid ${c.line}`, padding: "14px 0 4px" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 15, fontWeight: 700 }}>
