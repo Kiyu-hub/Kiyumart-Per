@@ -318,7 +318,7 @@ export const platformSettings = pgTable("platform_settings", {
   enable3DAR: boolean("enable_3d_ar").default(true),
   allowSharedVariantColorStock: boolean("allow_shared_variant_color_stock").default(false),
   primaryStoreId: varchar("primary_store_id"),
-  defaultCommissionRate: decimal("default_commission_rate", { precision: 5, scale: 2 }).default("1.00"), // 1% default
+  defaultCommissionRate: decimal("default_commission_rate", { precision: 5, scale: 2 }).default("3.00"), // 3% default (owner, 29 Nov 2026)
   isMaintenanceMode: boolean("is_maintenance_mode").default(false),
   maintenanceMessage: text("maintenance_message"),
   maintenanceStartedAt: timestamp("maintenance_started_at"),

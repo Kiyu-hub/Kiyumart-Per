@@ -117,7 +117,7 @@ export default function SellerPaymentSetup() {
   const [, navigate] = useLocation();
   const { user, isAuthenticated, isLoading: authLoading } = useAuth();
   const { toast } = useToast();
-  const [payoutType, setPayoutType] = useState<"bank_account" | "mobile_money">("bank_account");
+  const [payoutType, setPayoutType] = useState<"bank_account" | "mobile_money">("mobile_money");
   const [verified, setVerified] = useState(false);
 
   useEffect(() => {
@@ -142,7 +142,10 @@ export default function SellerPaymentSetup() {
     },
   });
 
-  const bankPayoutsAllowed = publicSettings?.allowSellerBankPayouts !== false;
+  // Sellers are paid by Mobile Money only (owner decision, 29 Nov 2026). The
+  // server refuses bank payouts, so the option is never offered.
+  void publicSettings;
+  const bankPayoutsAllowed = false;
 
   const { data: banks = [] } = useQuery<Bank[]>({
     queryKey: ["/api/paystack/banks"],
@@ -152,7 +155,7 @@ export default function SellerPaymentSetup() {
   const form = useForm<PaymentSetupFormData>({
     resolver: zodResolver(paymentSetupSchema),
     defaultValues: {
-      payoutType: "bank_account",
+      payoutType: "mobile_money",
       bankCode: "",
       accountNumber: "",
       accountName: "",
@@ -465,11 +468,9 @@ export default function SellerPaymentSetup() {
                   </div>
                 </CollapsibleDashboardSection>
 
-                {!bankPayoutsAllowed && (
-                  <div className="rounded-2xl border border-border/70 bg-muted/40 px-4 py-3 text-sm text-muted-foreground">
-                    Bank transfer is currently disabled. Please use mobile money for payout.
-                  </div>
-                )}
+                <div className="rounded-2xl border border-border/70 px-4 py-3 text-sm text-muted-foreground" data-testid="text-payout-how">
+                  Your share of every sale goes to this Mobile Money number through Paystack, after KiyuMart's commission. Paystack pays it on its settlement schedule, usually the next working day.
+                </div>
 
                 <div className="space-y-3">
                   <Label>Payment Method</Label>

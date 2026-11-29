@@ -1,3 +1,4 @@
+import { splitOrderIdsFromMetadata } from './sellerSplit';
 export async function notifySellerSettlementSuccess(
   storage: any,
   io: any,
@@ -153,6 +154,9 @@ export async function processPaystackChargeSuccess(eventData: any, storage: any,
         }
       });
 
+      // Orders whose seller share Paystack already routed to the seller's subaccount.
+      const splitPaidOrderIds = splitOrderIdsFromMetadata(metadata);
+
       // Record automatic seller settlement after the split for every successful seller order.
       for (let i = 0; i < commissionResults.length; i++) {
         const res = commissionResults[i] as PromiseSettledResult<any>;
@@ -163,7 +167,9 @@ export async function processPaystackChargeSuccess(eventData: any, storage: any,
           const sellerAmount = commission.sellerAmount; // string like "12.34"
           const order = orders[i];
 
-          const payout = await storage.ensureAutomaticSellerPayoutForCommission(commission.id);
+          const payout = await storage.ensureAutomaticSellerPayoutForCommission(commission.id, {
+            paidBySplit: splitPaidOrderIds.has(String(order.id)),
+          });
           const store = await storage.getStoreByPrimarySeller(sellerId);
           if (!payout) continue;
 

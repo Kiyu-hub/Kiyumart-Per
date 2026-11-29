@@ -1367,7 +1367,7 @@ export default function AdminSettings() {
       paystackPublicKey: "",
       paystackSecretKey: "",
       processingFeePercent: "1.95",
-      defaultCommissionRate: "1",
+      defaultCommissionRate: "3",
       smtpHost: "",
       smtpPort: 587,
       smtpUser: "",
@@ -1507,7 +1507,7 @@ export default function AdminSettings() {
         paystackPublicKey: mergedData.paystackPublicKey || "",
         paystackSecretKey: mergedData.paystackSecretKey || "",
         processingFeePercent: mergedData.processingFeePercent,
-        defaultCommissionRate: mergedData.defaultCommissionRate || "1",
+        defaultCommissionRate: mergedData.defaultCommissionRate ?? "3",
         smtpHost: mergedData.smtpHost || "",
         smtpPort: Number(mergedData.smtpPort || 587),
         smtpUser: mergedData.smtpUser || "",
@@ -1695,7 +1695,7 @@ export default function AdminSettings() {
         paystackPublicKey: settings.paystackPublicKey || "",
         paystackSecretKey: settings.paystackSecretKey || "",
         processingFeePercent: settings.processingFeePercent,
-        defaultCommissionRate: (settings as any).defaultCommissionRate || "1",
+        defaultCommissionRate: (settings as any).defaultCommissionRate ?? "3",
         smtpHost: (settings as any).smtpHost || "",
         smtpPort: Number((settings as any).smtpPort || 587),
         smtpUser: (settings as any).smtpUser || "",
@@ -2519,7 +2519,7 @@ export default function AdminSettings() {
                       data-testid="input-commission-rate"
                     />
                     <p className="text-xs text-muted-foreground">
-                      Platform commission charged on each sale (used for multi-vendor payment splits)
+                      KiyuMart's share of each shop's items (after that shop's coupon), taken in the Paystack split on every sale. Set 0 to charge no commission.
                     </p>
                   </div>
 

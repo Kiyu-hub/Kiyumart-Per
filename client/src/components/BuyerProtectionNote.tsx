@@ -1,12 +1,13 @@
 import { ShieldCheck } from "lucide-react";
 
 /*
- * Buyer protection promise (owner decision, 28 Nov 2026). Shown on product and
- * checkout pages so buyers keep payments on KiyuMart. Backed by the Buyer
- * Protection section of the Terms & Conditions.
+ * Shown on product and checkout pages so buyers keep payments on KiyuMart.
+ * Owner decision, 29 Nov 2026: sellers are paid straight away through the
+ * Paystack split and handle refunds themselves, so KiyuMart no longer promises
+ * refunds. Keep this in line with the Terms & Conditions.
  */
 export const BUYER_PROTECTION_TEXT =
-  "Protected by KiyuMart: pay only through the app and, if your order doesn't arrive, you get a refund. Never pay a seller directly.";
+  "Shop safely: every seller is verified by KiyuMart. Pay only through the app, never to a seller directly, and contact Support if there's a problem with your order.";
 
 export default function BuyerProtectionNote({ isDark = false, compact = false, className }: { isDark?: boolean; compact?: boolean; className?: string }) {
   return (

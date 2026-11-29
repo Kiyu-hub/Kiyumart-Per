@@ -138,6 +138,7 @@ function rejectSellerContactInfo(req: AuthRequest, res: any, fields: Array<[unkn
 import { clearPurchasedCartItems } from "./cartCleanup";
 import { normalizeRequestedCouponCodes } from "./couponRequest";
 import { computeDeliveryFees } from "./deliveryFees";
+import { splitOrderIdsFromMetadata } from "./sellerSplit";
 import { encryptField, decryptField, isEncrypted } from "./utils/sensitiveEncrypt";
 import {
   recordReferralSignup,
@@ -437,7 +438,7 @@ function buildRouteFallbackPlatformSettings() {
     allowSellerRegistration: true,
     allowRiderRegistration: false,
     primaryStoreId: null,
-    defaultCommissionRate: "1",
+    defaultCommissionRate: "3",
     frontendUrl: null,
     updatedAt: new Date(),
   };
@@ -19360,148 +19361,49 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return Math.round(sellerShare * 100);
       };
 
-      // Build split payment configuration
-      if (isMultiVendor) {
-        // Multi-vendor: Build subaccounts array with splits for each seller
-        const commissionRate = parseFloat(settings.defaultCommissionRate?.toString() || "1");
-        const subaccounts: any[] = [];
-        const storeErrors: string[] = [];
-        
+      // Paystack split (owner decision, 29 Nov 2026): one payment, each shop's share
+      // goes to that seller's Mobile Money subaccount, KiyuMart keeps the rest
+      // (commission + the buyer's Paystack charge + any KiyuMart delivery fee) and
+      // pays Paystack's fee, which the buyer's charge covers. Buyers are never
+      // blocked by a seller's payout setup: an unsplit share stays with KiyuMart
+      // and is paid out by the payout worker as before.
+      {
+        const { buildSellerSplitPlan } = await import("./sellerSplit");
+        const { ensureStoreSubaccountForCheckout } = await import("./sellerSubaccount");
+        const commissionRate = parseFloat(settings.defaultCommissionRate?.toString() || "3");
+        const storesById: Record<string, any> = {};
         for (const order of orders) {
-          if (order.storeId) {
-            try {
-              const store = await storage.getStore(order.storeId);
-              if (!store) {
-                storeErrors.push(`Store not found for order ${order.orderNumber}`);
-                continue;
-              }
-              
-              // Seller share is merchandise net of coupon discounts and commission only.
-              // Delivery fees and processing fees remain with the platform.
-              const sellerShare = calculateSellerShareKobo(order, commissionRate);
-
-              // Only include as Paystack subaccount if seller uses bank account payouts
-              if (store.payoutType === 'bank_account') {
-                if (settings.allowSellerBankPayouts === false) {
-                  storeErrors.push(`Store ${store.name} bank payout setup is disabled by platform settings`);
-                  continue;
-                }
-                if (!store.isPayoutVerified || !store.paystackSubaccountId) {
-                  storeErrors.push(`Store ${store.name} bank payout setup is incomplete`);
-                  continue;
-                }
-                subaccounts.push({
-                  subaccount: store.paystackSubaccountId,
-                  share: sellerShare,
-                });
-              } else if (store.payoutType === 'mobile_money') {
-                const normalizedProvider = normalizeGhanaMobileMoneyProvider(store.payoutDetails?.provider);
-                const normalizedMobileNumber = normalizeGhanaMobileMoneyNumber(store.payoutDetails?.mobileNumber);
-                if (
-                  !store.isPayoutVerified ||
-                  !normalizedMobileNumber ||
-                  !normalizedProvider ||
-                  !isValidGhanaMobileMoneyNumber(normalizedMobileNumber, normalizedProvider)
-                ) {
-                  storeErrors.push(`Store ${store.name} mobile money payout setup is incomplete`);
-                  continue;
-                }
-                // For mobile money recipients, include payout info in metadata for post-processing
-                paymentPayload.metadata = paymentPayload.metadata || {};
-                paymentPayload.metadata.mobilePayouts = paymentPayload.metadata.mobilePayouts || [];
-                paymentPayload.metadata.mobilePayouts.push({
-                  storeId: store.id,
-                  sellerId: store.primarySellerId,
-                  provider: normalizedProvider,
-                  mobileNumber: normalizedMobileNumber,
-                  amountKobo: sellerShare,
-                });
-              } else {
-                storeErrors.push(`Store ${store.name} has an unsupported payout method`);
-              }
-            } catch (storeError) {
-              storeErrors.push(`Failed to fetch store for order ${order.orderNumber}`);
-              console.error("Store fetch error:", storeError);
-            }
-          }
-        }
-        
-        // Log payout config warnings but proceed — buyers should never be blocked by seller payout setup
-        if (storeErrors.length > 0) {
-          console.warn(`[payments/initialize] Multi-vendor payout config warnings (proceeding without split): ${storeErrors.join("; ")}`);
-        }
-        
-        if (subaccounts.length > 0) {
-          paymentPayload.subaccounts = subaccounts;
-          paymentPayload.bearer = "account"; // Platform bears Paystack fees
-          paymentPayload.metadata.splitEnabled = true;
-          paymentPayload.metadata.commissionRate = commissionRate;
-          // Remove transaction_charge — it only applies to single-subaccount splits,
-          // not Paystack's multi-split (subaccounts array) format.
-          delete paymentPayload.transaction_charge;
-        } else {
-          // No subaccounts (e.g., all sellers use mobile money); ensure split metadata flags are explicit
-          paymentPayload.metadata.splitEnabled = false;
-          paymentPayload.metadata.commissionRate = commissionRate;
-        }
-        
-      } else {
-        // Single-vendor: Build split config if seller payout is ready; otherwise proceed without split
-        const order = orders[0];
-        if (order.storeId) {
+          if (!order.storeId || storesById[order.storeId]) continue;
           try {
             const store = await storage.getStore(order.storeId);
             if (store) {
-              const commissionRate = parseFloat(settings.defaultCommissionRate?.toString() || "1");
-              const sellerShare = calculateSellerShareKobo(order, commissionRate);
-
-              if (store.payoutType === 'bank_account') {
-                if (settings.allowSellerBankPayouts !== false && store.isPayoutVerified && store.paystackSubaccountId) {
-                  paymentPayload.subaccount = store.paystackSubaccountId;
-                  paymentPayload.transaction_charge = Math.max(0, paymentPayload.amount - sellerShare);
-                  paymentPayload.bearer = "account";
-                  paymentPayload.metadata.storeId = store.id;
-                  paymentPayload.metadata.storeName = store.name;
-                  paymentPayload.metadata.commissionRate = commissionRate;
-                  paymentPayload.metadata.splitEnabled = true;
-                  paymentPayload.metadata.sellerShareKobo = sellerShare;
-                } else {
-                  console.warn(`[payments/initialize] Store ${store.name} bank payout not ready — proceeding without split.`);
-                  paymentPayload.metadata.splitEnabled = false;
-                }
-              } else if (store.payoutType === 'mobile_money') {
-                const normalizedProvider = normalizeGhanaMobileMoneyProvider(store.payoutDetails?.provider);
-                const normalizedMobileNumber = normalizeGhanaMobileMoneyNumber(store.payoutDetails?.mobileNumber);
-                if (store.isPayoutVerified && normalizedMobileNumber && normalizedProvider && isValidGhanaMobileMoneyNumber(normalizedMobileNumber, normalizedProvider)) {
-                  paymentPayload.metadata.storeId = store.id;
-                  paymentPayload.metadata.storeName = store.name;
-                  paymentPayload.metadata.commissionRate = commissionRate;
-                  paymentPayload.metadata.splitEnabled = false;
-                  paymentPayload.metadata.mobilePayout = paymentPayload.metadata.mobilePayout || {};
-                  paymentPayload.metadata.mobilePayout[store.id] = {
-                    provider: normalizedProvider,
-                    mobileNumber: normalizedMobileNumber,
-                    amountKobo: sellerShare,
-                  };
-                } else {
-                  console.warn(`[payments/initialize] Store ${store.name} mobile money payout not ready — proceeding without split.`);
-                  paymentPayload.metadata.splitEnabled = false;
-                }
-              } else {
-                console.warn(`[payments/initialize] Store ${store.name} has unsupported payout type '${store.payoutType}' — proceeding without split.`);
-                paymentPayload.metadata.splitEnabled = false;
-              }
-            } else {
-              console.warn(`[payments/initialize] Store not found for storeId ${order.storeId} — proceeding without split.`);
-              paymentPayload.metadata.splitEnabled = false;
+              await ensureStoreSubaccountForCheckout(store, settings);
+              storesById[order.storeId] = store;
             }
           } catch (storeError) {
-            console.error("[payments/initialize] Could not fetch store for split payment — proceeding without split:", storeError);
-            paymentPayload.metadata.splitEnabled = false;
+            console.error("[payments/initialize] Could not load store for split:", storeError);
           }
         }
+        const plan = buildSellerSplitPlan({
+          orders,
+          storesById,
+          commissionRatePercent: commissionRate,
+          totalKobo: paymentPayload.amount,
+          currency: orders[0].currency || "GHS",
+        });
+        // transaction_charge only applies to single-subaccount splits; never send it.
+        delete paymentPayload.transaction_charge;
+        paymentPayload.metadata.commissionRate = commissionRate;
+        paymentPayload.metadata.splitEnabled = Boolean(plan.split);
+        paymentPayload.metadata.splitOrderIds = plan.splitOrderIds;
+        if (plan.split) {
+          paymentPayload.split = plan.split;
+        }
+        if (plan.unsplitOrderIds.length > 0) {
+          console.warn(`[payments/initialize] ${plan.unsplitOrderIds.length} order(s) not split-paid (seller payout not set up): ${plan.unsplitOrderIds.join(", ")}`);
+        }
       }
-      
+
       try {
         // Create a persistent idempotency key in DB so retries can be correlated and audited
         const idempotencyPayload = {
@@ -20121,7 +20023,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
             commissionResults.map(async (result) => {
               if (result.status !== "fulfilled") return;
               try {
-                await storage.ensureAutomaticSellerPayoutForCommission(result.value.commission.id);
+                await storage.ensureAutomaticSellerPayoutForCommission(result.value.commission.id, {
+                  paidBySplit: splitOrderIdsFromMetadata(data?.data?.metadata).has(String(result.value.commission.orderId)),
+                });
               } catch (settlementErr: any) {
                 console.error(
                   `[VERIFY] Failed to ensure automatic seller settlement for commission ${result.value.commission.id}:`,
@@ -20137,7 +20041,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
                 if (result.status !== "fulfilled") return;
                 const commission = result.value.commission;
                 const order = orders[index];
-                const payout = await storage.ensureAutomaticSellerPayoutForCommission(commission.id);
+                const payout = await storage.ensureAutomaticSellerPayoutForCommission(commission.id, {
+                  paidBySplit: splitOrderIdsFromMetadata(data?.data?.metadata).has(String(commission.orderId)),
+                });
                 if (!payout) return;
                 const store = await storage.getStoreByPrimarySeller(commission.sellerId);
                 const destinationLabel = store?.payoutType === "mobile_money"
@@ -25771,17 +25677,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const settings = await storage.getPlatformSettings();
 
       // Validate payout details based on type
+      // Sellers are paid by Mobile Money only (owner decision, 29 Nov 2026).
       if (payoutType === "bank_account") {
-        if (settings.allowSellerBankPayouts === false) {
-          return res.status(400).json({
-            error: "Bank account payouts are currently disabled. Please use mobile money.",
-          });
-        }
-        if (!normalizedPayoutDetails.bankCode || !normalizedPayoutDetails.accountNumber || !normalizedPayoutDetails.accountName || !normalizedPayoutDetails.bankName) {
-          return res.status(400).json({ 
-            error: "Bank code, bank name, account number, and account name are required for bank account payouts" 
-          });
-        }
+        return res.status(400).json({
+          error: "Bank account payouts are not available. Please add your Mobile Money number.",
+        });
       } else if (payoutType === "mobile_money") {
         normalizedPayoutDetails.provider = normalizeGhanaMobileMoneyProvider(normalizedPayoutDetails.provider);
         normalizedPayoutDetails.mobileNumber = normalizeGhanaMobileMoneyNumber(normalizedPayoutDetails.mobileNumber);
@@ -25801,32 +25701,26 @@ export async function registerRoutes(app: Express): Promise<Server> {
         });
       }
 
-      // Get platform settings for commission rate
-      const commissionRate = parseFloat(settings.defaultCommissionRate?.toString() || "1");
-      
+      // Create (or update) the seller's Paystack subaccount that settles to this
+      // Mobile Money wallet, so Paystack pays their share of every sale directly.
+      const commissionRate = parseFloat(settings.defaultCommissionRate?.toString() || "3");
+      const seller = await storage.getUser(store.primarySellerId!);
       let paystackIdentifier: string;
-
-      // Bank accounts use Paystack subaccounts for automatic split payments
-      if (payoutType === "bank_account") {
-        const seller = await storage.getUser(store.primarySellerId!);
-        const subaccountData = {
-          business_name: store.name,
-          bank_code: normalizedPayoutDetails.bankCode,
-          account_number: normalizedPayoutDetails.accountNumber,
-          percentage_charge: commissionRate,
-          description: `Seller: ${store.name}`,
-          primary_contact_email: req.user!.email,
-          primary_contact_name: seller?.name || req.user!.email,
-        };
-
-        const settings = await storage.getPlatformSettings();
-        const paystackResponse = await paystackService.createSubaccount(subaccountData, settings.paystackSecretKey ?? undefined);
-        paystackIdentifier = paystackResponse.data.subaccount_code;
-      } else {
-        // Mobile money payouts work differently (no subaccounts)
-        // Store mobile money details for manual transfer processing
-        // Format: mobile_{provider}_{number} for tracking
-        paystackIdentifier = `mobile_${normalizedPayoutDetails.provider}_${normalizedPayoutDetails.mobileNumber}`;
+      try {
+        const { upsertMomoSubaccount } = await import("./sellerSubaccount");
+        paystackIdentifier = await upsertMomoSubaccount({
+          store,
+          details: { provider: normalizedPayoutDetails.provider, mobileNumber: normalizedPayoutDetails.mobileNumber },
+          commissionRatePercent: commissionRate,
+          contactEmail: req.user!.email,
+          contactName: seller?.name || req.user!.email,
+          secretKey: settings.paystackSecretKey ?? undefined,
+        });
+      } catch (subaccountError: any) {
+        return res.status(502).json({
+          error: subaccountError?.message || "Could not set up your payout account with Paystack.",
+          userMessage: "We couldn't confirm this Mobile Money number with Paystack. Check the number and network, then try again.",
+        });
       }
 
       // Update store with payment configuration

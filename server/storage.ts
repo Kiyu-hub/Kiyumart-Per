@@ -1,4 +1,5 @@
 import { db } from "../db/index";
+import { splitOrderIdsFromTransaction } from "./sellerSplit";
 import { 
   users, products, orders, orderItems, orderStatusHistory, deliveryZones, deliveryTracking,
   chatMessages, transactions, platformSettings, cart, wishlist, reviews, riderReviews,
@@ -590,7 +591,7 @@ export interface IStorage {
   createCommission(data: InsertCommission): Promise<Commission>;
   createPlatformEarning(data: InsertPlatformEarning): Promise<PlatformEarning>;
   createCommissionWithEarning(orderId: string): Promise<{commission: Commission, earning: PlatformEarning}>;
-  ensureAutomaticSellerPayoutForCommission(commissionId: string): Promise<SellerPayout | undefined>;
+  ensureAutomaticSellerPayoutForCommission(commissionId: string, opts?: { paidBySplit?: boolean }): Promise<SellerPayout | undefined>;
   repairUnsafeSellerPayoutRecords(limit?: number): Promise<number>;
   backfillMissingCommissionEarnings(limit?: number): Promise<number>;
   getSellerAvailableBalance(sellerId: string): Promise<number>;
@@ -2338,7 +2339,7 @@ export class DbStorage implements IStorage {
 
       // Step 3: Get platform commission rate
       const settings = await this.getPlatformSettings();
-      const commissionRatePercent = parseFloat(settings.defaultCommissionRate || "1.00");
+      const commissionRatePercent = parseFloat(settings.defaultCommissionRate ?? "3.00");
 
       // Step 4: Calculate amounts using integer arithmetic (cents) for precision.
       // Commission applies only to the merchandise amount net of coupon discounts.
@@ -2494,7 +2495,10 @@ export class DbStorage implements IStorage {
     } as SellerPayout;
   }
 
-  async ensureAutomaticSellerPayoutForCommission(commissionId: string): Promise<SellerPayout | undefined> {
+  async ensureAutomaticSellerPayoutForCommission(commissionId: string, opts?: { paidBySplit?: boolean }): Promise<SellerPayout | undefined> {
+    // paidBySplit: Paystack already routed this seller's share to their Mobile Money
+    // subaccount in the buyer's payment, so it is recorded as paid and never transferred.
+    let paidBySplit = opts?.paidBySplit === true;
     const [commission] = await db.select()
       .from(commissions)
       .where(eq(commissions.id, commissionId))
@@ -2509,12 +2513,23 @@ export class DbStorage implements IStorage {
 
     if (!order || !commission.sellerId) return undefined;
 
+    // Callers that don't know (repairs, the payout worker): look it up from the
+    // payment record so a split-paid share is never transferred a second time.
+    if (opts?.paidBySplit === undefined && order.paymentReference) {
+      try {
+        const paymentRecord = await this.getTransactionByReference(order.paymentReference);
+        if (splitOrderIdsFromTransaction((paymentRecord as any)?.metadata).has(String(order.id))) paidBySplit = true;
+      } catch (lookupError) {
+        console.warn("[PAYOUT] Could not read payment record for split check:", (lookupError as any)?.message || lookupError);
+      }
+    }
+
     const store = await this.getStoreByPrimarySeller(commission.sellerId);
     const setupState = this.getSellerPayoutSetupState(store);
     const payoutMethod = setupState.payoutType ?? "bank_account";
     const settlementMode: "transfer" | "split" =
-      setupState.hasVerifiedBankSetup && payoutMethod === "bank_account" ? "split" : "transfer";
-    const transferFee = payoutMethod === "mobile_money" ? "1.00" : "0.00";
+      paidBySplit || (setupState.hasVerifiedBankSetup && payoutMethod === "bank_account") ? "split" : "transfer";
+    const transferFee = payoutMethod === "mobile_money" && !paidBySplit ? "1.00" : "0.00";
     const payoutDetails = payoutMethod === "mobile_money"
       ? {
           mobileNumber: setupState.payoutDetails?.mobileNumber,
@@ -2535,15 +2550,16 @@ export class DbStorage implements IStorage {
 
     const settlementReference = `auto_seller_settlement_${commission.id}`;
     const desiredStatus: SellerPayout["status"] =
-      !setupState.hasVerifiedSetup ? "pending" : settlementMode === "split" ? "completed" : "processing";
+      paidBySplit ? "completed" : !setupState.hasVerifiedSetup ? "pending" : settlementMode === "split" ? "completed" : "processing";
     const desiredCommissionStatus =
       desiredStatus === "completed"
         ? "processed"
         : desiredStatus === "processing"
           ? "processing"
           : "pending";
-    const settlementNotes =
-      !setupState.hasVerifiedSetup
+    const settlementNotes = paidBySplit
+      ? `Seller share for order #${order.orderNumber} paid by Paystack split to Mobile Money (Paystack settles it on its schedule)`
+      : !setupState.hasVerifiedSetup
         ? `Automatic seller settlement for order #${order.orderNumber} is awaiting verified payout setup`
         : payoutMethod === "mobile_money"
         ? `Automatic seller settlement for order #${order.orderNumber} queued for Paystack mobile money transfer`
@@ -2556,7 +2572,9 @@ export class DbStorage implements IStorage {
 
     if (existingPayout) {
       let payout = existingPayout;
-      if (
+      if (paidBySplit && existingPayout.status !== "completed" && existingPayout.status !== "failed") {
+        payout = (await this.updatePayoutStatus(existingPayout.id, "completed", undefined)) || existingPayout;
+      } else if (
         payoutMethod === "bank_account" &&
         setupState.hasVerifiedBankSetup &&
         existingPayout.status !== "completed" &&

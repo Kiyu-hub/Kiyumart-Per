@@ -15,7 +15,8 @@ async function run() {
   storageModule.storage.getPlatformSettings = async () => ({ isMultiVendor: false, primaryStoreId: 'store1', paystackSecretKey: 'sk_test_fakekeyforunittests000000', paystackPublicKey: 'pk_test_fakekeyforunittests000000', defaultCommissionRate: '10' } as any);
 
   // Mock store and order
-  storageModule.storage.getStore = async (id: string) => ({ id: 'store1', primarySellerId: 'seller1', name: 'Primary Store', paystackSubaccountId: 'sub_123', isPayoutVerified: true, payoutType: 'bank_account', payoutDetails: {} } as any);
+  // Seller paid by Mobile Money through a Paystack subaccount (owner decision, 29 Nov 2026).
+  storageModule.storage.getStore = async (id: string) => ({ id: 'store1', primarySellerId: 'seller1', name: 'Primary Store', paystackSubaccountId: 'ACCT_test123', isPayoutVerified: true, payoutType: 'mobile_money', payoutDetails: { provider: 'mtn', mobileNumber: '0241234567' } } as any);
 
   const order = {
     id: 'order1',
@@ -51,11 +52,11 @@ async function run() {
       try {
         const body = JSON.parse(opts.body as string);
         calls.push(`initialize:transaction_charge=${body.transaction_charge}`);
-        if (body.subaccounts && body.subaccounts.length > 0) {
-          calls.push(`initialize:subaccount_share=${body.subaccounts[0].share}`);
-        } else if (body.subaccount) {
-          calls.push(`initialize:subaccount=${body.subaccount}`);
+        if (body.split) {
+          calls.push(`initialize:split=${body.split.type}/${body.split.bearer_type}`);
+          for (const sub of body.split.subaccounts || []) calls.push(`initialize:split_share=${sub.subaccount}:${sub.share}`);
         }
+        calls.push(`initialize:splitOrderIds=${JSON.stringify(body.metadata?.splitOrderIds || [])}`);
       } catch (e) {}
       return { ok: true, status: 200, json: async () => ({ status: true, data: { authorization_url: 'https://paystack/checkout', reference: 'mock-ref' } }) } as any;
     }
@@ -89,10 +90,12 @@ async function run() {
     console.log('calls:', calls);
 
     if (!calls.some(c => c.startsWith('updateOrder:'))) throw new Error('Order not updated');
-    // With bank-account split routing, Paystack retains platform-side amounts:
-    // commission (10% of subtotal 100.00 = 10.00) + processing fee (5.00) = 15.00 -> 1500
-    if (!calls.includes('initialize:transaction_charge=1500')) throw new Error('Platform-retained amount was not passed correctly to Paystack (expected 1500)');
-    if (!calls.includes('initialize:subaccount=sub_123') && !calls.includes('initialize:subaccount_share=9000')) throw new Error('Subaccount/subaccount share missing from initialize payload');
+    // Paystack split: the seller's subaccount gets 100.00 − 10% commission = 90.00 (9000);
+    // KiyuMart's main account keeps the rest (commission + processing fee) and bears Paystack's fee.
+    if (!calls.includes('initialize:split=flat/account')) throw new Error('Flat split with KiyuMart bearing the fee was not sent to Paystack');
+    if (!calls.includes('initialize:split_share=ACCT_test123:9000')) throw new Error('Seller share (9000) to ACCT_test123 missing from the split');
+    if (!calls.includes('initialize:transaction_charge=undefined')) throw new Error('transaction_charge must not be sent with a split');
+    if (!calls.includes('initialize:splitOrderIds=["order1"]')) throw new Error('Split-paid order ids missing from payment metadata');
 
     console.log('✅ paystack-init.test passed');
 

@@ -67,7 +67,8 @@ export function isValidGhanaMobileMoneyNumber(mobileNumber?: string | null, prov
 
 interface PaystackSubaccountData {
   business_name: string;
-  bank_code: string;
+  /** Paystack's field for the bank / Mobile Money provider code (e.g. "MTN"). */
+  settlement_bank: string;
   account_number: string;
   percentage_charge: number;
   description?: string;
@@ -123,6 +124,21 @@ interface PaystackAccountVerificationResponse {
 }
 
 export class PaystackService {
+  /** Updates an existing subaccount (e.g. the seller changed their Mobile Money number). */
+  async updateSubaccount(code: string, data: Partial<PaystackSubaccountData>, secret?: string): Promise<PaystackSubaccountResponse> {
+    try {
+      const response = await axios.put<PaystackSubaccountResponse>(
+        `${PAYSTACK_BASE_URL}/subaccount/${encodeURIComponent(code)}`,
+        data,
+        { headers: buildHeaders(secret), timeout: 20000 }
+      );
+      return response.data;
+    } catch (error: any) {
+      const message = error?.response?.data?.message;
+      throw new Error(message ? `Paystack: ${message}` : "Could not update the payout account with Paystack. Please try again.");
+    }
+  }
+
   async createSubaccount(data: PaystackSubaccountData, secret?: string): Promise<PaystackSubaccountResponse> {
     try {
       const response = await axios.post<PaystackSubaccountResponse>(
