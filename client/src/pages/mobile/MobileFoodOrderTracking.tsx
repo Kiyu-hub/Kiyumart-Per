@@ -310,19 +310,7 @@ export default function MobileFoodOrderTracking() {
                 </svg>
               </a>
             )}
-            <button
-              onClick={() => order.riderId && navigate(`/chat/${order.riderId}`)}
-              style={{
-                width: 40, height: 40, borderRadius: 20,
-                background: 'transparent', border: `1.5px solid ${TEAL}`, cursor: 'pointer',
-                display: 'flex', alignItems: 'center', justifyContent: 'center',
-                WebkitTapHighlightColor: 'transparent',
-              }}
-            >
-              <svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke={TEAL} strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round">
-                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
-              </svg>
-            </button>
+            {/* Chat button removed: /chat/:id never existed; riders reach buyers by phone. */}
           </div>
         </div>
       )}

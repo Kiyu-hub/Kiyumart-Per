@@ -60,7 +60,9 @@ export default function MobileOrderPlaced({ order, externalMode }: { order: Plac
   });
   const parcels = details.map((q, i) => q.data || ({ id: sessionIds[i], orderNumber: "", total: 0 } as PlacedOrder));
   const paid = parcels.reduce((sum, o) => sum + (parseFloat(String(o.total ?? 0)) || 0), 0);
-  const copy = DELIVERY_COPY[deliveryCopyKey(order, externalMode)];
+  const kinds = parcels.map((p) => deliveryCopyKey(p.deliveryMethod ? p : order, externalMode));
+  const sameWay = kinds.every((k) => k === kinds[0]);
+  const copy = DELIVERY_COPY[kinds[0] || deliveryCopyKey(order, externalMode)];
 
   return (
     <div data-testid="mobile-order-placed" style={{ minHeight: "100dvh", background: c.bg, color: c.ink, fontFamily: SUB_F, paddingBottom: "max(96px, calc(80px + env(safe-area-inset-bottom)))" }}>
@@ -91,6 +93,7 @@ export default function MobileOrderPlaced({ order, externalMode }: { order: Plac
                   <span style={{ display: "block", fontSize: 13, color: c.soft, marginTop: 2 }}>
                     {parcels.length > 1 ? `Parcel ${index + 1}` : "Your parcel"}
                     {count ? ` · ${count} ${count === 1 ? "item" : "items"}` : ""}
+                    {` · ${DELIVERY_COPY[kinds[index]].title}`}
                   </span>
                 </span>
                 {parcel.orderNumber && <span style={{ fontSize: 13, color: c.faint }}>#{parcel.orderNumber}</span>}
@@ -103,7 +106,7 @@ export default function MobileOrderPlaced({ order, externalMode }: { order: Plac
 
       <div style={{ display: "flex", gap: 10, margin: "16px 24px 0", fontSize: 13, color: c.soft, lineHeight: 1.5 }}>
         <Info size={18} color={c.faint} style={{ flexShrink: 0, marginTop: 1 }} aria-hidden="true" />
-        <span>{copy.after}</span>
+        <span>{sameWay ? copy.after : "Each parcel arrives the way you chose. You pay a rider or the bus for delivery directly; pickups are free."}</span>
       </div>
 
       <SubpagePrimary top={28} onClick={() => navigate(parcels.length === 1 ? `/orders/${parcels[0].id}` : "/orders")}>

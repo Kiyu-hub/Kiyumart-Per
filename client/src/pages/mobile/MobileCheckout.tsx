@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Bike, Bus, Car, ChevronRight, Loader2, MapPin, Phone, ShieldCheck, Store, Tag, X } from "lucide-react";
 import {
   SubpageLabel,
@@ -6,7 +7,14 @@ import {
   SUB_TEAL,
   subpageColors,
 } from "@/components/mobile/MobileSubpage";
-import { DELIVERY_COPY, formatGhanaPhone, type SavedMobileDelivery } from "@/lib/deliveryLocation";
+import BuyerProtectionNote from "@/components/BuyerProtectionNote";
+import { DELIVERY_COPY, formatGhanaPhone, type MobileDeliveryMethod, type SavedMobileDelivery } from "@/lib/deliveryLocation";
+
+export interface ShopChoice {
+  method: MobileDeliveryMethod;
+  pickupStationId?: string;
+  pickupAtShop?: boolean;
+}
 
 /*
  * Phone checkout (approved 28 Nov 2026, docs/design/location-checkout-20261128).
@@ -32,12 +40,15 @@ export interface CheckoutShopGroup {
   coupon?: { code: string; amount: number } | null;
   offer?: { code: string; label: string; onApply: () => void } | null;
   onRemoveCoupon?: () => void;
+  choice: ShopChoice;
 }
 
 interface Props {
   isDark: boolean;
   details: SavedMobileDelivery | null;
-  stationName?: string | null;
+  externalMode: boolean;
+  pickupStations: Array<{ id: string; name: string }>;
+  onChooseDelivery: (sellerId: string, choice: ShopChoice) => void;
   groups: CheckoutShopGroup[];
   itemCount: number;
   subtotal: number;
@@ -57,7 +68,9 @@ interface Props {
 export default function MobileCheckout({
   isDark,
   details,
-  stationName,
+  externalMode,
+  pickupStations,
+  onChooseDelivery,
   groups,
   itemCount,
   subtotal,
@@ -75,11 +88,22 @@ export default function MobileCheckout({
 }: Props) {
   const c = subpageColors(isDark);
   const parcels = groups.length;
-  const method = details?.method;
+  const [sheetFor, setSheetFor] = useState<string | null>(null);
+  const iconFor = (m: MobileDeliveryMethod) => (m === "third_party" ? Car : m === "bus" ? Bus : m === "rider" ? Bike : Store);
+  const stationName = (id?: string) => pickupStations.find((st) => st.id === id)?.name || null;
+  const anyDelivery = groups.some((g) => g.choice.method !== "pickup");
+  const hasAddress = details?.lat != null && details?.lng != null && !!details?.area;
+  // The address block only matters when a parcel is delivered.
+  const deliveryChoice = groups.find((g) => g.choice.method !== "pickup")?.choice;
+  const method = deliveryChoice?.method ?? groups[0]?.choice.method ?? details?.method;
   const copy = method ? DELIVERY_COPY[method] : null;
-  const MethodIcon = method === "third_party" ? Car : method === "bus" ? Bus : method === "rider" ? Bike : Store;
-  const isPickup = method === "pickup";
-  const atStation = isPickup && !details?.pickupAtShop && !!stationName;
+  const MethodIcon = method ? iconFor(method) : Store;
+  const isPickup = !anyDelivery;
+  const sameEverywhere = groups.every((g) => g.choice.method === groups[0]?.choice.method);
+  const choiceLabel = (choice: ShopChoice) =>
+    choice.method === "pickup"
+      ? choice.pickupAtShop || !choice.pickupStationId ? DELIVERY_COPY.pickup.title : `Pick up at ${stationName(choice.pickupStationId) || "a pickup point"}`
+      : DELIVERY_COPY[choice.method].title;
 
   const summaryRow = (label: string, value: string, opts: { color?: string; bold?: boolean; sub?: string } = {}) => (
     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, padding: "7px 0", fontSize: opts.bold ? 17 : 15, fontWeight: opts.bold ? 700 : 400 }}>
@@ -92,10 +116,18 @@ export default function MobileCheckout({
   );
 
   const deliveryRow = () => {
-    if (!details || !copy) return summaryRow(`Delivery (${parcels} ${parcels === 1 ? "parcel" : "parcels"})`, "Add delivery details", { color: c.soft });
-    if (isPickup) return summaryRow("Pickup", "Free", { color: SUB_TEAL });
-    if (method === "rider") return summaryRow(`Delivery (${parcels} ${parcels === 1 ? "parcel" : "parcels"})`, formatPrice(deliveryFee));
-    return summaryRow(`Delivery (${parcels} ${parcels === 1 ? "parcel" : "parcels"})`, copy.summaryValue, { color: c.soft, sub: copy.summarySub });
+    if (!details) return summaryRow(`Delivery (${parcels} ${parcels === 1 ? "parcel" : "parcels"})`, "Add delivery details", { color: c.soft });
+    // One line per way of receiving, so mixed orders read clearly.
+    const order: MobileDeliveryMethod[] = ["rider", "third_party", "bus", "pickup"];
+    return order
+      .map((m) => ({ m, count: groups.filter((g) => g.choice.method === m).length }))
+      .filter(({ count }) => count > 0)
+      .map(({ m, count }) => {
+        const label = `${m === "pickup" ? "Pickup" : m === "bus" ? "Bus" : "Delivery"} (${count} ${count === 1 ? "parcel" : "parcels"})`;
+        if (m === "pickup") return <div key={m}>{summaryRow(label, "Free", { color: SUB_TEAL })}</div>;
+        if (m === "rider") return <div key={m}>{summaryRow(label, formatPrice(deliveryFee))}</div>;
+        return <div key={m}>{summaryRow(label, DELIVERY_COPY[m].summaryValue, { color: c.soft, sub: DELIVERY_COPY[m].summarySub })}</div>;
+      });
   };
 
   const placeTop = details ? details.street || details.area.split(",")[0] : "";
@@ -123,8 +155,8 @@ export default function MobileCheckout({
           <div style={{ flex: 1, minWidth: 0 }}>
             {isPickup ? (
               <>
-                <div style={{ fontSize: 16, fontWeight: 700 }}>{atStation ? "Pick up at a pickup point" : copy!.title}</div>
-                <div style={{ fontSize: 14, color: c.soft, marginTop: 2 }}>{atStation ? `Free · ${stationName}` : "Free · each shop tells you when it's ready"}</div>
+                <div style={{ fontSize: 16, fontWeight: 700 }}>{parcels > 1 ? "You collect every parcel" : choiceLabel(groups[0].choice)}</div>
+                <div style={{ fontSize: 14, color: c.soft, marginTop: 2 }}>Free · each shop tells you when it's ready</div>
               </>
             ) : (
               <>
@@ -132,7 +164,7 @@ export default function MobileCheckout({
                 {placeRest && <div style={{ fontSize: 14, color: c.soft, marginTop: 2 }}>{placeRest}</div>}
                 <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 14, marginTop: 8 }}>
                   <MethodIcon size={18} color={c.ink} strokeWidth={1.75} aria-hidden="true" />
-                  {copy!.short}
+                  {sameEverywhere ? copy!.short : "Each shop's parcel arrives its own way — see below"}
                 </div>
               </>
             )}
@@ -187,20 +219,35 @@ export default function MobileCheckout({
               <span style={{ color: SUB_TEAL, fontWeight: 700 }}>Use</span>
             </button>
           ) : null}
-          <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13, color: c.soft, padding: "0 0 10px" }}>
-            {isPickup ? (
-              atStation ? (
-                <>Collect at {stationName}</>
-              ) : (
-                <>
-                  <MapPin size={15} color={c.soft} aria-hidden="true" />
-                  {group.location ? `Collect at ${group.location}` : "Collect at the shop"}
-                </>
-              )
-            ) : copy ? (
-              copy.shopLine
-            ) : null}
-          </div>
+          {(() => {
+            const choice = group.choice;
+            const Icon = iconFor(choice.method);
+            const sub =
+              choice.method === "pickup"
+                ? choice.pickupAtShop || !choice.pickupStationId
+                  ? group.location ? `Free · collect at ${group.location}` : "Free · collect at the shop"
+                  : `Free · ${stationName(choice.pickupStationId) || "pickup point"}`
+                : choice.method === "rider"
+                  ? "A KiyuMart rider brings it"
+                  : choice.method === "bus"
+                    ? "The shop books the bus · you pay the bus fee"
+                    : "The shop books a rider · pay the rider on arrival";
+            return (
+              <button
+                type="button"
+                onClick={() => setSheetFor(group.sellerId)}
+                data-testid={`shop-delivery-${group.sellerId}`}
+                style={{ width: "100%", display: "flex", alignItems: "center", gap: 10, padding: "8px 0 12px", border: 0, background: "transparent", textAlign: "left", cursor: "pointer", color: c.ink, fontFamily: SUB_F }}
+              >
+                <Icon size={18} color={c.ink} strokeWidth={1.75} aria-hidden="true" style={{ flexShrink: 0 }} />
+                <span style={{ flex: 1, minWidth: 0 }}>
+                  <span style={{ display: "block", fontSize: 14, fontWeight: 600 }}>{choiceLabel(choice)}</span>
+                  <span style={{ display: "block", fontSize: 12, color: c.soft, marginTop: 1 }}>{sub}</span>
+                </span>
+                <span style={{ color: SUB_TEAL, fontSize: 14, fontWeight: 700 }}>Change</span>
+              </button>
+            );
+          })()}
         </div>
       ))}
 
@@ -212,6 +259,7 @@ export default function MobileCheckout({
           <div style={{ fontSize: 13, color: c.soft, marginTop: 3, lineHeight: 1.45 }}>You pay securely in a Paystack window. KiyuMart never sees your card or MoMo PIN.</div>
         </div>
       </div>
+      <div style={{ margin: "14px 24px 0" }}><BuyerProtectionNote isDark={isDark} compact /></div>
 
       <SubpageLabel isDark={isDark}>Order summary</SubpageLabel>
       <div style={{ padding: "0 24px" }}>
@@ -236,6 +284,61 @@ export default function MobileCheckout({
         </button>
       </div>
       <div style={{ textAlign: "center", fontSize: 12, color: c.faint, padding: "10px 24px 0" }}>Your cart keeps any items you didn’t tick.</div>
+
+      {sheetFor && (() => {
+        const group = groups.find((g) => g.sellerId === sheetFor);
+        if (!group) return null;
+        const current = group.choice;
+        const methods: MobileDeliveryMethod[] = externalMode ? ["third_party", "bus", "pickup"] : ["rider", "pickup"];
+        const pick = (choice: ShopChoice) => {
+          if (choice.method !== "pickup" && !hasAddress) return; // needs an address first
+          onChooseDelivery(group.sellerId, choice);
+          setSheetFor(null);
+        };
+        const row = (key: string, title: string, sub: string, on: boolean, onClick: () => void, Icon: any, disabled = false) => (
+          <button key={key} type="button" onClick={onClick} disabled={disabled} style={{ width: "100%", display: "flex", alignItems: "flex-start", gap: 14, padding: "14px 0", border: 0, borderBottom: `1px solid ${c.line}`, background: "transparent", textAlign: "left", cursor: disabled ? "not-allowed" : "pointer", color: c.ink, opacity: disabled ? 0.5 : 1, fontFamily: SUB_F }}>
+            <Icon size={22} color={c.ink} strokeWidth={1.75} style={{ flexShrink: 0 }} aria-hidden="true" />
+            <span style={{ flex: 1 }}>
+              <span style={{ display: "block", fontSize: 16, fontWeight: on ? 700 : 500 }}>{title}</span>
+              <span style={{ display: "block", fontSize: 13, color: c.soft, marginTop: 3, lineHeight: 1.45 }}>{sub}</span>
+            </span>
+            <span aria-hidden="true" style={{ width: 22, height: 22, borderRadius: 11, border: `2px solid ${on ? SUB_TEAL : "#BDBDBD"}`, boxSizing: "border-box", display: "grid", placeItems: "center", flexShrink: 0 }}>
+              {on && <span style={{ width: 10, height: 10, borderRadius: 5, background: SUB_TEAL }} />}
+            </span>
+          </button>
+        );
+        return (
+          <div role="dialog" aria-modal="true" aria-label={`How ${group.name}'s parcel reaches you`} onClick={() => setSheetFor(null)} style={{ position: "fixed", inset: 0, zIndex: 300, background: "rgba(0,0,0,0.4)", display: "flex", alignItems: "flex-end" }}>
+            <div onClick={(e) => e.stopPropagation()} style={{ width: "100%", maxHeight: "85dvh", overflowY: "auto", background: c.bg, borderRadius: "20px 20px 0 0", padding: "8px 24px calc(24px + env(safe-area-inset-bottom))", fontFamily: SUB_F, color: c.ink }}>
+              <div style={{ width: 36, height: 4, borderRadius: 2, background: c.border, margin: "4px auto 12px" }} />
+              <div style={{ fontSize: 17, fontWeight: 700 }}>How should {group.name}'s parcel reach you?</div>
+              {methods.map((m) => {
+                if (m !== "pickup") {
+                  const copyM = DELIVERY_COPY[m];
+                  return row(m, copyM.title, copyM.sub, current.method === m, () => pick({ method: m }), iconFor(m), !hasAddress);
+                }
+                const atShopOn = current.method === "pickup" && (current.pickupAtShop || !current.pickupStationId);
+                return (
+                  <div key="pickup">
+                    {row("pickup-shop", DELIVERY_COPY.pickup.title, group.location ? `Free · ${group.location}` : DELIVERY_COPY.pickup.sub, atShopOn, () => pick({ method: "pickup", pickupAtShop: true }), Store)}
+                    {pickupStations.map((st) =>
+                      row(`st-${st.id}`, `Pick up at ${st.name}`, "Free · KiyuMart pickup point", current.method === "pickup" && !current.pickupAtShop && current.pickupStationId === st.id, () => pick({ method: "pickup", pickupStationId: st.id, pickupAtShop: false }), MapPin),
+                    )}
+                  </div>
+                );
+              })}
+              {!hasAddress && (
+                <div style={{ marginTop: 14, fontSize: 13, color: c.soft, lineHeight: 1.5 }}>
+                  To have it delivered, add your address first.
+                  <button type="button" onClick={() => { setSheetFor(null); onEditDetails(); }} style={{ display: "block", marginTop: 8, border: 0, background: "transparent", color: SUB_TEAL, fontWeight: 700, fontSize: 15, padding: 0, cursor: "pointer", fontFamily: SUB_F }}>
+                    Add delivery address
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })()}
     </SubpageShell>
   );
 }

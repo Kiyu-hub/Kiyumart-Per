@@ -33,8 +33,10 @@ const when = (v?: string) => {
 export function MobileSupport({ conversations, isLoading, hasOpenTicket, isCreating, onOpen, onCreate }: Props) {
   const isDark = useSubpageDark();
   const c = subpageColors(isDark);
-  const [composing, setComposing] = useState(false);
-  const [subject, setSubject] = useState("");
+  // "Report a problem with this shop" opens a new ticket with the subject filled in.
+  const presetSubject = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("subject") || "" : "";
+  const [composing, setComposing] = useState(!!presetSubject && !hasOpenTicket);
+  const [subject, setSubject] = useState(presetSubject.slice(0, 120));
   const [message, setMessage] = useState("");
   const [orderId, setOrderId] = useState("");
 

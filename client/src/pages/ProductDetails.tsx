@@ -1,4 +1,5 @@
 import { canGoBackInApp, goBack } from "@/lib/navigation";
+import BuyerProtectionNote from "@/components/BuyerProtectionNote";
 import { useEffect, useState, useRef } from "react";
 import { useRoute, useLocation } from "wouter";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -2505,6 +2506,8 @@ export default function ProductDetails() {
                     </PopoverContent>
                   </Popover>
                 </div>
+
+                <BuyerProtectionNote className="mt-4" />
 
                 {/* Product page ad placement / fallback information */}
                 {shouldShowProductPageAd ? (

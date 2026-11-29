@@ -110,6 +110,7 @@ if (process.env.MOCK_CART === "1" || process.env.MOCK_CART === "empty") {
   const sessionOrders = [detail("o1", "ORD-1764301234", "p1", "u1", "571.06"), detail("o5", "ORD-1764301235", "p8", "u3", "377.44")];
   sampleOrders.forEach((o) => { if (o.id === "o1") o.checkoutSessionId = "cs1"; });
   sampleOrders.push({ ...sessionOrders[1] });
+  app.get("/api/reviews/mine", (_q, r) => send(r, { productIds: [] }));
   app.get("/api/orders/:id/status-history", (_q, r) => send(r, [{ toStatus: "processing", createdAt: new Date(now - 3.5 * 3600e3).toISOString() }, { toStatus: "packaged", createdAt: new Date(now - 1 * 3600e3).toISOString() }]));
   app.get("/api/orders/:id", (q, r) => { const o = sessionOrders.find((x) => x.id === q.params.id); o ? send(r, o) : r.status(404).json({ error: "Order not found" }); });
   if (process.env.MOCK_MAP === "0") settings.showCheckoutDeliveryMap = false;

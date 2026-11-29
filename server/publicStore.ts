@@ -12,8 +12,9 @@
  * verificationReviewedAt). Privileged data is served only by role-protected
  * endpoints (e.g. /api/admin/stores/:storeId/dashboard, /api/stores/my-store).
  *
- * Pending owner decision (kept for now so storefront behaviour is unchanged):
- * `whatsappNumber` and `storeTypeMetadata`.
+ * Owner decision (28 Nov 2026): buyers and sellers deal only through KiyuMart,
+ * so seller contact channels (`whatsappNumber`, `socialLinks`) are never public.
+ * `storeTypeMetadata` stays public (storefront behaviour).
  */
 export const PUBLIC_STORE_FIELDS = [
   "id",
@@ -28,8 +29,6 @@ export const PUBLIC_STORE_FIELDS = [
   "businessType",
   "merchantCategory",
   "brandingConfig",
-  "socialLinks",
-  "whatsappNumber",
   "location",
   "latitude",
   "longitude",

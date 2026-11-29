@@ -656,6 +656,7 @@ export interface IStorage {
   getProductReviews(productId: string): Promise<Array<Review & { userName: string; profileImage: string | null }>>;
   addSellerReply(reviewId: string, reply: string): Promise<Review | undefined>;
   verifyPurchaseForReview(userId: string, productId: string): Promise<{ verified: boolean; orderId?: string }>;
+  getReviewedProductIds(userId: string, productIds?: string[]): Promise<string[]>;
   
   // Notification operations
   createNotification(notification: InsertNotification): Promise<Notification>;
@@ -1391,6 +1392,8 @@ export class DbStorage implements IStorage {
       couponDiscount: number;
       couponCode?: string | null;
       total: number;
+      /** Per-shop delivery fields (method, zone, address cleared for pickup). */
+      deliveryOverrides?: Record<string, unknown>;
     }>
   ): Promise<{ sessionId: string; orders: Order[] }> {
     await ensureOrderItemsSchemaCompat();
@@ -1418,6 +1421,7 @@ export class DbStorage implements IStorage {
 
         const [newOrder] = await tx.insert(orders).values({
           ...baseOrderData,
+          ...((sellerGroup.deliveryOverrides || {}) as any),
           ...(normalizedStatus ? { status: normalizedStatus as any } : {}),
           sellerId: sellerGroup.sellerId,
           storeId: sellerGroup.storeId,
@@ -4621,15 +4625,26 @@ export class DbStorage implements IStorage {
         and(
           eq(orders.buyerId, userId),
           eq(orderItems.productId, productId),
-          eq(orders.status, "delivered")
+          // Received (delivered) or collected/finished (completed).
+          inArray(orders.status, ["delivered", "completed"] as any)
         )
       )
+      .orderBy(desc(orders.createdAt))
       .limit(1);
     
     if (result.length > 0) {
       return { verified: true, orderId: result[0].orders.id };
     }
     return { verified: false };
+  }
+
+  /** Product ids this buyer has already reviewed (one review per product). */
+  async getReviewedProductIds(userId: string, productIds?: string[]): Promise<string[]> {
+    const rows = await db
+      .select({ productId: reviews.productId })
+      .from(reviews)
+      .where(productIds && productIds.length ? and(eq(reviews.userId, userId), inArray(reviews.productId, productIds)) : eq(reviews.userId, userId));
+    return Array.from(new Set(rows.map((r) => r.productId)));
   }
 
   // Notification operations

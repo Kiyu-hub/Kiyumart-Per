@@ -1,4 +1,5 @@
 import { canGoBackInApp, goBack } from "@/lib/navigation";
+import PickupVerificationScanner from "@/components/PickupVerificationScanner";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import DashboardLayout from "@/components/DashboardLayout";
@@ -177,10 +178,10 @@ export default function SellerOrders() {
   const getExternalDeliveryTypeLabel = (orderLike?: { externalDeliveryType?: string | null; externalDeliveryByBus?: boolean | null }) => {
     const normalizedType = String(orderLike?.externalDeliveryType || "").toLowerCase().trim();
     if (normalizedType === "bus" || orderLike?.externalDeliveryByBus) {
-      return "VIP Bus Delivery";
+      return "Bus to other regions (book the bus)";
     }
     if (normalizedType === "third_party") {
-      return "Third-Party Delivery";
+      return "Yango or Bolt rider (book a rider)";
     }
     return "Third-Party Delivery";
   };
@@ -201,7 +202,7 @@ export default function SellerOrders() {
   const isPendingFulfillmentSellerOrder = (order?: Order) =>
     isPaidSellerOrder(order) && !isClosedSellerOrder(order);
   const getDisplayDeliveryMethod = (order: Order) => {
-    if (isPickupMethod(order.deliveryMethod)) return "Pickup";
+    if (isPickupMethod(order.deliveryMethod)) return String((order as any).deliveryZoneId || "").trim() ? "Pickup point" : "Pick up at the shop";
     if (!showInternalRiderFeatures) return getExternalDeliveryTypeLabel(order);
     const method = normalize(order.deliveryMethod);
     if (method === "bus") return "Bus Delivery";
@@ -1127,6 +1128,18 @@ export default function SellerOrders() {
                           {detailIsExternalDelivery ? "Mark Ready for Delivery" : "Mark Ready"}
                         </Button>
                       )}
+                      {orderDetails && isPickupMethod(orderDetails.deliveryMethod) &&
+                        !String((orderDetails as any).deliveryZoneId || "").trim() &&
+                        ["packaged", "ready"].includes(normalize(orderDetails.status)) && (
+                          <div className="rounded-xl border p-4">
+                            <PickupVerificationScanner
+                              orderId={orderDetails.id}
+                              orderNumber={orderDetails.orderNumber}
+                              title="Buyer collecting at your shop?"
+                              description="Scan the buyer's QR code on their Track order page, or type their 6-digit pickup code. This completes the order."
+                            />
+                          </div>
+                        )}
                       {detailCanStartRiderMatching && (
                         <Button
                           className="w-full"

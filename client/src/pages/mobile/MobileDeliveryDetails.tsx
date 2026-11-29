@@ -448,6 +448,9 @@ export default function MobileDeliveryDetails({
       )}
 
       <SubpageLabel isDark={isDark}>How do you want to receive it?</SubpageLabel>
+      {shops.length > 1 && (
+        <p style={{ margin: "0 24px 4px", fontSize: 13, color: c.soft, lineHeight: 1.45 }}>This applies to every shop. You can change it for each shop at checkout.</p>
+      )}
       <div style={{ padding: "0 24px" }}>{allowedMethods.map((m, i) => option(m, i === allowedMethods.length - 1))}</div>
       {!needsLocation && <Note isDark={isDark}>No map needed for pickup. Choose a delivery option to add your location.</Note>}
 

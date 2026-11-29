@@ -9,6 +9,7 @@ import { fetchSameOriginJson } from "@/lib/queryClient";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { usePlatformSettings } from "@/hooks/usePlatformSettings";
 import QRCodeDisplay from "@/components/QRCodeDisplay";
+import RateYourItems from "@/components/RateYourItems";
 import { SubpageLabel, SubpageShell, SUB_F, SUB_TEAL, subpageColors, useSubpageDark } from "@/components/mobile/MobileSubpage";
 import { DELIVERY_COPY, formatGhanaPhone } from "@/lib/deliveryLocation";
 import { deliveryCopyKey } from "@/pages/mobile/MobileOrderPlaced";
@@ -295,6 +296,12 @@ export default function MobileOrderTracking() {
         ))}
       </div>
 
+      {!cancelled && current >= 4 && (
+        <div id="rate">
+          <RateYourItems variant="mobile" isDark={isDark} items={items.map((it) => ({ productId: it.productId, name: it.productName || "Item", image: it.image }))} />
+        </div>
+      )}
+
       <SubpageLabel isDark={isDark}>Payment</SubpageLabel>
       <div style={{ padding: "0 24px" }}>
         {row("Items", formatPrice(money(order.subtotal)))}
@@ -309,6 +316,9 @@ export default function MobileOrderTracking() {
         <button type="button" onClick={() => navigate("/support")} style={{ width: "100%", height: 52, border: `1.5px solid ${SUB_TEAL}`, borderRadius: 26, background: c.bg, color: SUB_TEAL, fontSize: 16, fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center", gap: 8, cursor: "pointer", fontFamily: SUB_F }}>
           <Headphones size={20} color={SUB_TEAL} aria-hidden="true" />
           Need help with this order?
+        </button>
+        <button type="button" onClick={() => navigate(`/support?subject=${encodeURIComponent(`Report ${shopName} · order #${order.orderNumber}`)}`)} style={{ width: "100%", marginTop: 10, border: 0, background: "transparent", color: c.soft, fontSize: 14, cursor: "pointer", padding: 8, fontFamily: SUB_F }}>
+          Report a problem with this shop
         </button>
       </div>
     </SubpageShell>

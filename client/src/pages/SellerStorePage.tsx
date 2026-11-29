@@ -376,41 +376,7 @@ export default function SellerStorePage() {
                 </div>
 
                 {/* Social links & WhatsApp */}
-                {(whatsappNumber || socialLinks?.instagram || socialLinks?.facebook || socialLinks?.tiktok || socialLinks?.website) && (
-                  <div className="flex flex-wrap items-center gap-3 pt-1">
-                    {whatsappNumber && (
-                      <a
-                        href={`https://wa.me/${whatsappNumber.replace(/\D/g, "")}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="flex items-center gap-1 text-sm text-green-600 hover:text-green-700 font-medium"
-                      >
-                        <FaWhatsapp className="h-4 w-4" />
-                        Chat
-                      </a>
-                    )}
-                    {socialLinks?.instagram && (
-                      <a href={socialLinks.instagram} target="_blank" rel="noopener noreferrer" className="text-muted-foreground hover:text-foreground">
-                        <Instagram className="h-4 w-4" />
-                      </a>
-                    )}
-                    {socialLinks?.facebook && (
-                      <a href={socialLinks.facebook} target="_blank" rel="noopener noreferrer" className="text-muted-foreground hover:text-foreground">
-                        <Facebook className="h-4 w-4" />
-                      </a>
-                    )}
-                    {socialLinks?.tiktok && (
-                      <a href={socialLinks.tiktok} target="_blank" rel="noopener noreferrer" className="text-muted-foreground hover:text-foreground">
-                        <FaTiktok className="h-4 w-4" />
-                      </a>
-                    )}
-                    {socialLinks?.website && (
-                      <a href={socialLinks.website} target="_blank" rel="noopener noreferrer" className="text-muted-foreground hover:text-foreground">
-                        <Globe className="h-4 w-4" />
-                      </a>
-                    )}
-                  </div>
-                )}
+                {/* Seller contact links are not shown: buyers and sellers deal only through KiyuMart. */}
               </div>
 
               <Badge variant="outline" className="text-sm" data-testid="badge-seller">

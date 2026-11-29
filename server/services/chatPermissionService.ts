@@ -154,23 +154,15 @@ class ChatPermissionService {
       return { allowed: false, reason: 'Service not initialized' };
     }
 
-    // Customer can chat with Sellers they have orders with
+    // Buyers and sellers never message each other directly (owner decision,
+    // 28 Nov 2026): payments and arrangements stay on KiyuMart. The seller sees
+    // the buyer's phone on a paid order only to arrange its delivery.
     const targetRole = normalizeRole(target.role);
 
     if (targetRole === 'seller') {
-      const activeOrder = await this.storage.getActiveOrderBetweenUsers(customerId, target.id);
-      
-      if (activeOrder && isChatActiveOrderStatus(activeOrder.status)) {
-        return { 
-          allowed: true, 
-          reason: 'You have an active order with this seller',
-          orderId: activeOrder.id 
-        };
-      }
-      
-      return { 
-        allowed: false, 
-        reason: 'You can only message sellers you have active orders with. Contact support for other inquiries.' 
+      return {
+        allowed: false,
+        reason: 'Messaging sellers directly is not available. Contact KiyuMart Support for help with an order.'
       };
     }
 
@@ -215,23 +207,13 @@ class ChatPermissionService {
       return { allowed: false, reason: 'Service not initialized' };
     }
 
-    // Seller can chat with Customers who have orders with them
+    // Sellers never message buyers directly (see checkCustomerPermission).
     const targetRole = normalizeRole(target.role);
 
     if (targetRole === 'buyer') {
-      const activeOrder = await this.storage.getActiveOrderBetweenUsers(sellerId, target.id);
-      
-      if (activeOrder && isChatActiveOrderStatus(activeOrder.status)) {
-        return { 
-          allowed: true, 
-          reason: 'Customer has an active order with your store',
-          orderId: activeOrder.id 
-        };
-      }
-      
-      return { 
-        allowed: false, 
-        reason: 'You can only message customers with active orders from your store' 
+      return {
+        allowed: false,
+        reason: 'Messaging customers directly is not available. Use the order details to arrange delivery, or contact KiyuMart Support.'
       };
     }
 

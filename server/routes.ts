@@ -115,6 +115,25 @@ import { canonicalizeOrderStatus } from "./services/orderStateMachine";
 import { getRiderRiskScore, listRiderRiskScores, recordRiderRiskSignal } from "./services/riderRiskEngine";
 import { logSystemActivity } from "./observability";
 import { toPublicStore, toPublicStores, toAdminStoreView, resolveAdminStoreViewer } from "./publicStore";
+import { limitBuyerContactForSeller } from "./buyerContact";
+import { contactInfoMessage, findContactInfo, maskContactInfo } from "@shared/contactFilter";
+
+/**
+ * Rejects seller-written public text that carries off-platform contact details
+ * (owner decision, 28 Nov 2026). Returns true when a response was sent.
+ */
+function rejectSellerContactInfo(req: AuthRequest, res: any, fields: Array<[unknown, string]>): boolean {
+  if (req.user?.role !== "seller") return false;
+  for (const [value, label] of fields) {
+    if (typeof value !== "string") continue;
+    const kinds = findContactInfo(value);
+    if (kinds.length) {
+      res.status(400).json({ error: contactInfoMessage(kinds, label), code: "CONTACT_INFO_NOT_ALLOWED" });
+      return true;
+    }
+  }
+  return false;
+}
 import { clearPurchasedCartItems } from "./cartCleanup";
 import { normalizeRequestedCouponCodes } from "./couponRequest";
 import { computeDeliveryFees } from "./deliveryFees";
@@ -5622,6 +5641,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     { name: "video", maxCount: 1 }
   ]), async (req: AuthRequest, res) => {
     try {
+      if (rejectSellerContactInfo(req, res, [[req.body?.name, "Product name"], [req.body?.description, "Product description"]])) return;
       // Enforce product listing limits (free-tier vs upgrade plan sellers)
       const prodSettings = await storage.getPlatformSettings().catch(() => null);
       const sellerRecord = await storage.getUser(req.user!.id);
@@ -6240,8 +6260,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           id: store.id,
           name: store.name,
           logo: store.logo,
-          whatsappNumber: (store as any).whatsappNumber,
-          socialLinks: (store as any).socialLinks,
+          // Seller contact channels are not public (payments stay on KiyuMart).
           brandingConfig: (store as any).brandingConfig,
         } : null,
         seller: seller ? { id: seller.id, name: seller.name } : null,
@@ -6609,6 +6628,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.patch("/api/products/:id", requireAuth, requireRole("admin", "super_admin", "seller"), requirePermissionIfAdmin("manage_products"), requireRoleFeatureIfRole(["seller"], "products.edit"), async (req: AuthRequest, res) => {
     try {
+      if (rejectSellerContactInfo(req, res, [[req.body?.name, "Product name"], [req.body?.description, "Product description"]])) return;
       const parseMaybeJson = (value: any) => {
         if (typeof value !== "string") return value;
         const trimmed = value.trim();
@@ -7186,12 +7206,37 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // ============ Review Routes ============
+  // Which of these products the signed-in buyer has already reviewed.
+  app.get("/api/reviews/mine", requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const ids = String(req.query.productIds || "").split(",").map((v) => v.trim()).filter(Boolean).slice(0, 100);
+      res.json({ productIds: await storage.getReviewedProductIds(req.user!.id, ids.length ? ids : undefined) });
+    } catch (error: any) {
+      sendApiError(res, error);
+    }
+  });
+
   app.post("/api/reviews", requireAuth, async (req: AuthRequest, res) => {
     try {
       const validatedData = insertReviewSchema.parse(req.body);
+      // Reviews stay on KiyuMart: contact details are removed from the text.
+      if (typeof (validatedData as any).comment === "string") {
+        (validatedData as any).comment = maskContactInfo((validatedData as any).comment);
+      }
       
-      // Automatically verify if user purchased the product
+      // Reviews come only from completed KiyuMart orders, one per product
+      // (owner decision, 28 Nov 2026) — ratings can only grow through the platform.
       const verification = await storage.verifyPurchaseForReview(req.user!.id, validatedData.productId);
+      if (!verification.verified) {
+        return res.status(403).json({
+          error: "Review not available",
+          userMessage: "You can review an item once your order is completed.",
+        });
+      }
+      const alreadyReviewed = await storage.getReviewedProductIds(req.user!.id, [validatedData.productId]);
+      if (alreadyReviewed.length) {
+        return res.status(409).json({ error: "Already reviewed", userMessage: "You've already reviewed this item. Thank you!" });
+      }
       
       const review = await storage.createReview({
         ...validatedData,
@@ -10831,10 +10876,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const storedDeliveryMethod = externalRiderSystemEnabled && !isPickupOrder
         ? "rider"
         : normalizedDeliveryMethod;
-      const resolvedDeliveryPhone = isPickupOrder
-        ? null
-        : ((typeof orderData.deliveryPhone === "string" && orderData.deliveryPhone.trim()) ||
-          (buyerProfile?.phone || null));
+      // Kept for pickup too: the shop uses it to arrange collection (no chat).
+      const resolvedDeliveryPhone =
+        (typeof orderData.deliveryPhone === "string" && orderData.deliveryPhone.trim()) ||
+        (buyerProfile?.phone || null);
       const resolvedDeliveryAddress = isPickupOrder
         ? null
         : ((typeof orderData.deliveryAddress === "string" && orderData.deliveryAddress.trim()) ||
@@ -10851,9 +10896,15 @@ export async function registerRoutes(app: Express): Promise<Server> {
           : externalRiderSystemEnabled
             ? null
             : (orderData.deliveryZoneId || null);
+      // "Pick up at the shop": the buyer collects from the seller, no pickup station.
+      const pickupAtShopRequested = orderData.pickupAtShop === true;
+      const rawDeliveryBySeller: Record<string, any> | null =
+        orderData.deliveryBySeller && typeof orderData.deliveryBySeller === "object" && !Array.isArray(orderData.deliveryBySeller)
+          ? orderData.deliveryBySeller
+          : null;
       if (isPickupOrder) {
         const pickupStations = await storage.getDeliveryZones(false, "pickup_station");
-        if (pickupStations.length > 0 && !pickupStationId) {
+        if (pickupStations.length > 0 && !pickupStationId && !pickupAtShopRequested && !rawDeliveryBySeller) {
           return res.status(400).json({
             error: "Pickup station is required",
             userMessage: "Please choose a pickup station before placing this pickup order.",
@@ -10876,18 +10927,91 @@ export async function registerRoutes(app: Express): Promise<Server> {
         const zones = await storage.getDeliveryZones(false, "delivery_zone");
         deliveryZoneForFee = zones.find((zone: any) => String(zone.id) === String(resolvedDeliveryZoneId)) || null;
       }
-      const deliveryFeeResult = computeDeliveryFees({
-        externalDelivery: externalRiderSystemEnabled,
-        isPickup: isPickupOrder,
-        zone: deliveryZoneForFee,
-        commission: (platformSettings as any)?.deliveryFeeCommission ?? 0,
-        sellerIds: Array.from(productsBySeller.keys()),
-      });
-      if (!deliveryFeeResult.ok) {
-        return res.status(400).json({ error: deliveryFeeResult.error, userMessage: deliveryFeeResult.userMessage });
+      // Per-shop delivery: each shop's parcel can arrive its own way (delivery,
+      // bus or pick up). Without deliveryBySeller every shop uses the choice above.
+      type SellerDelivery = {
+        isPickup: boolean;
+        deliveryMethod: string;
+        externalDeliveryType: "bus" | "third_party" | null;
+        deliveryZoneId: string | null;
+      };
+      const sellerDeliveryById = new Map<string, SellerDelivery>();
+      let pickupStationsForCheck: any[] | null = null;
+      let deliveryZonesForCheck: any[] | null = null;
+      for (const sellerId of Array.from(productsBySeller.keys())) {
+        const raw = rawDeliveryBySeller?.[sellerId];
+        if (!raw || typeof raw !== "object") {
+          sellerDeliveryById.set(sellerId, {
+            isPickup: isPickupOrder,
+            deliveryMethod: storedDeliveryMethod,
+            externalDeliveryType: effectiveExternalDeliveryType as any,
+            deliveryZoneId: resolvedDeliveryZoneId ? String(resolvedDeliveryZoneId) : null,
+          });
+          continue;
+        }
+        const method = String(raw.deliveryMethod || "").toLowerCase().trim();
+        if (!["pickup", "bus", "rider"].includes(method)) {
+          return res.status(400).json({ error: "Invalid delivery method", userMessage: "Please choose how each shop's parcel reaches you." });
+        }
+        const pickup = method === "pickup";
+        const requestedType = String(raw.externalDeliveryType || "").toLowerCase().trim();
+        const externalType = externalRiderSystemEnabled && !pickup ? (requestedType === "bus" ? "bus" : "third_party") : null;
+        let zoneId: string | null = null;
+        if (pickup) {
+          zoneId = String(raw.deliveryZoneId || "").trim() || null;
+          if (zoneId) {
+            pickupStationsForCheck = pickupStationsForCheck ?? (await storage.getDeliveryZones(false, "pickup_station"));
+            if (!pickupStationsForCheck.some((station: any) => String(station.id) === zoneId)) {
+              return res.status(400).json({ error: "Pickup station is invalid", userMessage: "A selected pickup point is no longer available. Please choose again." });
+            }
+          }
+        } else if (!externalRiderSystemEnabled) {
+          zoneId = String(raw.deliveryZoneId || resolvedDeliveryZoneId || "").trim() || null;
+        }
+        sellerDeliveryById.set(sellerId, {
+          isPickup: pickup,
+          deliveryMethod: externalRiderSystemEnabled && !pickup ? "rider" : method,
+          externalDeliveryType: externalType,
+          deliveryZoneId: zoneId,
+        });
       }
-      const deliveryFee = deliveryFeeResult.total;
-      const deliveryFeeBySeller = deliveryFeeResult.feeBySeller;
+      const deliveryFeeBySeller = new Map<string, number>();
+      for (const [sellerId, choice] of Array.from(sellerDeliveryById.entries())) {
+        let zone: any = null;
+        if (!choice.isPickup && !externalRiderSystemEnabled && choice.deliveryZoneId) {
+          if (String(choice.deliveryZoneId) === String(resolvedDeliveryZoneId || "") && deliveryZoneForFee) {
+            zone = deliveryZoneForFee;
+          } else {
+            deliveryZonesForCheck = deliveryZonesForCheck ?? (await storage.getDeliveryZones(false, "delivery_zone"));
+            zone = deliveryZonesForCheck.find((z: any) => String(z.id) === String(choice.deliveryZoneId)) || null;
+          }
+        }
+        const feeResult = computeDeliveryFees({
+          externalDelivery: externalRiderSystemEnabled,
+          isPickup: choice.isPickup,
+          zone,
+          commission: (platformSettings as any)?.deliveryFeeCommission ?? 0,
+          sellerIds: [sellerId],
+        });
+        if (!feeResult.ok) {
+          return res.status(400).json({ error: feeResult.error, userMessage: feeResult.userMessage });
+        }
+        deliveryFeeBySeller.set(sellerId, feeResult.feeBySeller.get(sellerId) || 0);
+      }
+      const deliveryFee = Array.from(deliveryFeeBySeller.values()).reduce((sum, fee) => sum + fee, 0);
+      /** Order fields for one shop's parcel. */
+      const deliveryFieldsForSeller = (sellerId: string) => {
+        const choice = sellerDeliveryById.get(sellerId)!;
+        return {
+          deliveryMethod: choice.deliveryMethod,
+          externalDeliveryType: choice.externalDeliveryType,
+          externalDeliveryByBus: choice.externalDeliveryType === "bus",
+          deliveryZoneId: choice.deliveryZoneId,
+          ...(choice.isPickup
+            ? { deliveryAddress: null, deliveryCity: null, deliveryLatitude: null, deliveryLongitude: null }
+            : {}),
+        };
+      };
 
       const resolvedDeliveryLatitude = isPickupOrder ? null : toFiniteNumber(orderData.deliveryLatitude);
       const resolvedDeliveryLongitude = isPickupOrder ? null : toFiniteNumber(orderData.deliveryLongitude);
@@ -10975,7 +11099,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
               couponDiscount: sellerCouponDiscount > 0 ? sellerCouponDiscount : 0, // Will be converted to null in storage
               // Stamp each shop's order with its own coupon so usage counts and refunds stay per shop.
               couponCode: sellerCouponDiscount > 0 ? sellerCouponCode : null,
-              total: sellerTotal
+              total: sellerTotal,
+              deliveryOverrides: deliveryFieldsForSeller(sellerGroup.sellerId),
             };
           })
         );
@@ -11054,6 +11179,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           deliveryPhone: resolvedDeliveryPhone,
           deliveryLatitude: resolvedDeliveryLatitude !== null ? String(resolvedDeliveryLatitude) : null,
           deliveryLongitude: resolvedDeliveryLongitude !== null ? String(resolvedDeliveryLongitude) : null,
+          ...(productsBySeller.size ? deliveryFieldsForSeller(Array.from(productsBySeller.keys())[0]) : {}),
           subtotal: serverSubtotal.toFixed(2),
           couponCode: singleVendorCouponDiscount > 0 ? singleVendorCouponCode : null,
           couponDiscount: singleVendorCouponDiscount > 0 ? singleVendorCouponDiscount.toFixed(2) : null,
@@ -11322,9 +11448,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
           };
         })
       );
+      const isSellerViewer = req.user!.role === "seller";
       const ordersWithItems = ordersWithItemsRaw
         .filter((o: any) => !o._hiddenForViewer)
-        .map(({ _hiddenForViewer, ...rest }: any) => rest);
+        .map(({ _hiddenForViewer, ...rest }: any) => rest)
+        // Sellers see the buyer's phone only on paid, open orders (never email).
+        .map((o: any) => (isSellerViewer && String(o.buyerId) !== String(req.user!.id) ? limitBuyerContactForSeller(o) : o));
       
       res.json(ordersWithItems);
     } catch (error: any) {
@@ -11596,11 +11725,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
         }
       }
       
+      // Sellers see the buyer's phone only on paid, open orders, to arrange delivery.
       const sellerLimitedOrderPayload = isSeller && !isAdmin && !isSupportAgent && !isBuyer
-        ? {
-            ...securedOrder,
-            deliveryPhone: null,
-          }
+        ? limitBuyerContactForSeller(securedOrder as any)
         : securedOrder;
 
       // Include customer contact details only for admin/support staff and the buyer.
@@ -13343,7 +13470,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.post(
     "/api/orders/:id/verify-customer-pickup",
     requireAuth,
-    requireRole("pickup_agent", "admin", "super_admin"),
+    // Sellers verify their own "Pick up at the shop" orders (no pickup station).
+    requireRole("pickup_agent", "seller", "admin", "super_admin"),
     requirePermissionIfAdmin("manage_orders"),
     async (req: AuthRequest, res) => {
       try {
@@ -13365,7 +13493,23 @@ export async function registerRoutes(app: Express): Promise<Server> {
           console.warn(`[CUSTOMER_PICKUP_VERIFY_DENIED] order=${orderId} actor=${actorId} role=${actorRole} reason=wrong_delivery_method method=${order.deliveryMethod}`);
           return res.status(409).json({ error: "Customer pickup verification is only valid for pickup orders" });
         }
-        if (canonicalizeOrderStatus(order.status) !== "ready") {
+        const isShopPickup = !String(order.deliveryZoneId || "").trim();
+        if (actorRole === "seller") {
+          if (String(order.sellerId || "") !== String(actorId)) {
+            console.warn(`[CUSTOMER_PICKUP_VERIFY_DENIED] order=${orderId} actor=${actorId} role=seller reason=not_order_seller`);
+            return res.status(403).json({ error: "This order is not from your shop" });
+          }
+          if (!isShopPickup) {
+            return res.status(403).json({ error: "This order is collected at a KiyuMart pickup point, which verifies it" });
+          }
+          if (!["completed", "paid"].includes(String((order as any).paymentStatus || "").toLowerCase())) {
+            return res.status(409).json({ error: "This order hasn't been paid yet" });
+          }
+        }
+        const statusNow = canonicalizeOrderStatus(order.status);
+        // At the shop the order can be handed over once packed or ready.
+        const readyForHandover = statusNow === "ready" || (isShopPickup && statusNow === "packaged");
+        if (!readyForHandover) {
           console.warn(`[CUSTOMER_PICKUP_VERIFY_DENIED] order=${orderId} actor=${actorId} role=${actorRole} reason=pickup_not_ready status=${order.status}`);
           return res.status(409).json({ error: "Pickup verification is only available after the order has been assigned to a pickup station and marked ready for pickup" });
         }
@@ -24021,6 +24165,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // ============ Store Routes ============
   app.post("/api/stores", requireAuth, requireRole("admin", "super_admin", "seller"), requirePermissionIfAdmin("manage_stores"), async (req: AuthRequest, res) => {
     try {
+      if (rejectSellerContactInfo(req, res, [[req.body?.name, "Shop name"], [req.body?.description, "Shop description"], [req.body?.brandingConfig?.tagline, "Shop tagline"]])) return;
       const storeData = {
         ...req.body,
         primarySellerId: req.user!.role === "seller" ? req.user!.id : req.body.primarySellerId,
@@ -24244,6 +24389,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.patch("/api/stores/:id", requireAuth, requireRole("admin", "super_admin", "seller"), requirePermissionIfAdmin("manage_stores"), async (req: AuthRequest, res) => {
     try {
+      if (rejectSellerContactInfo(req, res, [[req.body?.name, "Shop name"], [req.body?.description, "Shop description"], [req.body?.brandingConfig?.tagline, "Shop tagline"]])) return;
       const store = await storage.getStore(req.params.id);
       if (!store) {
         return res.status(404).json({ error: "Store not found" });
@@ -25395,7 +25541,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.post("/api/reviews/:id/reply", requireAuth, requireRole("seller"), requireRoleFeature("reviews.manage"), async (req: AuthRequest, res) => {
     try {
-      const { reply } = req.body;
+      const reply = typeof req.body?.reply === "string" ? maskContactInfo(req.body.reply) : req.body?.reply;
       if (!reply) {
         return res.status(400).json({ error: "Reply is required" });
       }

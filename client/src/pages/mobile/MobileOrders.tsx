@@ -126,7 +126,10 @@ export function MobileOrders({ orders, isLoading, onDeleteOrder }: MobileOrdersP
                 <span style={{ flex: 1, minWidth: 0 }}>
                   <span style={{ display: "block", fontSize: 14, fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>#{o.orderNumber || String(o.id).slice(0, 8).toUpperCase()}</span>
                   <span style={{ display: "block", fontSize: 13, color: c.soft, marginTop: 2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{detail}</span>
-                  <span data-testid="order-status" style={{ display: "block", fontSize: 13, fontWeight: 700, color: orderStatusColor(o.status, isDark), marginTop: 4 }}>{orderStatusLabel(o.status, o.externalDeliveryType)}</span>
+                  <span data-testid="order-status" style={{ display: "block", fontSize: 13, fontWeight: 700, color: orderStatusColor(o.status, isDark), marginTop: 4 }}>
+                    {orderStatusLabel(o.status, o.externalDeliveryType)}
+                    {isCompleted(o.status) && <span style={{ fontWeight: 600, color: "#00796B" }}> · Rate items</span>}
+                  </span>
                 </span>
                 <span style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 6 }}>
                   <span style={{ fontSize: 15, fontWeight: 700 }}>{money(parseFloat(o.totalAmount))}</span>

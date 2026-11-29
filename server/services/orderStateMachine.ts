@@ -168,6 +168,26 @@ const TRANSITION_RULES: Record<CanonicalOrderStatus, Partial<Record<CanonicalOrd
   },
 
   packaged: {
+    // Shop pickup: the seller hands the parcel over once packed, after checking
+    // the buyer's QR or pickup code.
+    completed: {
+      allowedRoles: ["seller", "admin", "super_admin"],
+      preconditions: [
+        (ctx) => ({
+          valid: ctx.order.deliveryMethod === "pickup" && !String(ctx.order.deliveryZoneId || "").trim(),
+          error: "Only shop-pickup orders can be handed over straight from packaged",
+        }),
+        (ctx) => ({
+          valid: ctx.order.paymentStatus === "completed",
+          error: "Payment must be completed before pickup completion",
+        }),
+        (ctx) => ({
+          valid: ctx.actorRole !== "seller" || String(ctx.order.sellerId || "") === String(ctx.actorId),
+          error: "Only the shop can hand over its own orders",
+        }),
+      ],
+      sideEffects: [(order) => ({ deliveredAt: order.deliveredAt || new Date() })],
+    },
     ready: {
       allowedRoles: ["seller", "admin", "super_admin"],
       preconditions: [
@@ -253,7 +273,9 @@ const TRANSITION_RULES: Record<CanonicalOrderStatus, Partial<Record<CanonicalOrd
       sideEffects: [],
     },
     completed: {
-      allowedRoles: ["admin", "super_admin", "pickup_agent"],
+      // Sellers complete only their own "Pick up at the shop" orders, after
+      // checking the buyer's QR or pickup code (verify-customer-pickup).
+      allowedRoles: ["admin", "super_admin", "pickup_agent", "seller"],
       preconditions: [
         (ctx) => ({
           valid: ctx.order.deliveryMethod === "pickup",
@@ -262,6 +284,10 @@ const TRANSITION_RULES: Record<CanonicalOrderStatus, Partial<Record<CanonicalOrd
         (ctx) => ({
           valid: ctx.order.paymentStatus === "completed",
           error: "Payment must be completed before pickup completion",
+        }),
+        (ctx) => ({
+          valid: ctx.actorRole !== "seller" || (String(ctx.order.sellerId || "") === String(ctx.actorId) && !String(ctx.order.deliveryZoneId || "").trim()),
+          error: "Only the shop can hand over its own shop-pickup orders",
         }),
       ],
       sideEffects: [(order) => ({ deliveredAt: order.deliveredAt || new Date() })],

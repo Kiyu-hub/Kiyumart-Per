@@ -22,6 +22,9 @@ const SENSITIVE_FIELDS = [
   "verificationAppliedAt",
   "verificationReviewedAt",
   "futurePrivateColumn",
+  // Seller contact channels stay private (payments stay on KiyuMart).
+  "whatsappNumber",
+  "socialLinks",
 ];
 
 const PUBLIC_EXPECTED = [
@@ -35,7 +38,6 @@ const PUBLIC_EXPECTED = [
   "businessType",
   "merchantCategory",
   "brandingConfig",
-  "socialLinks",
   "location",
   "isActive",
   "isApproved",
@@ -57,7 +59,7 @@ function fakeStore(id: string, sellerId: string, extra: Record<string, any> = {}
     merchantCategory: "RETAIL_BOUTIQUE",
     brandingConfig: { primaryColor: "#009688" },
     socialLinks: { instagram: "https://example.invalid/ig" },
-    whatsappNumber: null,
+    whatsappNumber: "+233200000000",
     location: "Accra",
     latitude: "5.6000000",
     longitude: "-0.1800000",

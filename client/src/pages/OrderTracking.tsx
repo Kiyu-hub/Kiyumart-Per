@@ -26,6 +26,7 @@ import { useMobileDevice } from "@/hooks/useMobileDevice";
 import { isFoodVendorStore } from "@/lib/foodVendors";
 import React from "react";
 
+import RateYourItems from "@/components/RateYourItems";
 // Bolt-style mobile tracker for food orders. Lazy-loaded so non-food / desktop
 // orders don't pay for it.
 const MobileFoodOrderTracking = lazyWithRetry(() => import("@/pages/mobile/MobileFoodOrderTracking"));
@@ -198,16 +199,16 @@ function OrderTrackingMain() {
   const getBusStage = (order?: Order | null) => String(order?.busDeliveryWorkflow?.stage || "").toUpperCase();
   const getFulfillmentLabel = (order: Order) => {
     const method = normalizeDeliveryMethod(order.deliveryMethod);
-    if (isPickupMethod(order.deliveryMethod)) return "Pickup";
+    if (isPickupMethod(order.deliveryMethod)) return order.pickupStationInfo?.name ? "Pick up at a pickup point" : "Pick up at the shop";
     if (!isExternalRiderSystemEnabled) {
       if (method === "bus") return "Bus Delivery";
       if (method === "rider") return "Rider Delivery";
       return order.deliveryMethod || "Delivery";
     }
     if (String(order.externalDeliveryType || "").toLowerCase().trim() === "bus" || order.externalDeliveryByBus || method === "bus") {
-      return "VIP Bus Delivery";
+      return "Bus to other regions";
     }
-    return "Third-Party Delivery";
+    return "Delivery in Accra & nearby (Yango or Bolt rider)";
   };
   const getStatusFilterProcessingLabel = () =>
     isExternalRiderSystemEnabled ? "Preparing / Dispatching" : "Preparing Delivery";
@@ -649,6 +650,13 @@ function OrderTrackingMain() {
                                 </div>
                               ))}
                             </div>
+                          </div>
+                        )}
+
+                        {/* Reviews open once the order is completed (owner decision, 28 Nov 2026). */}
+                        {isOrderDetailsMode && orderItems.length > 0 && ["completed", "delivered"].includes(String(order.status || "").toLowerCase()) && (
+                          <div className="pt-4 border-t">
+                            <RateYourItems items={orderItems.map((item) => ({ productId: item.productId, name: item.productName, image: item.image }))} />
                           </div>
                         )}
 

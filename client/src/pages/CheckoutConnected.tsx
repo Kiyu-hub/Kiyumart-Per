@@ -14,16 +14,26 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ArrowLeft, Package, Bike, Building2, CreditCard, Landmark, Loader2, LockKeyhole, MapPin, ShieldCheck, Smartphone, Tag } from "lucide-react";
 import AddressMap from "@/components/AddressMap";
+import BuyerProtectionNote from "@/components/BuyerProtectionNote";
 import { useMobileDevice } from "@/hooks/useMobileDevice";
 import { useSubpageDark } from "@/components/mobile/MobileSubpage";
 import MobileCheckout, { type CheckoutShopGroup } from "@/pages/mobile/MobileCheckout";
 import MobileDeliveryDetails from "@/pages/mobile/MobileDeliveryDetails";
 import {
   composeDeliveryAddress,
+  DELIVERY_COPY,
   readSavedMobileDelivery,
   writeSavedMobileDelivery,
+  type MobileDeliveryMethod,
   type SavedMobileDelivery,
 } from "@/lib/deliveryLocation";
+
+/** How one shop's parcel reaches the buyer (each shop can differ). */
+export interface ShopDeliveryChoice {
+  method: MobileDeliveryMethod;
+  pickupStationId?: string;
+  pickupAtShop?: boolean;
+}
 import { useToast } from "@/hooks/use-toast";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { usePlatformSettings } from "@/hooks/usePlatformSettings";
@@ -206,6 +216,8 @@ export default function CheckoutConnected() {
   const [mobileDetails, setMobileDetails] = useState<SavedMobileDelivery | null>(null);
   // "Pick up at the shop" — collect from the seller instead of an admin pickup point.
   const [pickupAtShop, setPickupAtShop] = useState(false);
+  // Per-shop choices that differ from the default above (keyed by seller id).
+  const [shopChoices, setShopChoices] = useState<Record<string, ShopDeliveryChoice>>({});
 
   function applyMobileDelivery(value: SavedMobileDelivery) {
     suppressNextSuggestionLookupRef.current = true;
@@ -229,6 +241,8 @@ export default function CheckoutConnected() {
       setDeliveryLng(value.lng);
     }
     setMobileDetails(value);
+    // A saved default applies to every shop again.
+    setShopChoices({});
   }
 
   useEffect(() => {
@@ -806,7 +820,6 @@ export default function CheckoutConnected() {
   const shopStoreQueries = useQueries({
     queries: cartSellerIds.map((sellerId) => ({
       queryKey: ["/api/stores/by-seller", sellerId],
-      enabled: isMobile,
       staleTime: 5 * 60_000,
       retry: false,
       queryFn: () => fetchSameOriginJson<{ name?: string; location?: string | null }>(`/api/stores/by-seller/${encodeURIComponent(sellerId)}`),
@@ -869,15 +882,46 @@ export default function CheckoutConnected() {
   const selectedPickupStation = pickupStations.find((station) => station.id === selectedPickupStationId);
   const usingExternalDeliveryFlow = isExternalRiderSystemEnabled && deliveryMethod !== "pickup";
   const deliveryFeeCommission = !isExternalRiderSystemEnabled ? Number((settings as any)?.deliveryFeeCommission ?? 0) : 0;
-  // Each shop is its own parcel, so each shop pays the zone fee (the server
-  // works out the same amount and rejects any other).
-  const deliveryShopCount = Math.max(1, cartSellerIds.length);
+  // Each shop's parcel can arrive its own way. The default comes from the
+  // choice above; a shop can override it.
+  const defaultShopChoice: ShopDeliveryChoice =
+    deliveryMethod === "pickup"
+      ? { method: "pickup", pickupStationId: selectedPickupStationId, pickupAtShop }
+      : isExternalRiderSystemEnabled
+        ? { method: externalDeliveryType === "bus" ? "bus" : "third_party" }
+        : deliveryMethod === "bus"
+          ? { method: "bus" }
+          : { method: "rider" };
+  const choiceForShop = (sellerId: string): ShopDeliveryChoice => shopChoices[sellerId] ?? defaultShopChoice;
+  const shopChoiceList = cartSellerIds.map((sellerId) => ({ sellerId, choice: choiceForShop(sellerId) }));
+  const anyShopNeedsAddress = shopChoiceList.length
+    ? shopChoiceList.some(({ choice }) => choice.method !== "pickup")
+    : deliveryMethod !== "pickup";
+  // Own-rider parcels pay the zone fee each (the server works out the same amount).
+  const riderShopCount = shopChoiceList.filter(({ choice }) => choice.method === "rider" || (!isExternalRiderSystemEnabled && choice.method === "bus")).length;
+  const deliveryShopCount = Math.max(1, riderShopCount);
   const deliveryFeePerShop =
-    deliveryMethod === "pickup" || usingExternalDeliveryFlow || !selectedZone
+    isExternalRiderSystemEnabled || !selectedZone || riderShopCount === 0
       ? 0
       : Math.round((parseFloat(selectedZone.fee) + deliveryFeeCommission) * 100) / 100;
-  const deliveryFee = deliveryFeePerShop * deliveryShopCount;
-  const deliveryLabelSuffix = deliveryFeePerShop > 0 && deliveryShopCount > 1 ? ` (${deliveryShopCount} shops)` : "";
+  const deliveryFee = deliveryFeePerShop * riderShopCount;
+  // One summary line per way of receiving (same wording on phone and desktop).
+  const deliverySummaryLines = (["rider", "third_party", "bus", "pickup"] as const)
+    .map((m) => ({ m, count: shopChoiceList.filter(({ choice }) => choice.method === m).length }))
+    .filter(({ count }) => count > 0)
+    .map(({ m, count }) => ({
+      key: m,
+      label: `${m === "pickup" ? "Pickup" : m === "bus" ? "Bus" : "Delivery"} (${count} ${count === 1 ? "parcel" : "parcels"})`,
+      value:
+        m === "pickup"
+          ? "Free"
+          : m === "rider" || !isExternalRiderSystemEnabled
+            ? formatPrice(deliveryFeePerShop * count)
+            : m === "bus"
+              ? "Pay the bus"
+              : "Pay the rider",
+    }));
+  const deliveryLabelSuffix = deliveryFeePerShop > 0 && riderShopCount > 1 ? ` (${riderShopCount} shops)` : "";
 
   // Each coupon is worked out on its own shop's items, as the server does.
   const couponDiscountBySeller = new Map(
@@ -935,7 +979,7 @@ export default function CheckoutConnected() {
       updatePayload.phone = trimmedPhone;
     }
 
-    if (deliveryMethod !== "pickup" && trimmedAddress && trimmedAddress !== currentAddress) {
+    if (anyShopNeedsAddress && trimmedAddress && trimmedAddress !== currentAddress) {
       updatePayload.businessAddress = trimmedAddress;
     }
 
@@ -986,7 +1030,7 @@ export default function CheckoutConnected() {
       setDeliveryPhone(normalizedPhone);
     }
 
-    if (deliveryMethod !== "pickup" && !String(deliveryAddress || "").trim()) {
+    if (anyShopNeedsAddress && !String(deliveryAddress || "").trim()) {
       toast({
         title: "Missing Information",
         description: "Please provide a delivery address",
@@ -995,7 +1039,7 @@ export default function CheckoutConnected() {
       return false;
     }
 
-    if (!usingExternalDeliveryFlow && deliveryMethod !== "pickup" && !selectedZoneId) {
+    if (!isExternalRiderSystemEnabled && riderShopCount > 0 && !selectedZoneId) {
       toast({
         title: "Missing Information",
         description: "Please select a delivery zone",
@@ -1003,7 +1047,7 @@ export default function CheckoutConnected() {
       });
       return false;
     }
-    if (deliveryMethod !== "pickup" && (deliveryLat == null || deliveryLng == null)) {
+    if (anyShopNeedsAddress && (deliveryLat == null || deliveryLng == null)) {
       toast({
         title: "Location Required",
         description: usingExternalDeliveryFlow
@@ -1014,7 +1058,7 @@ export default function CheckoutConnected() {
       return false;
     }
     if (
-      deliveryMethod !== "pickup" &&
+      anyShopNeedsAddress &&
       (deliveryLat! < -90 || deliveryLat! > 90 || deliveryLng! < -180 || deliveryLng! > 180)
     ) {
       toast({
@@ -1025,7 +1069,10 @@ export default function CheckoutConnected() {
       return false;
     }
 
-    if (deliveryMethod === "pickup" && pickupStations.length > 0 && !selectedPickupStationId && !pickupAtShop) {
+    const pickupShopMissingPoint = shopChoiceList.some(
+      ({ choice }) => choice.method === "pickup" && pickupStations.length > 0 && !choice.pickupStationId && !choice.pickupAtShop,
+    );
+    if (pickupShopMissingPoint) {
       toast({
         title: "Missing Information",
         description: "Please choose a pickup station",
@@ -1056,6 +1103,16 @@ export default function CheckoutConnected() {
     }
 
     const sellerId = itemsWithProducts[0]?.product?.sellerId || user?.id;
+    const toOrderDelivery = (choice: ShopDeliveryChoice) =>
+      choice.method === "pickup"
+        ? { deliveryMethod: "pickup", externalDeliveryType: null, externalDeliveryByBus: false, deliveryZoneId: choice.pickupAtShop ? null : choice.pickupStationId || null }
+        : isExternalRiderSystemEnabled
+          ? { deliveryMethod: "rider", externalDeliveryType: choice.method === "bus" ? "bus" : "third_party", externalDeliveryByBus: choice.method === "bus", deliveryZoneId: null }
+          : { deliveryMethod: choice.method === "bus" ? "bus" : "rider", externalDeliveryType: null, externalDeliveryByBus: false, deliveryZoneId: selectedZoneId || null };
+    const deliveryBySeller = Object.fromEntries(shopChoiceList.map(({ sellerId: id, choice }) => [id, toOrderDelivery(choice)]));
+    // The order-level choice: the first shop that needs delivery, otherwise pickup.
+    const primaryChoice = shopChoiceList.find(({ choice }) => choice.method !== "pickup")?.choice ?? shopChoiceList[0]?.choice ?? defaultShopChoice;
+    const topLevelDelivery = toOrderDelivery(primaryChoice);
 
     const orderData = {
       items: itemsWithProducts.map(item => {
@@ -1074,15 +1131,10 @@ export default function CheckoutConnected() {
         };
       }),
       sellerId,
-      deliveryMethod: usingExternalDeliveryFlow ? "rider" : deliveryMethod,
-      externalDeliveryByBus: usingExternalDeliveryFlow ? externalDeliveryType === "bus" : false,
-      externalDeliveryType: usingExternalDeliveryFlow ? externalDeliveryType : null,
-      deliveryZoneId:
-        deliveryMethod === "pickup"
-          ? selectedPickupStationId || null
-          : usingExternalDeliveryFlow
-            ? null
-            : selectedZoneId || null,
+      ...topLevelDelivery,
+      // Each shop's parcel and how it reaches the buyer.
+      deliveryBySeller,
+      pickupAtShop: shopChoiceList.some(({ choice }) => choice.method === "pickup" && choice.pickupAtShop),
       deliveryAddress: deliveryAddress.trim() || null,
       deliveryPhone: normalizeGhanaPhoneNumber(deliveryPhone.trim()) || null,
       deliveryLatitude: deliveryLat,
@@ -1163,6 +1215,7 @@ export default function CheckoutConnected() {
               lineTotal: getCurrentSellingPrice(item.product!) * item.quantity,
             };
           }),
+        choice: choiceForShop(shop.sellerId),
         coupon: applied && appliedAmount > 0 ? { code: String(applied.coupon.code), amount: appliedAmount } : null,
         onRemoveCoupon: applied ? () => removeAppliedCoupon(shop.sellerId) : undefined,
         offer: offer
@@ -1178,7 +1231,9 @@ export default function CheckoutConnected() {
       <MobileCheckout
         isDark={isDarkMobile}
         details={mobileDetails}
-        stationName={selectedPickupStation?.name || null}
+        externalMode={isExternalRiderSystemEnabled}
+        pickupStations={pickupStations}
+        onChooseDelivery={(sellerId, choice) => setShopChoices((current) => ({ ...current, [sellerId]: choice }))}
         groups={groups}
         itemCount={itemsWithProducts.reduce((sum, item) => sum + item.quantity, 0)}
         subtotal={subtotal}
@@ -1282,7 +1337,7 @@ export default function CheckoutConnected() {
                       <Package className="h-5 w-5 text-muted-foreground" />
                       <div>
                         <div className="font-medium">Pickup</div>
-                        <div className="text-sm text-muted-foreground">Collect from store - Free</div>
+                        <div className="text-sm text-muted-foreground">Collect it yourself from the shop · Free</div>
                       </div>
                     </Label>
                   </div>
@@ -1294,13 +1349,22 @@ export default function CheckoutConnected() {
                       </Label>
                       {pickupStations.length > 0 ? (
                         <Select
-                          value={selectedPickupStationId || undefined}
-                          onValueChange={setSelectedPickupStationId}
+                          value={pickupAtShop ? "__shop__" : selectedPickupStationId || undefined}
+                          onValueChange={(value) => {
+                            if (value === "__shop__") {
+                              setPickupAtShop(true);
+                              setSelectedPickupStationId("");
+                            } else {
+                              setPickupAtShop(false);
+                              setSelectedPickupStationId(value);
+                            }
+                          }}
                         >
                           <SelectTrigger id="pickup-station" data-testid="select-pickup-station">
                             <SelectValue placeholder="Select a pickup location" />
                           </SelectTrigger>
                           <SelectContent>
+                            <SelectItem value="__shop__">At the shop</SelectItem>
                             {pickupStations.map((station) => {
                               const locationBits = [station.name, station.city, station.region]
                                 .map((value) => String(value || "").trim())
@@ -1315,7 +1379,7 @@ export default function CheckoutConnected() {
                         </Select>
                       ) : (
                         <p className="text-sm text-muted-foreground">
-                          No pickup locations are available at the moment.
+                          You collect from the shop. Each shop tells you when your order is ready.
                         </p>
                       )}
                       <div className="space-y-2 pt-2">
@@ -1344,8 +1408,8 @@ export default function CheckoutConnected() {
                             <div className="font-medium">Delivery</div>
                             <div className="text-sm text-muted-foreground">
                               {externalDeliveryType === "bus"
-                                ? "Long-distance regional delivery support"
-                                : "Yango, Uber, Bolt and similar services"}
+                                ? DELIVERY_COPY.bus.title
+                                : "Yango or Bolt rider, booked by the shop"}
                             </div>
                           </div>
                         </Label>
@@ -1364,14 +1428,14 @@ export default function CheckoutConnected() {
                               <SelectValue />
                             </SelectTrigger>
                             <SelectContent>
-                              <SelectItem value="third_party">Third-party delivery</SelectItem>
-                              <SelectItem value="bus">VIP bus delivery</SelectItem>
+                              <SelectItem value="third_party">{DELIVERY_COPY.third_party.title}</SelectItem>
+                              <SelectItem value="bus">{DELIVERY_COPY.bus.title}</SelectItem>
                             </SelectContent>
                           </Select>
                           <p className="text-sm text-muted-foreground">
                             {externalDeliveryType === "bus"
-                              ? "Suitable for deliveries from Accra to regions such as Ashanti, Northern, Upper East, Upper West, Volta, and other distant areas. We will confirm the bus station details, handover process, and delivery cost with you before dispatch."
-                              : "Suitable for Accra and nearby destinations. We will arrange a trusted third-party delivery service such as Yango, Uber, Bolt and similar services, and confirm the delivery charge with you before dispatch."}
+                              ? DELIVERY_COPY.bus.sub
+                              : DELIVERY_COPY.third_party.sub}
                           </p>
                         </div>
                       )}
@@ -1406,7 +1470,74 @@ export default function CheckoutConnected() {
               </CardContent>
             </Card>
 
-            {deliveryMethod !== "pickup" && (
+            {cartSellerIds.length > 1 && hasResolvedSettings && (
+              <Card data-testid="card-shop-delivery">
+                <CardHeader>
+                  <CardTitle>Each shop's parcel</CardTitle>
+                  <CardDescription>Shops pack and send separately. Choose how each parcel reaches you.</CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-3">
+                  {cartSellerIds.map((sellerId, index) => {
+                    const store = shopStoreQueries[index]?.data;
+                    const choice = choiceForShop(sellerId);
+                    const value =
+                      choice.method === "pickup"
+                        ? choice.pickupAtShop || !choice.pickupStationId ? "pickup-shop" : `station:${choice.pickupStationId}`
+                        : choice.method;
+                    return (
+                      <div key={sellerId} className="flex flex-col gap-2 rounded-lg border px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+                        <div className="min-w-0">
+                          <div className="font-medium truncate">{String(store?.name || "Shop")}</div>
+                          <div className="text-sm text-muted-foreground">
+                            {choice.method === "pickup"
+                              ? store?.location ? `Free · collect at ${store.location}` : "Free · collect at the shop"
+                              : choice.method === "rider"
+                                ? "A KiyuMart rider brings it"
+                                : choice.method === "bus"
+                                  ? isExternalRiderSystemEnabled ? "The shop books the bus · you pay the bus fee" : "Delivered via bus"
+                                  : "The shop books a rider · pay the rider on arrival"}
+                          </div>
+                        </div>
+                        <Select
+                          value={value}
+                          onValueChange={(next) => {
+                            const nextChoice: ShopDeliveryChoice = next === "pickup-shop"
+                              ? { method: "pickup", pickupAtShop: true }
+                              : next.startsWith("station:")
+                                ? { method: "pickup", pickupStationId: next.slice(8), pickupAtShop: false }
+                                : { method: next as MobileDeliveryMethod };
+                            setShopChoices((current) => ({ ...current, [sellerId]: nextChoice }));
+                          }}
+                        >
+                          <SelectTrigger className="sm:w-72" data-testid={`select-shop-delivery-${sellerId}`}>
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {isExternalRiderSystemEnabled ? (
+                              <>
+                                <SelectItem value="third_party">{DELIVERY_COPY.third_party.title}</SelectItem>
+                                <SelectItem value="bus">{DELIVERY_COPY.bus.title}</SelectItem>
+                              </>
+                            ) : (
+                              <>
+                                <SelectItem value="rider">Rider Delivery</SelectItem>
+                                <SelectItem value="bus">Bus Delivery</SelectItem>
+                              </>
+                            )}
+                            <SelectItem value="pickup-shop">{DELIVERY_COPY.pickup.title}</SelectItem>
+                            {pickupStations.map((station) => (
+                              <SelectItem key={station.id} value={`station:${station.id}`}>Pick up at {station.name}</SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    );
+                  })}
+                </CardContent>
+              </Card>
+            )}
+
+            {anyShopNeedsAddress && (
               <Card data-testid="card-delivery-address">
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2">
@@ -1422,8 +1553,8 @@ export default function CheckoutConnected() {
                       data-testid="external-delivery-notice"
                     >
                       {externalDeliveryType === "bus"
-                        ? "Suitable for deliveries from Accra to regions such as Ashanti, Northern, Upper East, Upper West, Volta, and other distant areas. We will confirm the bus station details, handover process, and delivery cost with you before dispatch."
-                        : "Suitable for Accra and nearby destinations. We will arrange a trusted third-party delivery service such as Yango, Uber, Bolt and similar services, and confirm the delivery charge with you before dispatch."}
+                        ? DELIVERY_COPY.bus.sub
+                        : DELIVERY_COPY.third_party.sub}
                     </p>
                   )}
 
@@ -1701,14 +1832,12 @@ export default function CheckoutConnected() {
                     <span className="text-muted-foreground">Subtotal</span>
                     <span data-testid="text-checkout-subtotal">{formatPrice(discountedSubtotal)}</span>
                   </div>
-                  {deliveryMethod !== "pickup" && (
-                    <div className="flex justify-between">
-                      <span className="text-muted-foreground">Delivery Fee{deliveryLabelSuffix}</span>
-                      <span data-testid="text-checkout-delivery">
-                        {usingExternalDeliveryFlow ? "To be communicated" : formatPrice(deliveryFee)}
-                      </span>
+                  {deliverySummaryLines.map((line) => (
+                    <div key={line.key} className="flex justify-between">
+                      <span className="text-muted-foreground">{line.label}</span>
+                      <span data-testid={`text-checkout-delivery-${line.key}`}>{line.value}</span>
                     </div>
-                  )}
+                  ))}
                   <div className="flex justify-between">
                     <span className="text-muted-foreground">Processing Fee (Paystack {processingFeePercent.toFixed(2)}%)</span>
                     <span data-testid="text-checkout-processing">{formatPrice(processingFee)}</span>
@@ -1750,8 +1879,9 @@ export default function CheckoutConnected() {
                   {isInlinePaymentBusy ? "Preparing secure payment..." : "Review & Pay"}
                 </Button>
 
+                <BuyerProtectionNote compact />
                 <p className="text-xs text-center text-muted-foreground">
-                  By placing your order, you agree to our terms and conditions
+                  By placing your order, you agree to our <a href="/terms" className="underline">Terms &amp; Conditions</a>
                 </p>
               </CardContent>
             </Card>
@@ -1806,14 +1936,12 @@ export default function CheckoutConnected() {
                 <span className="text-muted-foreground">Subtotal</span>
                 <span className="font-medium">{formatPrice(discountedSubtotal)}</span>
               </div>
-              {deliveryMethod !== "pickup" && (
-                <div className="flex items-center justify-between text-sm">
-                  <span className="text-muted-foreground">Delivery{deliveryLabelSuffix}</span>
-                  <span className="font-medium">
-                    {usingExternalDeliveryFlow ? "Confirmed after checkout" : formatPrice(deliveryFee)}
-                  </span>
+              {deliverySummaryLines.map((line) => (
+                <div key={line.key} className="flex items-center justify-between text-sm">
+                  <span className="text-muted-foreground">{line.label}</span>
+                  <span className="font-medium">{line.value}</span>
                 </div>
-              )}
+              ))}
 
               {deliveryMethod === "pickup" && selectedPickupStation ? (
                 <div className="flex items-start justify-between gap-4 text-sm">

@@ -1,4 +1,5 @@
 ﻿import { goBack } from "@/lib/navigation";
+import BuyerProtectionNote from "@/components/BuyerProtectionNote";
 import { useState, useEffect, useRef } from "react";
 import { useRoute, useLocation } from "wouter";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -758,6 +759,7 @@ export default function MobileProductDetails() {
               </div>
             </div>
           )}
+          <BuyerProtectionNote compact className="mt-5" />
         </section>
         {editorialPurchaseOpen && <div style={{ position: "fixed", bottom: 0, left: 0, right: 0, zIndex: 45, background: paper, borderTop: `1px solid ${edge}`, padding: "12px 18px max(12px, env(safe-area-inset-bottom, 12px))", display: "flex", alignItems: "center", gap: 12, boxShadow: "0 -7px 24px rgba(0,0,0,.05)" }}>
           <div style={{ display: "flex", alignItems: "center", border: `1px solid ${edge}`, borderRadius: 9, minHeight: 49 }}>
