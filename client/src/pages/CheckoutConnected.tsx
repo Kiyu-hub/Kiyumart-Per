@@ -1881,7 +1881,7 @@ export default function CheckoutConnected() {
 
                 <BuyerProtectionNote compact />
                 <p className="text-xs text-center text-muted-foreground">
-                  By placing your order, you agree to our <a href="/terms" className="underline">Terms &amp; Conditions</a>
+                  By placing your order, you agree to our <a href="/page/terms" className="underline">Terms &amp; Conditions</a>
                 </p>
               </CardContent>
             </Card>
