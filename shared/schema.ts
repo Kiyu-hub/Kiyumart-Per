@@ -136,6 +136,8 @@ export const users = pgTable("users", {
   storeBanner: text("store_banner"),
   storeType: storeTypeEnum("store_type"),
   storeTypeMetadata: jsonb("store_type_metadata").$type<Record<string, any>>(),
+  // Private seller-application extras (contact details + shop setup). Never public.
+  sellerApplication: jsonb("seller_application").$type<import("./sellerApplication").SellerApplicationExtras>(),
   vehicleInfo: jsonb("vehicle_info").$type<{ type: string; plateNumber?: string; license?: string; color?: string }>(),
   riderPreferences: jsonb("rider_preferences").$type<{
     deliveryNotifications: boolean;
@@ -406,7 +408,8 @@ export const stores = pgTable("stores", {
   merchantCategory: text("merchant_category"), // QUICK_EATS | HEALTH_ESSENTIALS | RETAIL_BOUTIQUE | GENERAL_PROVISIONS
   whatsappNumber: text("whatsapp_number"),
   socialLinks: jsonb("social_links").$type<{ instagram?: string; facebook?: string; tiktok?: string; twitter?: string; website?: string }>(),
-  brandingConfig: jsonb("branding_config").$type<{ primaryColor?: string; accentColor?: string; logoOverride?: string; coverImage?: string; tagline?: string }>(),
+  brandingConfig: jsonb("branding_config").$type<{ primaryColor?: string; accentColor?: string; logoOverride?: string; coverImage?: string; tagline?: string; coverPosition?: string }>(),
+  businessDays: jsonb("business_days").$type<string[]>(),
 
   // Business classification — 'store' | 'restaurant' | 'local_vendor'
   businessType: text("business_type").default("store"),

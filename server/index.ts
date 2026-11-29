@@ -885,6 +885,10 @@ app.use(cookieParser());
     // controls which variant a buyer sees first on the product page.
     await db.execute(sql`ALTER TABLE product_variants ADD COLUMN IF NOT EXISTS display_order integer DEFAULT 0`);
     await db.execute(sql`ALTER TABLE product_variants ADD COLUMN IF NOT EXISTS is_default boolean DEFAULT false`);
+    // Phone seller application (29 Nov 2026): private contact + shop setup extras,
+    // and the shop's business days.
+    await db.execute(sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS seller_application jsonb`);
+    await db.execute(sql`ALTER TABLE stores ADD COLUMN IF NOT EXISTS business_days jsonb`);
     // Variant FK cascade — orphan variant rows when a product is deleted is
     // a data-integrity bug. Drop the old FK and recreate with ON DELETE CASCADE.
     // Postgres requires this dance because ALTER CONSTRAINT can't change the

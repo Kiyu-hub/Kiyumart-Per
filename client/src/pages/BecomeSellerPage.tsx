@@ -1,5 +1,5 @@
 import { goBack } from "@/lib/navigation";
-import { useState, useEffect } from "react";
+import { useState, useEffect, Suspense } from "react";
 import { useLocation } from "wouter";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -21,6 +21,11 @@ import { STORE_TYPES, type StoreType, getStoreTypeSchema } from "@shared/storeTy
 import { StoreTypeSelector, StoreTypeDynamicFields } from "@/components/StoreTypeSelector";
 import { resolveSavedLocationToAddress } from "@/lib/locationPrefill";
 import { usePlatformSettings } from "@/hooks/usePlatformSettings";
+import { useMobileDevice } from "@/hooks/useMobileDevice";
+import { lazyWithRetry } from "@/lib/staleChunkReload";
+
+// Approved phone flow (Option C · Type 1, 29 Nov 2026).
+const MobileBecomeSeller = lazyWithRetry(() => import("@/pages/mobile/MobileBecomeSeller"));
 
 const baseSellerSchema = z.object({
   name: z.string().min(2, "Name must be at least 2 characters"),
@@ -85,6 +90,7 @@ export default function BecomeSellerPage() {
   // When the platform-wide food experience is disabled, hide the restaurant /
   // local-vendor application options entirely.
   const { restaurantsEnabled } = usePlatformSettings();
+  const { isMobile } = useMobileDevice();
   // GPS coordinates captured at registration (for distance calculation on home screen)
   const [gpsCoords, setGpsCoords] = useState<{ lat: number; lon: number } | null>(null);
   const [gpsLoading, setGpsLoading] = useState(false);
@@ -378,6 +384,16 @@ export default function BecomeSellerPage() {
       }
     }
   };
+
+  // Phones get the approved step-by-step flow. The "already applied" / "other
+  // role" dialog below still applies, so only switch when there is no gate.
+  if (isMobile && !authLoading && isLoggedIn && !applicationGate) {
+    return (
+      <Suspense fallback={<div className="min-h-screen bg-background" />}>
+        <MobileBecomeSeller />
+      </Suspense>
+    );
+  }
 
   return (
     <div className="bg-background" style={{ paddingBottom: 'max(40px, env(safe-area-inset-bottom))', overflowX: 'hidden' }}>

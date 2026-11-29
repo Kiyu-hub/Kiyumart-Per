@@ -5341,13 +5341,21 @@ export class DbStorage implements IStorage {
       throw new Error(`Missing required store type. Please ensure the seller has selected a store type during registration.`);
     }
 
+    // Shop setup from the phone application (logo, tagline, days, cover position).
+    const extras = ((seller as any).sellerApplication || {}) as Record<string, any>;
+    const branding: Record<string, string> = {};
+    if (typeof extras.tagline === "string" && extras.tagline.trim()) branding.tagline = extras.tagline.trim();
+    if (typeof extras.coverPosition === "string" && extras.coverPosition.trim()) branding.coverPosition = extras.coverPosition.trim();
+
     // Create store with seller's profile data
     const storeData = {
       primarySellerId: sellerId,
       name: seller.storeName || `${seller.name}'s Store`,
       description: seller.storeDescription || `Welcome to ${seller.name}'s store`,
-      logo: seller.profileImage || seller.storeBanner || undefined,
+      logo: extras.shopLogo || seller.profileImage || seller.storeBanner || undefined,
       banner: seller.storeBanner || undefined,
+      ...(Object.keys(branding).length ? { brandingConfig: branding } : {}),
+      ...(Array.isArray(extras.businessDays) && extras.businessDays.length ? { businessDays: extras.businessDays } : {}),
       storeType: seller.storeType,
       storeTypeMetadata: seller.storeTypeMetadata,
       businessType: (seller as any).businessType || 'store',

@@ -117,6 +117,7 @@ import { logSystemActivity } from "./observability";
 import { toPublicStore, toPublicStores, toAdminStoreView, resolveAdminStoreViewer } from "./publicStore";
 import { limitBuyerContactForSeller } from "./buyerContact";
 import { contactInfoMessage, findContactInfo, maskContactInfo } from "@shared/contactFilter";
+import { parseSellerApplicationExtras, type SellerApplicationExtras } from "@shared/sellerApplication";
 
 /**
  * Rejects seller-written public text that carries off-platform contact details
@@ -3479,6 +3480,51 @@ export async function registerRoutes(app: Express): Promise<Server> {
         }
         if (!sellerProfileImage || !sellerCardFront || !sellerCardBack) {
           return res.status(400).json({ error: "Profile and Ghana Card images are required" });
+        }
+
+        // Shop text becomes public on approval: no phone numbers, links or handles.
+        for (const [label, text] of [["Your shop name", sellerStoreName], ["Your shop description", sellerStoreDescription]] as const) {
+          const kinds = findContactInfo(String(text || ""));
+          if (kinds.length) {
+            return res.status(400).json({ error: contactInfoMessage(kinds, label), code: "CONTACT_INFO_NOT_ALLOWED" });
+          }
+        }
+
+        // What the shop sells (approved 29 Nov 2026): who it sells for and product groups.
+        const metaList = (key: string): string[] => {
+          const v = (sellerStoreTypeMetadata as any)?.[key];
+          return Array.isArray(v) ? v.filter((x: unknown) => typeof x === "string" && x.trim()) : typeof v === "string" && v.trim() ? [v] : [];
+        };
+        if (req.body?.storeTypeMetadata !== undefined) {
+          if (sellerStoreType === "clothing") {
+            if (metaList("genderCategory").length === 0) {
+              return res.status(400).json({ error: "Choose who you sell for" });
+            }
+            if (metaList("productGroups").length === 0) {
+              return res.status(400).json({ error: "Choose what you sell" });
+            }
+          }
+          if (sellerStoreType === "beauty_cosmetics" && metaList("productTypes").length === 0) {
+            return res.status(400).json({ error: "Choose which beauty products you sell" });
+          }
+        }
+
+        // Private contact details + shop setup from the phone application.
+        if (req.body?.sellerApplication !== undefined) {
+          let extras: SellerApplicationExtras;
+          try {
+            extras = parseSellerApplicationExtras(req.body.sellerApplication);
+          } catch {
+            return res.status(400).json({ error: "Some application details are not valid. Please check and try again." });
+          }
+          const tagKinds = findContactInfo(extras.tagline);
+          if (tagKinds.length) {
+            return res.status(400).json({ error: contactInfoMessage(tagKinds, "Your tagline"), code: "CONTACT_INFO_NOT_ALLOWED" });
+          }
+          updateData.sellerApplication = { ...((user as any).sellerApplication || {}), ...extras };
+        }
+        if (typeof req.body?.storeBanner === "string" && req.body.storeBanner.trim()) {
+          updateData.storeBanner = req.body.storeBanner.trim();
         }
 
         updateData.storeType = sellerStoreType;

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { CLOTHING_PRODUCT_GROUPS } from "./sellerApplication";
 
 export const STORE_TYPES = [
   "clothing",
@@ -138,7 +139,8 @@ export const STORE_TYPE_CONFIG: Record<StoreType, {
         type: "multiselect",
         options: ["XS", "S", "M", "L", "XL", "XXL", "XXXL"],
         description: "Select all sizes you typically offer",
-        required: true,
+        // Sizes and colours are set per product, not at sign-up (owner, 29 Nov 2026).
+        required: false,
       },
       {
         name: "colors",
@@ -146,7 +148,7 @@ export const STORE_TYPE_CONFIG: Record<StoreType, {
         type: "text",
         placeholder: "e.g., Black, White, Red, Blue",
         description: "Common colors in your inventory",
-        required: true,
+        required: false,
       },
       {
         name: "materials",
@@ -158,11 +160,21 @@ export const STORE_TYPE_CONFIG: Record<StoreType, {
       },
       {
         name: "genderCategory",
-        label: "Target Gender",
-        type: "select",
-        options: ["Men", "Women", "Unisex", "Kids"],
-        description: "Primary customer demographic",
+        label: "Who do you sell for?",
+        type: "multiselect",
+        options: ["Women", "Men", "Unisex", "Kids"],
+        description: "Pick all that apply",
         required: true,
+      },
+      {
+        name: "productGroups",
+        label: "What do you sell?",
+        type: "multiselect",
+        options: [...CLOTHING_PRODUCT_GROUPS],
+        description: "Pick all that apply",
+        // Required for new applications (checked in /api/users/apply); optional
+        // here so older stores without it can still save their profile.
+        required: false,
       },
     ],
   },
@@ -247,7 +259,7 @@ export const STORE_TYPE_CONFIG: Record<StoreType, {
         type: "text",
         placeholder: "e.g., L'Oréal, MAC, Nivea",
         description: "Beauty brands you sell",
-        required: true,
+        required: false,
       },
       {
         name: "skinTypes",
@@ -461,7 +473,11 @@ export function getStoreTypeSchema(storeType: StoreType) {
   config.productFields.forEach((field) => {
     if (field.type === "multiselect") {
       const arraySchema = z.array(z.string());
-      schemaFields[field.name] = field.required ? arraySchema.min(1) : arraySchema.optional();
+      // Older records stored some multiselects (e.g. genderCategory) as one string.
+      const asArray = (v: unknown) => (typeof v === "string" && v.trim() ? [v.trim()] : v);
+      schemaFields[field.name] = field.required
+        ? z.preprocess(asArray, arraySchema.min(1))
+        : z.preprocess(asArray, arraySchema.optional());
     } else if (field.type === "select") {
       const selectSchema = z.string();
       schemaFields[field.name] = field.required ? selectSchema.min(1) : selectSchema.optional();

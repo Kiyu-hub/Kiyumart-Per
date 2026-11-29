@@ -29,7 +29,7 @@ interface Store {
   businessType?: string | null;
   merchantCategory?: string | null;
   storeType?: string | null;
-  brandingConfig?: { primaryColor?: string | null; logoOverride?: string | null; coverImage?: string | null } | null;
+  brandingConfig?: { primaryColor?: string | null; logoOverride?: string | null; coverImage?: string | null; coverPosition?: string | null } | null;
 }
 
 function useIsDark() {
@@ -171,7 +171,7 @@ export default function MobileAllStores() {
               return (
                 <button key={s.id} type="button" className="kms-tile" onClick={() => navigate(`/sellers/${s.id}`)} aria-label={`Visit ${s.name}`}
                   style={{ position: "relative", aspectRatio: "3 / 4", borderRadius: 18, overflow: "hidden", border: "none", padding: 0, background: cover ? "var(--msh)" : `linear-gradient(150deg, ${brand}, #00332e)`, cursor: "pointer", textAlign: "left", WebkitTapHighlightColor: "transparent" }}>
-                  {cover && <img src={cover} alt="" loading="lazy" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", objectPosition: "center top" }} />}
+                  {cover && <img src={cover} alt="" loading="lazy" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", objectPosition: (cover === s.banner && s.brandingConfig?.coverPosition) || "center top" }} />}
                   <span aria-hidden="true" style={{ position: "absolute", inset: 0, background: "linear-gradient(180deg,rgba(0,0,0,0) 45%,rgba(0,0,0,.78))" }} />
                   <span style={{ position: "absolute", top: 10, left: 10, width: 40, height: 40, borderRadius: 20, overflow: "hidden", border: "2.5px solid #fff", background: brand, color: "#fff", display: "grid", placeItems: "center", fontWeight: 800, fontSize: 17 }}>
                     {logo ? <img src={logo} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : (s.name || "?").trim().charAt(0).toUpperCase()}

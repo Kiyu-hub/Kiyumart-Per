@@ -40,7 +40,7 @@ interface StoreData {
   whatsappNumber?: string | null;
   merchantCategory?: string | null;
   socialLinks?: { instagram?: string; facebook?: string; tiktok?: string; twitter?: string; website?: string } | null;
-  brandingConfig?: { primaryColor?: string; accentColor?: string; logoOverride?: string; coverImage?: string; tagline?: string } | null;
+  brandingConfig?: { primaryColor?: string; accentColor?: string; logoOverride?: string; coverImage?: string; tagline?: string; coverPosition?: string } | null;
 }
 
 const withImageVersion = (url?: string | null, version?: string | null): string | undefined => {
@@ -306,6 +306,7 @@ export default function SellerStorePage() {
         store={{
           name: s.storeName || s.name || "Store",
           banner: bannerSrc || null,
+          coverPosition: (branding as any)?.coverPosition || null,
           logo: effectiveLogo || profileSrc || null,
           tagline: branding?.tagline || null,
           description: s.storeBio || null,
@@ -334,6 +335,7 @@ export default function SellerStorePage() {
                   src={bannerSrc}
                   alt={s.storeName || s.name}
                   className="w-full h-full object-cover"
+                  style={{ objectPosition: (branding as any)?.coverPosition || "center" }}
                   data-testid="img-store-banner"
                 />
               </div>

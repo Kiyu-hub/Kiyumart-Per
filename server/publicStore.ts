@@ -29,6 +29,7 @@ export const PUBLIC_STORE_FIELDS = [
   "businessType",
   "merchantCategory",
   "brandingConfig",
+  "businessDays",
   "location",
   "latitude",
   "longitude",

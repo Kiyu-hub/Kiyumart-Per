@@ -22,6 +22,7 @@ import { usePlatformSettings } from "@/hooks/usePlatformSettings";
 import { PageLoadingState } from "@/components/ui/loading-state";
 import { useJitsiCall } from "@/hooks/useJitsiCall";
 import { isFoodStoreType, STORE_KIND_LABELS, type StoreKind } from "@shared/storeTypes";
+import { formatBusinessDays, type SellerApplicationExtras } from "@shared/sellerApplication";
 
 interface Application {
   id: string;
@@ -48,6 +49,8 @@ interface Application {
   storeName?: string;
   storeDescription?: string;
   storeBanner?: string | null;
+  // Phone application extras — private, admin-only (WhatsApp, backup, shop setup).
+  sellerApplication?: SellerApplicationExtras | null;
   vehicleInfo?: {
     type: string;
     plateNumber?: string;
@@ -1401,6 +1404,35 @@ export default function AdminApplications() {
                                   <p className="text-sm text-muted-foreground">N/A</p>
                                 )}
                               </div>
+                              {selectedApplication.sellerApplication && (
+                                <>
+                                  <DetailField label="WhatsApp" value={selectedApplication.sellerApplication.whatsappNumber} />
+                                  <DetailField label="Backup number" value={selectedApplication.sellerApplication.backupPhone} />
+                                  <DetailField label="Best way to reach" value={selectedApplication.sellerApplication.preferredContact} />
+                                  <DetailField label="Business days" value={formatBusinessDays(selectedApplication.sellerApplication.businessDays)} />
+                                  <DetailField label="Tagline" value={selectedApplication.sellerApplication.tagline} fullWidth />
+                                </>
+                              )}
+                              {(selectedApplication.storeBanner || selectedApplication.sellerApplication?.shopLogo) && (
+                                <div className="md:col-span-2" data-testid="application-shop-photos">
+                                  <p className="text-sm font-medium text-muted-foreground mb-2">Shop photos</p>
+                                  <div className="flex items-end gap-4">
+                                    {selectedApplication.storeBanner && (
+                                      <a href={selectedApplication.storeBanner} target="_blank" rel="noreferrer" className="block">
+                                        <img src={selectedApplication.storeBanner} alt="Shop cover" className="w-28 aspect-[3/4] rounded-xl object-cover border"
+                                          style={{ objectPosition: selectedApplication.sellerApplication?.coverPosition || "center" }} />
+                                        <span className="text-xs text-muted-foreground">Cover</span>
+                                      </a>
+                                    )}
+                                    {selectedApplication.sellerApplication?.shopLogo && (
+                                      <a href={selectedApplication.sellerApplication.shopLogo} target="_blank" rel="noreferrer" className="block">
+                                        <img src={selectedApplication.sellerApplication.shopLogo} alt="Shop logo" className="w-20 h-20 rounded-full object-cover border" />
+                                        <span className="text-xs text-muted-foreground">Logo</span>
+                                      </a>
+                                    )}
+                                  </div>
+                                </div>
+                              )}
                             </>
                           )}
                         </div>

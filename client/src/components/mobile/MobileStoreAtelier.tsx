@@ -28,6 +28,8 @@ const TEAL = "#009688";
 export interface AtelierStore {
   name: string;
   banner?: string | null;
+  /** CSS object-position chosen by the seller ("50% 30%"); centred when unset. */
+  coverPosition?: string | null;
   logo?: string | null;
   tagline?: string | null;
   description?: string | null;
@@ -121,7 +123,7 @@ export default function MobileStoreAtelier({ store, products, isLoading, isDark,
       {/* ── Opening: the seller's store background + profile picture ── */}
       <header style={{ position: "relative", height: "min(74dvh, 620px)", minHeight: 480, overflow: "hidden", background: store.banner ? "#222" : `linear-gradient(150deg, ${brand}, #00332e)` }}>
         {store.banner ? (
-          <img src={store.banner} alt="" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }} />
+          <img src={store.banner} alt="" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", objectPosition: store.coverPosition || "center" }} />
         ) : collage.length > 0 ? (
           <div aria-hidden="true" style={{ position: "absolute", inset: 0, display: "grid", gridTemplateColumns: `repeat(${collage.length}, 1fr)`, gap: 2 }}>
             {collage.map((src, i) => <img key={i} src={src} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition: "center top" }} />)}
