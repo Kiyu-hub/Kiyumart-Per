@@ -26,6 +26,7 @@ import { lazyWithRetry } from "@/lib/staleChunkReload";
 
 // Approved phone flow (Option C · Type 1, 29 Nov 2026).
 const MobileBecomeSeller = lazyWithRetry(() => import("@/pages/mobile/MobileBecomeSeller"));
+const MobileApplicationStatus = lazyWithRetry(() => import("@/pages/mobile/MobileApplicationStatus"));
 
 const baseSellerSchema = z.object({
   name: z.string().min(2, "Name must be at least 2 characters"),
@@ -387,6 +388,28 @@ export default function BecomeSellerPage() {
 
   // Phones get the approved step-by-step flow. The "already applied" / "other
   // role" dialog below still applies, so only switch when there is no gate.
+  // A seller application already waiting for review: show its status on phones.
+  const phonePendingSeller =
+    isMobile && !authLoading && isLoggedIn && !blockedByOtherRole &&
+    (currentRequestedRole === "seller" || currentRole === "seller") &&
+    !(currentRole === "seller" && (user?.isApproved ?? false)) &&
+    (currentApplicationStatus === "pending" || currentApplicationStatus === "interview_scheduled");
+  if (phonePendingSeller) {
+    const u = user as any;
+    return (
+      <Suspense fallback={<div className="min-h-screen bg-background" />}>
+        <MobileApplicationStatus info={{
+          firstName: String(u?.name || "").trim().split(" ")[0],
+          shopName: u?.storeName || "",
+          phone: u?.sellerApplication?.whatsappNumber || u?.phone || null,
+          preferredContact: u?.sellerApplication?.preferredContact || null,
+          status: currentApplicationStatus === "interview_scheduled" ? "interview_scheduled" : "pending",
+          interviewAt: u?.interviewScheduledAt || null,
+        }} />
+      </Suspense>
+    );
+  }
+
   if (isMobile && !authLoading && isLoggedIn && !applicationGate) {
     return (
       <Suspense fallback={<div className="min-h-screen bg-background" />}>

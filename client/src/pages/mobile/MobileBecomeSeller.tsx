@@ -13,7 +13,6 @@
  * and SellerStorePage (160px-tall strip on a ~1248px page).
  */
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { useLocation } from "wouter";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/lib/auth";
 import { apiRequest } from "@/lib/queryClient";
@@ -22,6 +21,7 @@ import { goBack } from "@/lib/navigation";
 import { formatGhanaCardInput, GHANA_CARD_MAX_LENGTH, isValidGhanaCardNumber } from "@/lib/ghanaCard";
 import { describePlace, isValidGhanaPhone, locateDevice, locationErrorMessage } from "@/lib/deliveryLocation";
 import { findContactInfo } from "@shared/contactFilter";
+import MobileApplicationStatus from "./MobileApplicationStatus";
 import {
   ABOUT_MAX, BEAUTY_PRODUCT_TYPES, CLOTHING_PRODUCT_GROUPS, PREFERRED_CONTACT_OPTIONS,
   SELLS_FOR_OPTIONS, TAGLINE_MAX, WEEK_DAYS, formatBusinessDays, normalizeBusinessDays, normalizeCoverPosition,
@@ -253,7 +253,6 @@ const Check = ({ s = 22 }: { s?: number }) => <span style={{ width: s, height: s
 
 export default function MobileBecomeSeller() {
   const { user } = useAuth();
-  const [, navigate] = useLocation();
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const uid = (user as any)?.id as string | undefined;
@@ -499,19 +498,14 @@ export default function MobileBecomeSeller() {
 
   if (done) {
     return (
-      <div style={page}>
-        {header("", () => navigate("/"))}
-        <div style={{ display: "flex", flexDirection: "column", alignItems: "center", textAlign: "center", padding: "72px 32px 0" }}>
-          <Check s={72} />
-          <div style={{ fontSize: 24, fontWeight: 700, marginTop: 20 }}>Application sent</div>
-          <div style={{ fontSize: 15, color: p.soft, marginTop: 8, lineHeight: 1.5 }}>
-            Thanks, {d.name.split(" ")[0] || "there"}. We'll review {d.storeName || "your shop"} and get back to you within 72 hours by email.
-          </div>
-        </div>
-        <div style={{ padding: "32px 24px 0" }}>
-          <button type="button" onClick={() => navigate("/")} style={{ width: "100%", height: 52, border: "none", borderRadius: 26, background: TEAL, color: "#fff", font: `700 16px ${F}`, cursor: "pointer" }}>Back to home</button>
-        </div>
-      </div>
+      <MobileApplicationStatus info={{
+        firstName: d.name.trim().split(" ")[0] || "",
+        shopName: d.storeName.trim(),
+        phone: d.sameAsPhone ? d.phone : d.whatsapp || d.phone,
+        preferredContact: d.preferred,
+        status: "pending",
+        justSubmitted: true,
+      }} />
     );
   }
 

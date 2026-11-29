@@ -3636,8 +3636,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
       await storage.createNotification({
         userId: updated.id,
         type: 'system',
-        title: `${role.charAt(0).toUpperCase() + role.slice(1)} Application Submitted`,
-        message: `Your application to become a ${role} has been submitted. An admin will review and approve your application shortly.`
+        title: `${role.charAt(0).toUpperCase() + role.slice(1)} application received — pending review`,
+        message: role === "seller"
+          ? "Your application to become a seller is pending review. Our team may call or WhatsApp you for a short chat or extra checks before we make a decision. We'll let you know by email within 72 hours."
+          : `Your application to become a ${role} is pending review. Our team may contact you for further verification before we make a decision.`
       });
 
       const { password, ...userWithoutPassword } = updated;
