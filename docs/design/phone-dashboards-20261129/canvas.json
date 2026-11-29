@@ -110,16 +110,32 @@
       "x": 4380,
       "y": 0,
       "w": 390,
-      "h": 980,
-      "title": "C · Step 1 — Build your shop",
+      "h": 1060,
+      "title": "C · Step 1 — Your shop",
       "radius": 28
     },
     "C2.dc.html": {
       "x": 4850,
       "y": 0,
       "w": 390,
-      "h": 880,
-      "title": "C · Step 2 — Verify and send",
+      "h": 1370,
+      "title": "C · Step 2 — Shop photos",
+      "radius": 28
+    },
+    "C3.dc.html": {
+      "x": 5320,
+      "y": 0,
+      "w": 390,
+      "h": 1130,
+      "title": "C · Step 3 — Check every view",
+      "radius": 28
+    },
+    "C4.dc.html": {
+      "x": 5790,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "C · Step 4 — Verify and send",
       "radius": 28
     }
   },
@@ -130,6 +146,8 @@
     "B1.dc.html",
     "C1.dc.html",
     "C2.dc.html",
+    "C3.dc.html",
+    "C4.dc.html",
     "Apply1.dc.html",
     "Apply2.dc.html",
     "Apply3.dc.html",
@@ -150,7 +168,7 @@
     "na": {
       "x": 2200,
       "y": -140,
-      "text": "A: three short steps (shop, photos, Ghana Card).  B: one page like desktop, numbered sections.  C: build your shop on a live preview, then verify. No category, sizes or colours at sign-up. Neutral, solid styling.",
+      "text": "A: three short steps (shop, photos, Ghana Card).  B: one page like desktop, numbered sections.  C (chosen): shop type first, then photos placed on the real phone shop page, then a check of all three places the cover appears (shops list, phone shop page, computer), then Ghana Card. No category, sizes or colours at sign-up. Neutral, solid styling.",
       "kind": "body",
       "maxW": 3000
     },
