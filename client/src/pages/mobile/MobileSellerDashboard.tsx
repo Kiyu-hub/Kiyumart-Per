@@ -9,11 +9,9 @@
  *  - Orders that need your action (same rule as desktop) → open order
  *  - Every sidebar section, with the same feature/platform gates
  */
-import type { CSSProperties, ReactNode } from "react";
+import { useState, type CSSProperties, type ReactNode } from "react";
 import { useLocation } from "wouter";
-import { useQuery } from "@tanstack/react-query";
-import { useAuth } from "@/lib/auth";
-import { usePlatformSettings } from "@/hooks/usePlatformSettings";
+import { MobileSellerDrawer, SELLER_ICONS, useSellerUnreadCount } from "@/components/mobile/MobileSellerDrawer";
 
 const F = '-apple-system,"SF Pro Text","SF Pro",system-ui,"Segoe UI",Roboto,sans-serif';
 const TEAL = "#00796B";
@@ -104,7 +102,6 @@ function Icon({ d, size = 22, color = "currentColor", w = 1.8 }: { d: ReactNode;
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={w} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flexShrink: 0 }}>{d}</svg>;
 }
 
-type MenuRow = { id: string; label: string; icon: ReactNode; to: string; right?: string };
 
 const STATUS_LABEL: Record<string, string> = {
   pending: "New", confirmed: "Confirmed", processing: "Processing", packaged: "Packed", ready: "Ready",
@@ -133,73 +130,13 @@ function when(iso?: string) {
 
 export function MobileSellerDashboard(props: MobileSellerDashboardProps) {
   const [, navigate] = useLocation();
-  const { user } = useAuth();
-  const { isExternalRiderSystemEnabled, isMultiVendor, allowSellerDirectSupportMessages, suggestionsEnabled } = usePlatformSettings();
   const dark = typeof document !== "undefined" && document.documentElement.classList.contains("dark");
   const p = palette(dark);
   const m = props.metrics;
 
-  const { data: unread = 0 } = useQuery<number>({
-    queryKey: ["/api/notifications/unread-count", (user as any)?.id || "anonymous"],
-    queryFn: async () => {
-      const res = await fetch("/api/notifications/unread-count", { credentials: "include", cache: "no-store" });
-      if (!res.ok) return 0;
-      const n = Number((await res.json())?.count ?? 0);
-      return Number.isFinite(n) ? n : 0;
-    },
-    enabled: !!(user as any)?.id,
-    refetchInterval: 15000,
-  });
-
-  // Same visibility rules as DashboardSidebar for role "seller".
-  const features = ((user as any)?.roleFeatures || {}) as Record<string, boolean>;
-  const on = (gate: string | string[]) => (Array.isArray(gate) ? gate.some((k) => features[k] !== false) : features[gate] !== false);
-  const showInternalRiders = !isExternalRiderSystemEnabled;
+  const unread = useSellerUnreadCount();
+  const [menuOpen, setMenuOpen] = useState(false);
   const pendingFul = m.pendingDeliveryOrders + m.pendingPickupOrders;
-
-  const sell: MenuRow[] = [
-    { id: "orders", label: "Orders", icon: I.package, to: "/seller/orders", right: m.pendingOrders ? `${m.pendingOrders} need action` : undefined },
-    { id: "products", label: "My Products", icon: I.bag, to: "/seller/products" },
-    { id: "categories", label: "Categories", icon: I.grid, to: "/seller/categories" },
-    { id: "media-library", label: "Media Library", icon: I.image, to: "/seller/media-library" },
-    { id: "coupons", label: "Coupons", icon: I.tag, to: "/seller/coupons" },
-    { id: "promotions", label: "Promotions", icon: I.megaphone, to: "/seller/promotions" },
-    { id: "deliveries", label: "Deliveries", icon: I.truck, to: "/seller/deliveries" },
-    { id: "reviews", label: "Ratings & Reviews", icon: I.star, to: "/seller/reviews" },
-  ].filter((r) => {
-    if (r.id === "media-library") return on(["products.create", "products.edit"]);
-    if (r.id === "products") return on(["products.create", "products.edit", "products.delete"]);
-    if (r.id === "categories") return on("categories.manage");
-    if (r.id === "orders") return on("orders.view");
-    if (r.id === "coupons") return on("promotions.manage");
-    if (r.id === "promotions") return features["promotions.manage"] !== false && isMultiVendor;
-    if (r.id === "deliveries") return features["deliveries.view"] !== false && showInternalRiders;
-    if (r.id === "reviews") return on("reviews.manage");
-    return true;
-  });
-  const money: MenuRow[] = [
-    { id: "payment-setup", label: "Payment Setup", icon: I.wallet, to: "/seller/payment-setup", right: props.needsPayoutSetup ? "Set up" : undefined },
-    { id: "analytics", label: "Analytics", icon: I.chart, to: "/seller/analytics" },
-  ].filter((r) => (r.id === "payment-setup" ? on("payouts.request") : on("analytics.view")));
-  const shop: MenuRow[] = [
-    { id: "settings", label: "Settings", icon: I.settings, to: "/seller/settings" },
-    { id: "notifications", label: "Notifications", icon: I.bell, to: "/seller/notifications", right: unread ? String(unread) : undefined },
-    { id: "messages", label: "Messages", icon: I.message, to: "/seller/messages" },
-    { id: "support", label: "Support", icon: I.headphones, to: "/support" },
-    { id: "seller-chat", label: "Seller Chat", icon: I.chat, to: "/seller-chat" },
-    { id: "suggestions", label: "Suggestions", icon: I.bulb, to: "/suggestions" },
-    { id: "referral", label: "Referral", icon: I.gift, to: "/referral" },
-  ].filter((r) => {
-    if (r.id === "messages") return features["messages.view"] !== false && allowSellerDirectSupportMessages;
-    if (r.id === "support") return features["support.view"] !== false && !allowSellerDirectSupportMessages;
-    if (r.id === "suggestions") return suggestionsEnabled;
-    return true;
-  });
-  const personal: MenuRow[] = [
-    { id: "my-cart", label: "Shopping Cart", icon: I.cart, to: "/cart" },
-    { id: "my-purchases", label: "My Purchases", icon: I.bag, to: "/orders" },
-    { id: "my-wishlist", label: "My Wishlist", icon: I.heart, to: "/wishlist" },
-  ];
 
   const page: CSSProperties = { minHeight: "100dvh", background: p.bg, color: p.ink, fontFamily: F, paddingBottom: "calc(110px + env(safe-area-inset-bottom, 0px))" };
   const card: CSSProperties = { border: `1px solid ${p.border}`, borderRadius: 16, background: p.card };
@@ -225,31 +162,15 @@ export function MobileSellerDashboard(props: MobileSellerDashboardProps) {
     </div>
   );
 
-  const Stat = ({ label, value, sub, to }: { label: string; value: string; sub?: string; to?: string }) => (
+  // Six equal cards, each with its own colour on the left edge.
+  const Stat = ({ label, value, sub, to, accent }: { label: string; value: string; sub?: string; to?: string; accent: string }) => (
     <button type="button" onClick={to ? () => navigate(to) : undefined} disabled={!to}
-      style={{ ...card, width: "100%", height: "100%", boxSizing: "border-box", padding: 14, textAlign: "left", color: p.ink, fontFamily: F, cursor: to ? "pointer" : "default", display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
-      <span style={{ fontSize: 12.5, color: p.soft }}>{label}</span>
-      <span style={{ fontSize: 21, fontWeight: 700, letterSpacing: -0.2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{value}</span>
-      {sub && <span style={{ fontSize: 11.5, color: p.faint, lineHeight: 1.35 }}>{sub}</span>}
+      style={{ ...card, borderLeft: `4px solid ${accent}`, width: "100%", height: 124, boxSizing: "border-box", padding: "12px 12px 12px 14px", textAlign: "left", color: p.ink, fontFamily: F, cursor: to ? "pointer" : "default", display: "flex", flexDirection: "column", gap: 3, minWidth: 0, overflow: "hidden" }}>
+      <span style={{ fontSize: 12.5, color: p.soft, fontWeight: 600 }}>{label}</span>
+      <span style={{ fontSize: value.length > 10 ? 18 : 22, fontWeight: 700, letterSpacing: -0.2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{value}</span>
+      {sub && <span style={{ fontSize: 11.5, color: p.faint, lineHeight: 1.35, overflow: "hidden", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical" } as CSSProperties}>{sub}</span>}
     </button>
   );
-
-  const Group = ({ title, rows }: { title: string; rows: MenuRow[] }) => rows.length ? (
-    <section style={{ padding: "22px 20px 0" }} aria-label={title}>
-      <div style={{ fontSize: 13, fontWeight: 600, color: p.faint, padding: "0 4px 6px" }}>{title}</div>
-      <div style={{ ...card, overflow: "hidden" }}>
-        {rows.map((r, i) => (
-          <button key={r.id} type="button" onClick={() => navigate(r.to)} data-testid={`m-seller-nav-${r.id}`}
-            style={{ width: "100%", display: "flex", alignItems: "center", gap: 14, minHeight: 54, padding: "0 14px", border: "none", borderTop: i === 0 ? "none" : `1px solid ${p.line}`, background: "transparent", color: p.ink, font: `500 15px ${F}`, cursor: "pointer", textAlign: "left" }}>
-            <Icon d={r.icon} size={21} />
-            <span style={{ flex: 1 }}>{r.label}</span>
-            {r.right && <span style={{ fontSize: 13, color: r.id === "notifications" || r.id === "orders" || r.id === "payment-setup" ? TEAL : p.soft, fontWeight: 600 }}>{r.right}</span>}
-            <Icon d={I.chev} size={18} color={p.faint} w={2} />
-          </button>
-        ))}
-      </div>
-    </section>
-  ) : null;
 
   const initial = (props.shopName || "S").trim().charAt(0).toUpperCase();
   const statusText = props.storeMissing ? "Setting up your shop" : props.needsPayoutSetup ? "Live · payout not set up" : "Live";
@@ -257,25 +178,28 @@ export function MobileSellerDashboard(props: MobileSellerDashboardProps) {
   return (
     <div style={page} data-testid="mobile-seller-dashboard">
       {/* Header */}
-      <header style={{ display: "flex", alignItems: "center", gap: 12, padding: "max(14px, env(safe-area-inset-top, 0px)) 20px 0" }}>
+      <header style={{ display: "flex", alignItems: "center", gap: 10, padding: "max(14px, env(safe-area-inset-top, 0px)) 16px 0" }}>
+        <button type="button" aria-label="Open menu" aria-expanded={menuOpen} onClick={() => setMenuOpen(true)} data-testid="m-seller-menu"
+          style={{ width: 42, height: 42, borderRadius: 21, border: `1px solid ${p.border}`, background: p.card, color: p.ink, display: "grid", placeItems: "center", cursor: "pointer", flexShrink: 0 }}>
+          <Icon d={SELLER_ICONS.menu} size={20} w={2} />
+        </button>
         {props.logo
-          ? <img src={props.logo} alt="" style={{ width: 48, height: 48, borderRadius: 24, objectFit: "cover", border: `1px solid ${p.border}` }} />
-          : <span aria-hidden="true" style={{ width: 48, height: 48, borderRadius: 24, background: TEAL, color: "#fff", display: "grid", placeItems: "center", font: `700 20px ${F}` }}>{initial}</span>}
+          ? <img src={props.logo} alt="" style={{ width: 42, height: 42, borderRadius: 21, objectFit: "cover", border: `1px solid ${p.border}`, flexShrink: 0 }} />
+          : <span aria-hidden="true" style={{ width: 42, height: 42, borderRadius: 21, background: TEAL, color: "#fff", display: "grid", placeItems: "center", font: `700 18px ${F}`, flexShrink: 0 }}>{initial}</span>}
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontSize: 12.5, color: p.soft }}>Seller dashboard</div>
-          <div style={{ fontSize: 19, fontWeight: 700, lineHeight: 1.2, overflow: "hidden", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical" } as CSSProperties}>{props.shopName || "My shop"}</div>
+          <div style={{ fontSize: 17, fontWeight: 700, lineHeight: 1.2, overflow: "hidden", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical" } as CSSProperties}>{props.shopName || "My shop"}</div>
           <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12.5, color: p.soft, marginTop: 1 }}>
             <span style={{ width: 7, height: 7, borderRadius: 4, background: props.storeMissing || props.needsPayoutSetup ? "#E8A317" : "#1E9E5A" }} />
             {statusText}{props.planLabel ? ` · ${props.planLabel}` : ""}
           </div>
         </div>
         {roundBtn("Notifications", I.bell, "/seller/notifications", unread)}
-        {roundBtn("Settings", I.settings, "/seller/settings")}
       </header>
 
       {/* Alerts (same conditions as desktop) */}
       {(props.needsPayoutSetup || props.storeMissing || props.lowStock.length > 0 || props.tierNotice) && (
-        <div style={{ padding: "18px 20px 0", display: "flex", flexDirection: "column", gap: 10 }}>
+        <div style={{ padding: "18px 16px 0", display: "flex", flexDirection: "column", gap: 10 }}>
           {props.needsPayoutSetup && (
             <Alert testId="m-alert-payout" title="Set up your payout account" text="Add mobile money or a bank account to receive payments from your sales."
               action="Set up payment" onAction={() => navigate("/seller/payment-setup")} />
@@ -296,7 +220,7 @@ export function MobileSellerDashboard(props: MobileSellerDashboardProps) {
       )}
 
       {/* Quick actions */}
-      <div style={{ display: "flex", gap: 10, padding: "18px 20px 0" }}>
+      <div style={{ display: "flex", gap: 10, padding: "18px 16px 0" }}>
         <button type="button" onClick={() => navigate("/seller/products?action=add")} data-testid="m-seller-add-product"
           style={{ flex: 1, height: 48, borderRadius: 24, border: "none", background: TEAL, color: "#fff", font: `700 15px ${F}`, display: "flex", alignItems: "center", justifyContent: "center", gap: 6, cursor: "pointer" }}>
           <Icon d={I.plus} size={18} w={2.4} /> Add product
@@ -307,25 +231,21 @@ export function MobileSellerDashboard(props: MobileSellerDashboardProps) {
         </button>
       </div>
 
-      {/* The six desktop stat cards */}
-      <section aria-label="Overview" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, padding: "18px 20px 0" }}>
-        <div style={{ gridColumn: "1 / -1" }}>
-          <Stat label="My earnings" to="/seller/analytics"
-            value={props.formatPrice(props.netEarnings !== null ? props.netEarnings : m.totalRevenue)}
-            sub={props.netEarnings !== null ? `After platform fee · Gross sales ${props.formatPrice(m.totalRevenue)}` : "Gross sales · see Analytics for the full breakdown"} />
-        </div>
-        <Stat label="Needs your action" value={String(m.pendingOrders)} sub="Paid orders to pack or send" to="/seller/orders" />
-        <Stat label="Pending fulfilment" value={String(pendingFul)} sub={`Deliveries ${m.pendingDeliveryOrders} · Pickups ${m.pendingPickupOrders}`} to="/seller/orders" />
-        <Stat label="Completed" value={String(m.completedDeliveryOrders + m.completedPickupOrders)} sub={`Deliveries ${m.completedDeliveryOrders} · Pickups ${m.completedPickupOrders}`} />
-        <Stat label="Total orders" value={String(m.sellerOrdersCount)}
+      {/* The six desktop stat cards — equal size */}
+      <section aria-label="Overview" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, padding: "18px 16px 0" }}>
+        <Stat accent="#00796B" label="My earnings" to="/seller/analytics"
+          value={props.formatPrice(props.netEarnings !== null ? props.netEarnings : m.totalRevenue)}
+          sub={props.netEarnings !== null ? `After platform fee · Gross ${props.formatPrice(m.totalRevenue)}` : "Gross sales"} />
+        <Stat accent="#E8A317" label="Needs your action" value={String(m.pendingOrders)} sub="Paid orders to pack or send" to="/seller/orders" />
+        <Stat accent="#1E6FD9" label="Pending fulfilment" value={String(pendingFul)} sub={`Deliveries ${m.pendingDeliveryOrders} · Pickups ${m.pendingPickupOrders}`} to="/seller/orders" />
+        <Stat accent="#1E9E5A" label="Completed" value={String(m.completedDeliveryOrders + m.completedPickupOrders)} sub={`Deliveries ${m.completedDeliveryOrders} · Pickups ${m.completedPickupOrders}`} />
+        <Stat accent="#7B4BC4" label="Total orders" value={String(m.sellerOrdersCount)}
           sub={[`Active ${pendingFul}`, m.cancelledFulfillmentOrders ? `Cancelled ${m.cancelledFulfillmentOrders}` : "", m.awaitingPaymentOrders ? `Unpaid ${m.awaitingPaymentOrders}` : ""].filter(Boolean).join(" · ")} to="/seller/orders" />
-        <div style={{ gridColumn: "1 / -1" }}>
-          <Stat label="Remaining stock" value={`${m.remainingStockUnits} item${m.remainingStockUnits === 1 ? "" : "s"}`} sub="Across all your active products" to="/seller/products" />
-        </div>
+        <Stat accent="#D9534F" label="Remaining stock" value={`${m.remainingStockUnits} item${m.remainingStockUnits === 1 ? "" : "s"}`} sub="Across your active products" to="/seller/products" />
       </section>
 
       {/* Orders that need action */}
-      <section aria-label="Needs your action" style={{ padding: "24px 20px 0" }}>
+      <section aria-label="Needs your action" style={{ padding: "24px 16px 0" }}>
         <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", padding: "0 4px 8px" }}>
           <span style={{ fontSize: 17, fontWeight: 700 }}>Needs your action</span>
           <button type="button" onClick={() => navigate("/seller/orders")} style={{ border: "none", background: "transparent", color: TEAL, font: `600 14px ${F}`, cursor: "pointer" }}>All orders</button>
@@ -358,10 +278,7 @@ export function MobileSellerDashboard(props: MobileSellerDashboardProps) {
         )}
       </section>
 
-      <Group title="Sell" rows={sell} />
-      <Group title="Money" rows={money} />
-      <Group title="Shop and support" rows={shop} />
-      <Group title="My shopping" rows={personal} />
+      <MobileSellerDrawer open={menuOpen} onClose={() => setMenuOpen(false)} pendingOrders={m.pendingOrders} needsPayoutSetup={props.needsPayoutSetup} />
     </div>
   );
 }

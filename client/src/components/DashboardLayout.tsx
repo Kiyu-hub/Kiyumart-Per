@@ -1,6 +1,7 @@
 import { canGoBackInApp, goBack } from "@/lib/navigation";
 import { ReactNode, useEffect, useMemo, useState } from "react";
 import { useLocation } from "wouter";
+import { MobileSellerDrawer } from "@/components/mobile/MobileSellerDrawer";
 import DashboardSidebar from "./DashboardSidebar";
 import { MobileBottomTabBar } from "@/components/mobile/MobileBottomTabBar";
 import BackButton from "./BackButton";
@@ -349,8 +350,15 @@ export default function DashboardLayout({
         />
       </div>
 
+      {/* Phone seller menu: same drawer as the phone seller dashboard */}
+      {normalizedRole === "seller" && (
+        <div className="md:hidden">
+          <MobileSellerDrawer open={isMobileOpen} onClose={closeMobileSidebar} />
+        </div>
+      )}
+
       {/* Mobile sidebar overlay */}
-      {isMobileOpen && (
+      {isMobileOpen && normalizedRole !== "seller" && (
         <div
           className="mobile-sidebar-overlay md:hidden"
           onClick={closeMobileSidebar}
@@ -359,7 +367,7 @@ export default function DashboardLayout({
       )}
 
       {/* Mobile sidebar panel */}
-      {isMobileOpen && (
+      {isMobileOpen && normalizedRole !== "seller" && (
         <div className="mobile-sidebar-panel md:hidden bg-card shadow-2xl">
           <button
             onClick={closeMobileSidebar}
