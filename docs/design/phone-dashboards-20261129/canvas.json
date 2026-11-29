@@ -150,7 +150,7 @@
       "x": 4850,
       "y": 1900,
       "w": 390,
-      "h": 1019,
+      "h": 1502,
       "title": "Type 1 · Clean — 2 Your shop",
       "radius": 28
     },
@@ -178,6 +178,14 @@
       "title": "Type 1 · Clean — 5 Verify and send",
       "radius": 28
     },
+    "P2B.dc.html": {
+      "x": 6810,
+      "y": 1900,
+      "w": 390,
+      "h": 1223,
+      "title": "Type 1 · Clean — 2 Your shop (Beauty & Cosmetics picked)",
+      "radius": 28
+    },
     "Q1.dc.html": {
       "x": 4380,
       "y": 3800,
@@ -190,7 +198,7 @@
       "x": 4850,
       "y": 3800,
       "w": 390,
-      "h": 1243,
+      "h": 1724,
       "title": "Type 2 · Cards — 2 Your shop",
       "radius": 28
     },
@@ -218,6 +226,14 @@
       "title": "Type 2 · Cards — 5 Verify and send",
       "radius": 28
     },
+    "Q2B.dc.html": {
+      "x": 6810,
+      "y": 3800,
+      "w": 390,
+      "h": 1445,
+      "title": "Type 2 · Cards — 2 Your shop (Beauty & Cosmetics picked)",
+      "radius": 28
+    },
     "R1.dc.html": {
       "x": 4380,
       "y": 5700,
@@ -230,7 +246,7 @@
       "x": 4850,
       "y": 5700,
       "w": 390,
-      "h": 1041,
+      "h": 1527,
       "title": "Type 3 · Editorial — 2 Your shop",
       "radius": 28
     },
@@ -257,6 +273,14 @@
       "h": 844,
       "title": "Type 3 · Editorial — 5 Verify and send",
       "radius": 28
+    },
+    "R2B.dc.html": {
+      "x": 6810,
+      "y": 5700,
+      "w": 390,
+      "h": 1249,
+      "title": "Type 3 · Editorial — 2 Your shop (Beauty & Cosmetics picked)",
+      "radius": 28
     }
   },
   "order": [
@@ -273,16 +297,19 @@
     "P3.dc.html",
     "P4.dc.html",
     "P5.dc.html",
+    "P2B.dc.html",
     "Q1.dc.html",
     "Q2.dc.html",
     "Q3.dc.html",
     "Q4.dc.html",
     "Q5.dc.html",
+    "Q2B.dc.html",
     "R1.dc.html",
     "R2.dc.html",
     "R3.dc.html",
     "R4.dc.html",
     "R5.dc.html",
+    "R2B.dc.html",
     "Apply1.dc.html",
     "Apply2.dc.html",
     "Apply3.dc.html",
