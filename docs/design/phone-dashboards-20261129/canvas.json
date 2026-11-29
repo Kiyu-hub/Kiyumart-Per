@@ -73,9 +73,63 @@
       "h": 1520,
       "title": "Seller dashboard",
       "radius": 28
+    },
+    "A1.dc.html": {
+      "x": 2200,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "A · Step 1 — Your shop",
+      "radius": 28
+    },
+    "A2.dc.html": {
+      "x": 2670,
+      "y": 0,
+      "w": 390,
+      "h": 880,
+      "title": "A · Step 2 — Shop photos",
+      "radius": 28
+    },
+    "A3.dc.html": {
+      "x": 3140,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "A · Step 3 — Verify identity",
+      "radius": 28
+    },
+    "B1.dc.html": {
+      "x": 3760,
+      "y": 0,
+      "w": 390,
+      "h": 1680,
+      "title": "B · One page",
+      "radius": 28
+    },
+    "C1.dc.html": {
+      "x": 4380,
+      "y": 0,
+      "w": 390,
+      "h": 980,
+      "title": "C · Step 1 — Build your shop",
+      "radius": 28
+    },
+    "C2.dc.html": {
+      "x": 4850,
+      "y": 0,
+      "w": 390,
+      "h": 880,
+      "title": "C · Step 2 — Verify and send",
+      "radius": 28
     }
   },
   "order": [
+    "A1.dc.html",
+    "A2.dc.html",
+    "A3.dc.html",
+    "B1.dc.html",
+    "C1.dc.html",
+    "C2.dc.html",
     "Apply1.dc.html",
     "Apply2.dc.html",
     "Apply3.dc.html",
@@ -86,6 +140,20 @@
     "SellerHome.dc.html"
   ],
   "notes": {
+    "ta": {
+      "x": 2200,
+      "y": -220,
+      "text": "Become a seller — new options A, B, C (pick one)",
+      "kind": "title1",
+      "maxW": 3000
+    },
+    "na": {
+      "x": 2200,
+      "y": -140,
+      "text": "A: three short steps (shop, photos, Ghana Card).  B: one page like desktop, numbered sections.  C: build your shop on a live preview, then verify. No category, sizes or colours at sign-up. Neutral, solid styling.",
+      "kind": "body",
+      "maxW": 3000
+    },
     "t1": {
       "x": 0,
       "y": -220,
