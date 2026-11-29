@@ -14,7 +14,7 @@
       "x": 0,
       "y": 0,
       "w": 390,
-      "h": 980,
+      "h": 900,
       "title": "Become a seller — your details",
       "radius": 28
     },
@@ -30,7 +30,7 @@
       "x": 940,
       "y": 0,
       "w": 390,
-      "h": 1180,
+      "h": 1260,
       "title": "Become a seller — your shop",
       "radius": 28
     },
@@ -44,33 +44,33 @@
     },
     "AdminApplications.dc.html": {
       "x": 0,
-      "y": 1500,
+      "y": 2000,
       "w": 390,
       "h": 844,
-      "title": "Admin — seller applications",
+      "title": "Admin — applications",
       "radius": 28
     },
     "AdminApplication.dc.html": {
       "x": 470,
-      "y": 1500,
+      "y": 2000,
       "w": 390,
-      "h": 900,
+      "h": 1200,
       "title": "Admin — review application",
       "radius": 28
     },
     "AdminHome.dc.html": {
       "x": 940,
-      "y": 1500,
+      "y": 2000,
       "w": 390,
-      "h": 1960,
+      "h": 2600,
       "title": "Super admin dashboard",
       "radius": 28
     },
     "SellerHome.dc.html": {
       "x": 1410,
-      "y": 1500,
+      "y": 2000,
       "w": 390,
-      "h": 1360,
+      "h": 1520,
       "title": "Seller dashboard",
       "radius": 28
     }
@@ -96,21 +96,21 @@
     "n1": {
       "x": 0,
       "y": -140,
-      "text": "Same fields as desktop's Become a seller page, split into 3 short steps. Ghana Card images are seen only by the review team.",
+      "text": "Redesigned from desktop: same fields and wording as the desktop Become a seller page (fashion category, sizes, colours, materials, target gender), split into 3 short steps. Ghana Card images are seen only by the review team.",
       "kind": "body",
       "maxW": 1800
     },
     "t2": {
       "x": 0,
-      "y": 1300,
+      "y": 1800,
       "text": "Admin approval, admin home and seller home — phone (proposal)",
       "kind": "title1",
       "maxW": 1800
     },
     "n2": {
       "x": 0,
-      "y": 1380,
-      "text": "Admin approves or rejects from the phone. Both dashboards list every desktop section as plain rows; each row opens a phone version of that page (designed next, in batches).",
+      "y": 1880,
+      "text": "Admin approves or rejects from the phone. Redesigned from desktop: same stat cards and the same sidebar sections as desktop, as plain rows; each row opens a phone version of that page (designed next, in batches).",
       "kind": "body",
       "maxW": 1800
     }
