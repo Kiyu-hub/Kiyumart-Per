@@ -19309,7 +19309,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       } = await import("./paystack");
 
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 15000); // 15 second timeout
+      let timeout = setTimeout(() => controller.abort(), 15000); // 15 second timeout
       
       // Prepare payment payload (use helper for base structure)
       // Compute total processing fee across orders and ensure it is set as transaction_charge
@@ -19377,7 +19377,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
           try {
             const store = await storage.getStore(order.storeId);
             if (store) {
-              await ensureStoreSubaccountForCheckout(store, settings);
+              // Never let a slow Paystack subaccount call hold up the buyer.
+              await Promise.race([
+                ensureStoreSubaccountForCheckout(store, settings),
+                new Promise((resolve) => setTimeout(resolve, 5000)),
+              ]);
               storesById[order.storeId] = store;
             }
           } catch (storeError) {
@@ -19403,6 +19407,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
           console.warn(`[payments/initialize] ${plan.unsplitOrderIds.length} order(s) not split-paid (seller payout not set up): ${plan.unsplitOrderIds.join(", ")}`);
         }
       }
+      // Give Paystack its full 15 seconds, counted from now (subaccount setup above is not included).
+      clearTimeout(timeout);
+      timeout = setTimeout(() => controller.abort(), 15000);
 
       try {
         // Create a persistent idempotency key in DB so retries can be correlated and audited
@@ -19413,27 +19420,92 @@ export async function registerRoutes(app: Express): Promise<Server> {
         };
         const { key: idempotencyKey } = await storage.createIdempotencyKey(`init-${Date.now()}-${Math.random().toString(36).slice(2,8)}`, idempotencyPayload);
 
-        const initializePayment = async (secretKey: string) =>
-          fetch("https://api.paystack.co/transaction/initialize", {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${secretKey}`,
-            "Content-Type": "application/json",
-            "Idempotency-Key": idempotencyKey,
-          },
-          body: JSON.stringify(paymentPayload),
-          signal: controller.signal,
-        });
+        let initAttempt = 0;
+        const initializePayment = async (secretKey: string) => {
+          initAttempt += 1;
+          return fetch("https://api.paystack.co/transaction/initialize", {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${secretKey}`,
+              "Content-Type": "application/json",
+              "Idempotency-Key": `${idempotencyKey}-${initAttempt}`,
+            },
+            body: JSON.stringify(paymentPayload),
+            signal: controller.signal,
+          });
+        };
 
         let response = await initializePayment(paystackSecretKey);
         let responsePublicKey = paystackPublicKey;
+        let firstGatewayMessage = "";
+
+        // A payment must never fail because of the seller split or an unavailable
+        // payment channel. If Paystack refuses the request, record why, then try
+        // again without the split (those shares are paid out by the payout worker
+        // instead), and finally with only card + Mobile Money.
+        if (!response.ok && response.status !== 401 && response.status !== 403) {
+          const firstError = await response.clone().json().catch(() => ({}));
+          firstGatewayMessage = String(firstError?.message || `HTTP ${response.status}`).trim();
+          console.error(`[payments/initialize] Paystack refused the payment: ${firstGatewayMessage}`);
+          if (paymentPayload.split) {
+            delete paymentPayload.split;
+            paymentPayload.metadata.splitEnabled = false;
+            paymentPayload.metadata.splitOrderIds = [];
+            paymentPayload.metadata.splitSkippedReason = firstGatewayMessage.slice(0, 200);
+            response = await initializePayment(paystackSecretKey);
+          }
+          if (!response.ok && response.status !== 401 && response.status !== 403) {
+            paymentPayload.channels = ["card", "mobile_money"];
+            response = await initializePayment(paystackSecretKey);
+          }
+          try {
+            await logSystemActivity({
+              category: "payment",
+              severity: response.ok ? "warning" : "error",
+              title: response.ok ? "Paystack payment started after a retry" : "Paystack refused the payment",
+              message: `Paystack said: ${firstGatewayMessage}`,
+              humanExplanation: response.ok
+                ? "Paystack refused the first request; the payment went through on a simpler retry."
+                : "Paystack refused every attempt to start this payment.",
+              rootCause: firstGatewayMessage,
+              suggestedFix: "Check the Paystack keys, account currency (GHS) and seller subaccounts in the Paystack dashboard.",
+              source: "/api/payments/initialize",
+              entityType: "payment",
+              entityId: String(orderId || checkoutSessionId || ""),
+              actorRole: String(req.user?.role || ""),
+              fingerprint: `paystack-init-refused:${firstGatewayMessage.slice(0, 80)}`,
+              metadata: {
+                paystackMessage: firstGatewayMessage,
+                httpStatus: response.status,
+                retriedWithoutSplit: paymentPayload.metadata.splitEnabled === false,
+                keyMode: paystackSecretKey.startsWith("sk_live") ? "live" : paystackSecretKey.startsWith("sk_test") ? "test" : "unknown",
+                orderIds: orders.map((o: any) => o.id),
+              },
+            });
+          } catch {}
+        }
          
         clearTimeout(timeout);
 
         if (!response.ok) {
           const errorData = await response.json().catch(() => ({}));
-          const gatewayMessage = String(errorData?.message || "").trim();
+          const gatewayMessage = String(errorData?.message || firstGatewayMessage || "").trim();
           if (response.status === 401 || response.status === 403) {
+            try {
+              await logSystemActivity({
+                category: "payment",
+                severity: "critical",
+                title: "Paystack rejected the secret key",
+                message: `Paystack said: ${gatewayMessage || "unauthorised"}`,
+                humanExplanation: "Paystack did not accept the secret key, so no payment can start.",
+                rootCause: gatewayMessage || "Invalid or mismatched Paystack secret key.",
+                suggestedFix: "Re-enter the Paystack secret and public keys (same mode: both live or both test) in Super Admin → Settings.",
+                source: "/api/payments/initialize",
+                entityType: "payment",
+                fingerprint: "paystack-init-unauthorised",
+                metadata: { paystackMessage: gatewayMessage, httpStatus: response.status, secretSource, publicSource },
+              });
+            } catch {}
             const envSecret = String(process.env.PAYSTACK_SECRET_KEY || "").trim();
             const envPublic = String(process.env.PAYSTACK_PUBLIC_KEY || "").trim();
             const canRetryWithEnvPair =
@@ -25638,10 +25710,69 @@ export async function registerRoutes(app: Express): Promise<Server> {
   } = await import("./paystack");
 
   // Get Ghana banks list
+  // Super admin: read-only Paystack check. Shows whether the keys work, which
+  // mode (test/live) and currency the account uses, and how many sellers can be
+  // paid by split. Never returns keys or seller details.
+  app.get("/api/admin/paystack/health", requireAuth, requireRole("super_admin", "admin"), async (_req: AuthRequest, res) => {
+    try {
+      const settings = await storage.getPlatformSettings();
+      const pair = resolvePaystackKeyPair(settings as any);
+      const keyMode = pair.secretKey.startsWith("sk_live") ? "live" : pair.secretKey.startsWith("sk_test") ? "test" : "missing";
+      const result: any = {
+        keyMode,
+        publicKeyMode: pair.publicKey.startsWith("pk_live") ? "live" : pair.publicKey.startsWith("pk_test") ? "test" : "missing",
+        keySource: { secret: pair.secretSource, public: pair.publicSource },
+        keysAccepted: false,
+        currencies: [] as string[],
+        subaccountsOnPaystack: null as number | null,
+        commissionRatePercent: parseFloat(String(settings.defaultCommissionRate ?? "3")),
+        problems: [] as string[],
+      };
+      if (!pair.secretKey) {
+        result.problems.push("No usable Paystack key pair. Enter matching secret and public keys (both live or both test) in Settings.");
+        return res.json(result);
+      }
+      const headers = { Authorization: `Bearer ${pair.secretKey}` };
+      const balanceRes = await fetch("https://api.paystack.co/balance", { headers, signal: AbortSignal.timeout(10000) });
+      const balance: any = await balanceRes.json().catch(() => ({}));
+      result.keysAccepted = balanceRes.ok && balance?.status === true;
+      if (!result.keysAccepted) {
+        result.problems.push(`Paystack rejected the secret key: ${balance?.message || balanceRes.status}`);
+      } else {
+        result.currencies = (balance.data || []).map((b: any) => String(b.currency));
+        if (!result.currencies.includes("GHS")) {
+          result.problems.push(`This Paystack account uses ${result.currencies.join(", ") || "no"} currency, not GHS. Use a Ghana Paystack account.`);
+        }
+        const subRes = await fetch("https://api.paystack.co/subaccount?perPage=1", { headers, signal: AbortSignal.timeout(10000) });
+        const sub: any = await subRes.json().catch(() => ({}));
+        if (subRes.ok) result.subaccountsOnPaystack = Number(sub?.meta?.total ?? (sub?.data || []).length);
+      }
+      if (keyMode === "test") {
+        result.problems.push("Paystack is in TEST mode. Buyers cannot pay with real money until live keys are entered in Settings.");
+      }
+      const stores = await storage.getStores({});
+      const momo = stores.filter((st: any) => st.payoutType === "mobile_money" && st.isPayoutVerified);
+      result.sellersWithMomo = momo.length;
+      result.sellersReadyForSplit = momo.filter((st: any) => /^ACCT_[A-Za-z0-9]+$/.test(String(st.paystackSubaccountId || ""))).length;
+      const [lastRefusal] = await db
+        .select()
+        .from(systemActivityLogs)
+        .where(and(eq(systemActivityLogs.category, "payment"), sql`${systemActivityLogs.fingerprint} LIKE 'paystack-init-%'`))
+        .orderBy(desc(systemActivityLogs.lastSeenAt))
+        .limit(1);
+      if (lastRefusal) {
+        result.lastPaystackRefusal = { at: lastRefusal.lastSeenAt, message: lastRefusal.message, title: lastRefusal.title };
+      }
+      res.json(result);
+    } catch (error: any) {
+      res.status(500).json({ error: error?.message || "Paystack check failed" });
+    }
+  });
+
   app.get("/api/paystack/banks", requireAuth, async (req: AuthRequest, res) => {
     try {
       const settings = await storage.getPlatformSettings();
-      const banks = await paystackService.getGhanaBanks(settings.paystackSecretKey ?? undefined);
+      const banks = await paystackService.getGhanaBanks(resolvePaystackSecretKey(settings as any) || undefined);
       res.json(banks.data);
     } catch (error: any) {
       sendApiError(res, error);
@@ -25653,7 +25784,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     try {
       const { accountNumber, bankCode } = req.body;
       const settings = await storage.getPlatformSettings();
-      const verification = await paystackService.verifyAccountNumber(accountNumber, bankCode, settings.paystackSecretKey ?? undefined);
+      const verification = await paystackService.verifyAccountNumber(accountNumber, bankCode, resolvePaystackSecretKey(settings as any) || undefined);
       res.json(verification.data);
     } catch (error: any) {
       sendApiError(res, error);
@@ -25714,7 +25845,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           commissionRatePercent: commissionRate,
           contactEmail: req.user!.email,
           contactName: seller?.name || req.user!.email,
-          secretKey: settings.paystackSecretKey ?? undefined,
+          secretKey: resolvePaystackSecretKey(settings as any) || undefined,
         });
       } catch (subaccountError: any) {
         return res.status(502).json({

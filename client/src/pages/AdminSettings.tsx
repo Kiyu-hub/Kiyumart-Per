@@ -21,6 +21,7 @@ import { Loader2, Save, Settings2, CreditCard, Mail, Palette, DollarSign, Image 
 } from "lucide-react";
 import { insertFooterPageSchema, type FooterPage } from "@shared/schema";
 import MediaUploadInput from "@/components/MediaUploadInput";
+import PaystackHealthCard from "@/components/admin/PaystackHealthCard";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -2340,6 +2341,7 @@ export default function AdminSettings() {
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-4">
+                  <PaystackHealthCard />
                   <div className="space-y-2">
                     <div className="bg-blue-50 dark:bg-blue-950 border border-blue-200 dark:border-blue-800 rounded-lg p-4 mb-4">
                       <div className="flex items-start gap-3">

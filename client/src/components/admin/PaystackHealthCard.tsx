@@ -1,0 +1,83 @@
+import { useQuery } from "@tanstack/react-query";
+import { Button } from "@/components/ui/button";
+import { Loader2, CheckCircle2, AlertTriangle, RefreshCw } from "lucide-react";
+
+type Health = {
+  keyMode: "live" | "test" | "missing";
+  publicKeyMode: "live" | "test" | "missing";
+  keysAccepted: boolean;
+  currencies: string[];
+  subaccountsOnPaystack: number | null;
+  commissionRatePercent: number;
+  sellersWithMomo?: number;
+  sellersReadyForSplit?: number;
+  problems: string[];
+  lastPaystackRefusal?: { at: string; message: string; title: string };
+};
+
+function Row({ label, value, ok }: { label: string; value: string; ok?: boolean }) {
+  return (
+    <div className="flex items-center justify-between py-2 border-b last:border-0 text-sm">
+      <span className="text-muted-foreground">{label}</span>
+      <span className={`font-medium ${ok === false ? "text-red-600" : ok ? "text-[#00796B]" : ""}`}>{value}</span>
+    </div>
+  );
+}
+
+/** Read-only Paystack status for the super admin: keys, mode, currency, split readiness. */
+export default function PaystackHealthCard() {
+  const { data, isFetching, refetch, error } = useQuery<Health>({
+    queryKey: ["/api/admin/paystack/health"],
+    staleTime: 60_000,
+  });
+
+  return (
+    <div className="rounded-lg border p-4 mb-4" data-testid="paystack-health">
+      <div className="flex items-center justify-between mb-2">
+        <div>
+          <h4 className="text-sm font-semibold">Payment check</h4>
+          <p className="text-xs text-muted-foreground">Checks your Paystack keys and seller splits. Nothing is charged.</p>
+        </div>
+        <Button type="button" variant="outline" size="sm" onClick={() => refetch()} disabled={isFetching}>
+          {isFetching ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
+          <span className="ml-2">Check again</span>
+        </Button>
+      </div>
+
+      {error ? <p className="text-sm text-red-600">Could not run the check. Try again.</p> : null}
+      {!data && isFetching ? <p className="text-sm text-muted-foreground">Checking…</p> : null}
+
+      {data ? (
+        <>
+          {data.problems.length === 0 ? (
+            <div className="flex items-center gap-2 text-sm text-[#00796B] font-medium mb-2">
+              <CheckCircle2 className="h-4 w-4" /> Payments and seller splits are ready.
+            </div>
+          ) : (
+            <div className="space-y-1 mb-2">
+              {data.problems.map((p) => (
+                <div key={p} className="flex items-start gap-2 text-sm text-red-700">
+                  <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" /> <span>{p}</span>
+                </div>
+              ))}
+            </div>
+          )}
+          <Row label="Paystack accepts the keys" value={data.keysAccepted ? "Yes" : "No"} ok={data.keysAccepted} />
+          <Row label="Mode" value={data.keyMode === "live" ? "Live (real money)" : data.keyMode === "test" ? "Test (no real money)" : "Not set"} ok={data.keyMode === "live"} />
+          <Row label="Account currency" value={data.currencies.join(", ") || "—"} ok={data.currencies.includes("GHS")} />
+          <Row label="Commission" value={`${data.commissionRatePercent}%`} />
+          <Row
+            label="Sellers paid by split"
+            value={`${data.sellersReadyForSplit ?? 0} of ${data.sellersWithMomo ?? 0} with Mobile Money`}
+            ok={(data.sellersWithMomo ?? 0) === 0 ? undefined : data.sellersReadyForSplit === data.sellersWithMomo}
+          />
+          {data.lastPaystackRefusal ? (
+            <p className="text-xs text-muted-foreground mt-2">
+              Last Paystack refusal ({new Date(data.lastPaystackRefusal.at).toLocaleString()}): {data.lastPaystackRefusal.message}
+            </p>
+          ) : null}
+        </>
+      ) : null}
+    </div>
+  );
+}

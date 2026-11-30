@@ -1,4 +1,5 @@
 import { storage } from '../storage';
+import { resolvePaystackSecret } from "../paystackKeys";
 import {
   isValidGhanaMobileMoneyNumber,
   normalizeGhanaMobileMoneyNumber,
@@ -83,7 +84,7 @@ export async function runPayoutWorker(io?: any) {
             continue;
           }
 
-          const secret = (await storage.getPlatformSettings()).paystackSecretKey;
+          const secret = resolvePaystackSecret(await storage.getPlatformSettings());
           if (!secret) {
             console.warn('[PAYOUT-WORKER] PAYSTACK secret missing; cannot process payouts');
             continue;

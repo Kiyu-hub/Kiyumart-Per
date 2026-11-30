@@ -3,6 +3,7 @@
  * Mobile Money wallet, so Paystack can pay them their share of each sale.
  */
 import { storage } from "./storage";
+import { resolvePaystackSecret } from "./paystackKeys";
 import {
   isValidGhanaMobileMoneyNumber,
   normalizeGhanaMobileMoneyNumber,
@@ -83,7 +84,7 @@ export async function ensureStoreSubaccountForCheckout(store: any, settings: any
       commissionRatePercent: parseFloat(String(settings?.defaultCommissionRate ?? "3")),
       contactEmail: (seller as any)?.email || null,
       contactName: (seller as any)?.name || null,
-      secretKey: settings?.paystackSecretKey ?? undefined,
+      secretKey: resolvePaystackSecret(settings) || undefined,
     });
     await storage.updateStore(store.id, { paystackSubaccountId: code } as any);
     store.paystackSubaccountId = code;
