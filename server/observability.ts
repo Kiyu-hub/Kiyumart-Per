@@ -100,7 +100,7 @@ async function notifyAdminsOfIssue(activityId: string, title: string, message: s
   );
 }
 
-export async function logSystemActivity(input: LogSystemActivityInput) {
+async function logSystemActivityUnsafe(input: LogSystemActivityInput) {
   const severity = normalizeSeverity(input.severity);
   const fingerprint = cleanText(input.fingerprint, buildFingerprint(input));
   const now = new Date();
@@ -117,9 +117,13 @@ export async function logSystemActivity(input: LogSystemActivityInput) {
     entityType: cleanText(input.entityType || "", "") || null,
     entityId: cleanText(input.entityId || "", "") || null,
     actorId: cleanText(input.actorId || "", "") || null,
-    actorRole: cleanText(input.actorRole || "", "") || null,
+    actorRole: toStoredActorRole(input.actorRole),
     fingerprint,
-    metadata: (input.metadata && typeof input.metadata === "object" ? input.metadata : {}) as Record<string, any>,
+    metadata: {
+      ...((input.metadata && typeof input.metadata === "object" ? input.metadata : {}) as Record<string, any>),
+      // Keep labels like "system" that the actor_role column can't hold.
+      ...(input.actorRole && !toStoredActorRole(input.actorRole) ? { actorLabel: String(input.actorRole) } : {}),
+    } as Record<string, any>,
   };
 
   const isIssue = severity !== "info";
@@ -266,4 +270,25 @@ export async function captureApiActivity(input: {
       ...(input.metadata || {}),
     },
   });
+}
+
+// The actor_role column is the user_role enum; anything else (e.g. "system")
+// made Postgres reject the row and crash the request that was logging.
+const STORED_ACTOR_ROLES = new Set(["super_admin", "admin", "seller", "buyer", "rider", "agent", "pickup_agent"]);
+function toStoredActorRole(role: unknown): any {
+  const value = String(role ?? "").trim();
+  return STORED_ACTOR_ROLES.has(value) ? value : null;
+}
+
+/**
+ * Records an activity/issue. Never throws: a logging failure must not break the
+ * request that is logging (it previously made every Paystack webhook fail).
+ */
+export async function logSystemActivity(input: LogSystemActivityInput) {
+  try {
+    return await logSystemActivityUnsafe(input);
+  } catch (error: any) {
+    console.error("[OBSERVABILITY] Could not record activity:", input?.title, "-", error?.message || error);
+    return null;
+  }
 }
