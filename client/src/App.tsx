@@ -428,7 +428,7 @@ function MaintenanceGuard({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener("kiyumart:maintenance", handler);
   }, []);
 
-  const { data: maintenance, refetch } = useQuery<{ isMaintenanceMode: boolean; isAutoMaintenance: boolean; maintenanceMessage: string | null; maintenanceScheduledEnd: string | null }>({
+  const { data: maintenanceRaw, refetch } = useQuery<{ isMaintenanceMode: boolean; isManualMaintenance?: boolean; isAutoMaintenance: boolean; maintenanceMessage: string | null; maintenanceScheduledEnd: string | null }>({
     queryKey: ["/api/maintenance/status"],
     queryFn: async () => {
       const res = await fetch("/api/maintenance/status", { cache: "no-store" });
@@ -439,6 +439,17 @@ function MaintenanceGuard({ children }: { children: React.ReactNode }) {
     staleTime: 8000,
     retry: false,
   });
+
+  // Only the super admin's switch counts as maintenance; any automatic flag is ignored.
+  const maintenance = maintenanceRaw
+    ? {
+        ...maintenanceRaw,
+        isMaintenanceMode:
+          maintenanceRaw.isManualMaintenance !== undefined
+            ? Boolean(maintenanceRaw.isManualMaintenance)
+            : Boolean(maintenanceRaw.isMaintenanceMode) && !maintenanceRaw.isAutoMaintenance,
+      }
+    : maintenanceRaw;
 
   // When the event fires, immediately refetch to get full maintenance status
   React.useEffect(() => {

@@ -1,0 +1,5 @@
+name: keep-old-assets
+inputs:
+  - name: days
+    description: How many days old code files stay online after a deploy
+    default: 14

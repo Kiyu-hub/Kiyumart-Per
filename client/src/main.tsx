@@ -44,20 +44,18 @@ createRoot(document.getElementById("root")!).render(
   <Sentry.ErrorBoundary
     fallback={({ error, resetError }) => {
       if (isStaleChunkError(error)) {
-        if (reloadForStaleChunk()) return <div style={{ padding: 32, textAlign: "center" }}>Updating KiyuMart…</div>;
+        reloadForStaleChunk(); // shows the update pop-up; never reloads by itself
         return (
           <div style={{ padding: 32, textAlign: "center" }}>
             <h2 style={{ marginBottom: 8 }}>KiyuMart has been updated</h2>
-            <button onClick={hardRefresh} style={{ padding: "10px 22px", background: "#009688", color: "#fff", border: "none", borderRadius: 999, cursor: "pointer" }}>Refresh</button>
+            <button onClick={hardRefresh} style={{ padding: "10px 22px", background: "#00796B", color: "#fff", border: "none", borderRadius: 999, cursor: "pointer" }}>Update now</button>
           </div>
         );
       }
       return (
       <div style={{ padding: 32, textAlign: "center" }}>
-        <h2 style={{ marginBottom: 8 }}>Something went wrong</h2>
-        <p style={{ color: "#666", marginBottom: 16 }}>
-          {(error as Error)?.message || "An unexpected error occurred"}
-        </p>
+        <h2 style={{ marginBottom: 8 }}>This page didn't load</h2>
+        <p style={{ color: "#666", marginBottom: 16 }}>Please try again.</p>
         <button
           onClick={resetError}
           style={{ padding: "8px 16px", background: "#16a34a", color: "#fff", border: "none", borderRadius: 6, cursor: "pointer" }}

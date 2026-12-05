@@ -54,18 +54,15 @@ async function clearCaches(all: boolean) {
   } catch { /* ignore */ }
 }
 
-/** Starts a recovery reload. Returns false when attempts are used up. */
+/**
+ * A code file from an older release is missing. Owner decision (5 Dec 2026):
+ * never reload a page by ourselves. Offer the update instead (the "Update
+ * available" pop-up); the screen that needed the file shows an "Update to open
+ * this page" card. Returns false so callers render that card.
+ */
 export function reloadForStaleChunk(): boolean {
-  if (reloading) return true;
-  const { count } = readAttempts();
-  if (count >= MAX_ATTEMPTS) return false;
-  reloading = true;
-  try {
-    sessionStorage.setItem(KEY, JSON.stringify({ count: count + 1, at: Date.now() }));
-  } catch { /* storage blocked: still try */ }
-  const done = () => window.location.reload();
-  Promise.race([clearCaches(count >= 1), new Promise((r) => setTimeout(r, 2500))]).then(done, done);
-  return true;
+  try { window.dispatchEvent(new Event("kiyumart:sw-update-found")); } catch { /* ignore */ }
+  return false;
 }
 
 /** Manual "Refresh" button: wipe everything and reload. */
@@ -104,8 +101,8 @@ export function installStaleChunkReload(): void {
   // name; it was replaced by "page-chunks-v2", so drop it.
   try { if ("caches" in window) void caches.delete("page-chunks").catch(() => undefined); } catch { /* ignore */ }
   // Vite fires this when a dynamic import's preload fails.
-  window.addEventListener("vite:preloadError", (event) => {
-    if (reloadForStaleChunk()) event.preventDefault();
+  window.addEventListener("vite:preloadError", () => {
+    reloadForStaleChunk();
   });
   window.addEventListener("unhandledrejection", (event) => {
     if (isStaleChunkError(event.reason)) reloadForStaleChunk();

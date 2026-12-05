@@ -7,6 +7,14 @@
   NODE_VERSION = "20"
   FRONTEND_URL = "https://kiyumartofficial.netlify.app"
 
+# Keep code files from earlier deploys online for 14 days, so a visitor who still
+# has the previous version open never hits a missing file (no error screen, no
+# forced reload). See netlify/plugins/keep-old-assets.
+[[plugins]]
+  package = "./netlify/plugins/keep-old-assets"
+  [plugins.inputs]
+    days = 14
+
 # NOTE: Netlify evaluates redirects top-to-bottom and applies the FIRST match.
 # All backend proxy rules MUST come before the SPA catch-all (/*), otherwise the
 # catch-all serves index.html for asset/API requests (broken banner images, etc).

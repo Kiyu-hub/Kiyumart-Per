@@ -766,20 +766,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
   const IS_LOCAL_DEV = process.env.KIYUMART_USE_EMBEDDED_VITE === "true" ||
     process.env.NODE_ENV === "development";
 
-  // Production: auto-enable maintenance for 60s on restart so Render's
-  // rolling deployment doesn't serve a half-ready API.
-  // Development / local dev: disabled — tsx hot-reload is fast enough.
-  // Override with AUTO_MAINTENANCE_DURATION_MS env var (set to 0 to disable).
-  const DEFAULT_RESTART_MAINTENANCE_MS = IS_PRODUCTION && !IS_LOCAL_DEV ? 60_000 : 0;
-  const AUTO_MAINTENANCE_DURATION_MS = process.env.AUTO_MAINTENANCE_DURATION_MS !== undefined
-    ? Number(process.env.AUTO_MAINTENANCE_DURATION_MS)
-    : DEFAULT_RESTART_MAINTENANCE_MS;
-
-  let autoMaintenanceUntil = AUTO_MAINTENANCE_DURATION_MS > 0
-    ? SERVER_START_AT + AUTO_MAINTENANCE_DURATION_MS
-    : 0;
-  let autoMaintenanceReason: "restart" | "file_change" | null =
-    AUTO_MAINTENANCE_DURATION_MS > 0 ? "restart" : null;
+  // Maintenance is ONLY ever turned on by a super admin (owner decision,
+  // 5 Dec 2026). Deploys and restarts never put the site into maintenance:
+  // the old 60-second "restart maintenance" blocked shoppers on every update.
+  let autoMaintenanceUntil = 0;
+  let autoMaintenanceReason: "restart" | "file_change" | null = null;
+  void SERVER_START_AT; void IS_PRODUCTION; void IS_LOCAL_DEV;
 
   const getMaintenanceStatus = async () => {
     const now = Date.now();
@@ -821,6 +813,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   const MAINTENANCE_WHITELIST = [
     "/api/maintenance",
     "/api/health",
+    "/api/client-errors",
     "/api/auth/login",
     "/api/auth/logout",
     "/api/auth/me",
@@ -859,6 +852,37 @@ export async function registerRoutes(app: Express): Promise<Server> {
       scheduledEnd: status.maintenanceScheduledEnd,
       autoEnabled: status.isAutoMaintenance,
     });
+  });
+
+  // A browser crash note from the app's error screen (no personal data). Shows up
+  // in Super Admin → System activities so recurring page errors can be fixed.
+  const clientErrorHits = new Map<string, { count: number; at: number }>();
+  app.post("/api/client-errors", async (req, res) => {
+    try {
+      const ip = String(req.headers["x-forwarded-for"] || req.ip || "").split(",")[0].trim();
+      const now = Date.now();
+      const hit = clientErrorHits.get(ip);
+      if (hit && now - hit.at < 60_000 && hit.count >= 10) return res.status(204).end();
+      clientErrorHits.set(ip, hit && now - hit.at < 60_000 ? { count: hit.count + 1, at: hit.at } : { count: 1, at: now });
+      const message = String(req.body?.message || "").slice(0, 300);
+      const path = String(req.body?.path || "").slice(0, 200);
+      await logSystemActivity({
+        category: "client",
+        severity: "error",
+        title: `Page crashed: ${path || "unknown page"}`,
+        message: message || "Unknown error",
+        humanExplanation: "A page hit an error while loading in a visitor's browser.",
+        source: path,
+        entityType: "page",
+        entityId: path,
+        actorRole: "system",
+        fingerprint: `client:${path}:${message.slice(0, 120)}`,
+        metadata: { stack: String(req.body?.stack || "").slice(0, 1500), width: Number(req.body?.width) || null },
+      });
+      return res.status(204).end();
+    } catch {
+      return res.status(204).end();
+    }
   });
 
   // Public maintenance status endpoint (always accessible)

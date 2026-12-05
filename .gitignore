@@ -32,3 +32,6 @@ skills-lock.json
 # Backup files left behind during refactors
 *.backup
 *.bak
+
+# Netlify build cache of earlier code files (keep-old-assets plugin)
+.asset-history/

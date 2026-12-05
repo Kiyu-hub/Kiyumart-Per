@@ -7,7 +7,10 @@ export default defineConfig({
   plugins: [
     react(),
     VitePWA({
-      registerType: "autoUpdate",
+      // "prompt": a new version waits until the user taps "Update now" in the
+      // update pop-up (owner decision, 5 Dec 2026). It never takes over or reloads
+      // a page someone is using.
+      registerType: "prompt",
       // manifest: false — do NOT generate a static manifest.webmanifest.
       // The dynamic manifest is served by the backend at /api/public/app-manifest
       // (reads icon, name, and primaryColor from the DB so admins can update
@@ -17,8 +20,8 @@ export default defineConfig({
       injectRegister: false,
       workbox: {
         cleanupOutdatedCaches: true,
-        skipWaiting: true,
-        clientsClaim: true,
+        skipWaiting: false,
+        clientsClaim: false,
         maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
         // Precache ONLY the core app shell: index.html plus the entry bundle and
         // stylesheet (Vite names them assets/index-*). Precaching every lazy
