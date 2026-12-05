@@ -77,6 +77,24 @@ export async function runPayoutWorker(io?: any) {
             continue;
           }
 
+          // Last check before any money moves: if Paystack's split already paid
+          // this seller for the order (recorded on the order at checkout), the
+          // guard marks the payout completed and no transfer is sent.
+          if (!String(payoutBankDetails.transferReference || '').trim()) {
+            let paidBySplitNow = false;
+            const ids = Array.isArray((payout as any).commissionIds)
+              ? ((payout as any).commissionIds as string[]).filter(Boolean)
+              : String((payout as any).commissionIds || '').replace(/[{}"]/g, '').split(',').map((v) => v.trim()).filter(Boolean);
+            for (const commissionId of ids) {
+              const checked = await storage.ensureAutomaticSellerPayoutForCommission(commissionId);
+              if (checked && checked.id === payout.id && checked.status === 'completed') paidBySplitNow = true;
+            }
+            if (paidBySplitNow) {
+              console.log(`[PAYOUT-WORKER] Payout ${payout.id} was already paid by the Paystack split; no transfer sent`);
+              continue;
+            }
+          }
+
           // Fetch store for payout details
           const store = await storage.getStoreByPrimarySeller(payout.sellerId);
           if (!store) {

@@ -19677,14 +19677,27 @@ export async function registerRoutes(app: Express): Promise<Server> {
           });
         }
 
-        // Store the payment reference on all orders
-        const updatePromises = orders.map((order: any) => 
-          storage.updateOrder(order.id, {
+        // Store the payment reference on all orders, and record on each order
+        // whether Paystack is paying its seller through the split for THIS
+        // reference. The payout code reads this before any transfer, so a
+        // split-paid seller is never paid a second time.
+        const splitPaidIds = new Set<string>(
+          Array.isArray(paymentPayload?.metadata?.splitOrderIds) ? paymentPayload.metadata.splitOrderIds.map(String) : [],
+        );
+        const updatePromises = orders.map((order: any) => {
+          const existingMeta = order?.metadata && typeof order.metadata === "object" ? order.metadata : {};
+          return storage.updateOrder(order.id, {
             paymentReference: data.data.reference,
             // Keep payment as pending until verify/webhook confirms completion.
             paymentStatus: "pending",
-          })
-        );
+            metadata: {
+              ...existingMeta,
+              paystackSplit: splitPaidIds.has(String(order.id))
+                ? { reference: data.data.reference, paidBySplit: true, at: new Date().toISOString() }
+                : { reference: data.data.reference, paidBySplit: false, at: new Date().toISOString() },
+            },
+          } as any);
+        });
         await Promise.all(updatePromises);
 
         // Payment initialized — logged via logSystemActivity below
@@ -19755,11 +19768,22 @@ export async function registerRoutes(app: Express): Promise<Server> {
             if (retryResponse.ok) {
               const retryData = await retryResponse.json();
               if (retryData?.status && retryData?.data?.authorization_url && retryData?.data?.reference) {
+                const retrySplitIds = new Set<string>(
+                  Array.isArray(paymentPayload?.metadata?.splitOrderIds) ? paymentPayload.metadata.splitOrderIds.map(String) : [],
+                );
                 const updatePromises = orders.map((order: any) =>
                   storage.updateOrder(order.id, {
                     paymentReference: retryData.data.reference,
                     paymentStatus: "pending",
-                  })
+                    metadata: {
+                      ...(order?.metadata && typeof order.metadata === "object" ? order.metadata : {}),
+                      paystackSplit: {
+                        reference: retryData.data.reference,
+                        paidBySplit: retrySplitIds.has(String(order.id)),
+                        at: new Date().toISOString(),
+                      },
+                    },
+                  } as any)
                 );
                 await Promise.all(updatePromises);
 

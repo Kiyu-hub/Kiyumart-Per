@@ -2444,7 +2444,7 @@ export class DbStorage implements IStorage {
   }
 
   private hasVerifiedSellerPayoutEvidence(
-    payout: Pick<SellerPayout, "status" | "bankDetails">,
+    payout: Pick<SellerPayout, "status" | "bankDetails"> & { notes?: string | null },
     setupState: {
       hasVerifiedBankSetup: boolean;
       hasVerifiedMobileSetup: boolean;
@@ -2459,7 +2459,14 @@ export class DbStorage implements IStorage {
       String(payoutBankDetails.transferCode || "").trim() ||
       ["success", "successful", "completed"].includes(transferStatus),
     );
-    const hasVerifiedSplitEvidence = settlementMode === "split" && setupState.hasVerifiedBankSetup;
+    // A share Paystack paid through the split has no transfer receipt by design.
+    // It used to count only for bank sellers, so Mobile Money split payouts were
+    // "repaired" back to processing and transferred a second time.
+    const hasVerifiedSplitEvidence =
+      payoutBankDetails.paidBySplit === true ||
+      // Older split payouts whose marker was overwritten still carry this note.
+      /paid by Paystack split/i.test(String(payout.notes || "")) ||
+      (settlementMode === "split" && (setupState.hasVerifiedBankSetup || setupState.hasVerifiedMobileSetup));
 
     return hasTransferEvidence || hasVerifiedSplitEvidence;
   }
@@ -2513,9 +2520,21 @@ export class DbStorage implements IStorage {
 
     if (!order || !commission.sellerId) return undefined;
 
-    // Callers that don't know (repairs, the payout worker): look it up from the
-    // payment record so a split-paid share is never transferred a second time.
-    if (opts?.paidBySplit === undefined && order.paymentReference) {
+    // What KiyuMart recorded on the order when the payment was set up wins: if
+    // Paystack was told to split this order's share for this reference, the
+    // seller is already paid, whatever a caller passed in.
+    const recordedSplit = (order as any)?.metadata?.paystackSplit;
+    if (
+      recordedSplit?.paidBySplit === true &&
+      order.paymentReference &&
+      String(recordedSplit.reference || "") === String(order.paymentReference)
+    ) {
+      paidBySplit = true;
+    }
+
+    // Otherwise check the payment record too (an explicit "false" from a caller
+    // only means its copy of the metadata didn't list the order).
+    if (!paidBySplit && order.paymentReference) {
       try {
         const paymentRecord = await this.getTransactionByReference(order.paymentReference);
         if (splitOrderIdsFromTransaction((paymentRecord as any)?.metadata).has(String(order.id))) paidBySplit = true;
@@ -2537,6 +2556,7 @@ export class DbStorage implements IStorage {
           transferFee,
           settlementMode,
           setupRequired: !setupState.hasVerifiedMobileSetup,
+          ...(paidBySplit ? { paidBySplit: true, paystackReference: order.paymentReference || null } : {}),
         }
       : {
           accountName: setupState.payoutDetails?.accountName || setupState.payoutDetails?.fullName || store?.name,
@@ -2572,7 +2592,22 @@ export class DbStorage implements IStorage {
 
     if (existingPayout) {
       let payout = existingPayout;
-      if (paidBySplit && existingPayout.status !== "completed" && existingPayout.status !== "failed") {
+      const existingDetails = ((existingPayout.bankDetails as Record<string, any> | null) || {}) as Record<string, any>;
+      const alreadyTransferred = Boolean(String(existingDetails.transferReference || existingDetails.transferCode || "").trim());
+      if (paidBySplit && !alreadyTransferred && existingDetails.paidBySplit !== true) {
+        await db.update(sellerPayouts)
+          .set({
+            bankDetails: {
+              ...existingDetails,
+              settlementMode: "split",
+              paidBySplit: true,
+              paystackReference: order.paymentReference || null,
+              transferFee: "0.00",
+            },
+          } as any)
+          .where(eq(sellerPayouts.id, existingPayout.id));
+      }
+      if (paidBySplit && !alreadyTransferred && existingPayout.status !== "completed" && existingPayout.status !== "failed") {
         payout = (await this.updatePayoutStatus(existingPayout.id, "completed", undefined)) || existingPayout;
       } else if (
         payoutMethod === "bank_account" &&
@@ -3473,7 +3508,14 @@ export class DbStorage implements IStorage {
       const hasSuccessfulProcessorStatus = ["success", "successful", "completed"].includes(transferStatus);
       const store = await this.getStoreByPrimarySeller(payout.sellerId).catch(() => null);
       const setupState = this.getSellerPayoutSetupState(store);
-      const hasVerifiedSplitEvidence = settlementMode === "split" && setupState.hasVerifiedBankSetup;
+      // A share Paystack paid through the split has no transfer receipt by design.
+    // It used to count only for bank sellers, so Mobile Money split payouts were
+    // "repaired" back to processing and transferred a second time.
+    const hasVerifiedSplitEvidence =
+      payoutBankDetails.paidBySplit === true ||
+      // Older split payouts whose marker was overwritten still carry this note.
+      /paid by Paystack split/i.test(String(payout.notes || "")) ||
+      (settlementMode === "split" && (setupState.hasVerifiedBankSetup || setupState.hasVerifiedMobileSetup));
 
       if (
         status === "completed" &&
