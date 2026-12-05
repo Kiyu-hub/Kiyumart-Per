@@ -1,5 +1,6 @@
 import React from 'react';
 import { isStaleChunkError, reloadForStaleChunk, hardRefresh } from '@/lib/staleChunkReload';
+import { goBack } from '@/lib/navigation';
 
 interface ErrorBoundaryState {
   hasError: boolean;
@@ -64,7 +65,7 @@ export default class ErrorBoundary extends React.Component<React.PropsWithChildr
             <p style={{ fontSize: 14, opacity: 0.7, marginBottom: 16 }}>Update to open this page.</p>
             <div style={{ display: 'flex', gap: 8, justifyContent: 'center' }}>
               <button type="button" onClick={hardRefresh} style={buttonStyle}>Update now</button>
-              <button type="button" onClick={() => { this.setState({ hasError: false, error: null }); window.history.back(); }} style={ghostStyle}>Go back</button>
+              <button type="button" onClick={() => { this.setState({ hasError: false, error: null }); goBack(); }} style={ghostStyle}>Go back</button>
             </div>
           </div>
         </div>
