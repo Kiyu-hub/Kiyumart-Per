@@ -13,6 +13,9 @@ type Health = {
   sellersReadyForSplit?: number;
   problems: string[];
   lastPaystackRefusal?: { at: string; message: string; title: string };
+  keySource?: { secret: "settings" | "env" | "missing"; public: "settings" | "env" | "missing" };
+  secretKeyEnding?: string;
+  publicKeyEnding?: string;
 };
 
 function Row({ label, value, ok }: { label: string; value: string; ok?: boolean }) {
@@ -64,6 +67,10 @@ export default function PaystackHealthCard() {
           )}
           <Row label="Paystack accepts the keys" value={data.keysAccepted ? "Yes" : "No"} ok={data.keysAccepted} />
           <Row label="Mode" value={data.keyMode === "live" ? "Live (real money)" : data.keyMode === "test" ? "Test (no real money)" : "Not set"} ok={data.keyMode === "live"} />
+          <Row
+            label="Keys in use"
+            value={`Secret ${data.secretKeyEnding ?? "—"} · Public ${data.publicKeyEnding ?? "—"} (${data.keySource?.secret === "env" ? "server environment" : data.keySource?.secret === "settings" ? "Settings" : "none"})`}
+          />
           <Row label="Account currency" value={data.currencies.join(", ") || "—"} ok={data.currencies.includes("GHS")} />
           <Row label="Commission" value={`${data.commissionRatePercent}%`} />
           <Row

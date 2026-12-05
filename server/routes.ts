@@ -508,6 +508,24 @@ function getPaystackKeyMode(value?: string | null): "test" | "live" | null {
   return null;
 }
 
+/** Asks Paystack whether a secret key is valid. accepted=null means Paystack couldn't be reached. */
+async function checkPaystackSecretAccepted(secretKey: string): Promise<{ accepted: boolean | null; message: string }> {
+  try {
+    const response = await fetch("https://api.paystack.co/balance", {
+      headers: { Authorization: `Bearer ${secretKey}` },
+      signal: AbortSignal.timeout(8000),
+    });
+    const body: any = await response.json().catch(() => ({}));
+    if (response.ok && body?.status === true) return { accepted: true, message: "ok" };
+    if (response.status === 401 || response.status === 403) {
+      return { accepted: false, message: String(body?.message || "Invalid key") };
+    }
+    return { accepted: null, message: String(body?.message || `HTTP ${response.status}`) };
+  } catch (error: any) {
+    return { accepted: null, message: String(error?.message || "Paystack not reachable") };
+  }
+}
+
 function resolvePaystackKeyPair(settings: { paystackSecretKey?: string | null; paystackPublicKey?: string | null } | null | undefined) {
   const configuredSecret = decryptField(String(settings?.paystackSecretKey || "").trim());
   const configuredPublic = String(settings?.paystackPublicKey || "").trim();
@@ -652,25 +670,40 @@ export async function registerRoutes(app: Express): Promise<Server> {
     "https://kiyumart1.netlify.app",
     "https://kiyumartofficial.netlify.app",
     process.env.FRONTEND_URL,
+    process.env.RENDER_EXTERNAL_URL,
     ...String(process.env.ALLOWED_ORIGINS || "").split(",").map((o) => o.trim()),
   ].filter(Boolean) as string[];
 
+  // The site itself (e.g. kiyumart-api.onrender.com) must always be allowed:
+  // browsers send an Origin header on the polling POST and the WebSocket upgrade,
+  // and rejecting it made the live connection drop and reconnect every ~2 seconds.
+  const isSameSiteOrigin = (origin: string, req: any): boolean => {
+    try {
+      const originHost = new URL(origin).host.toLowerCase();
+      const hosts = [req?.headers?.host, req?.headers?.["x-forwarded-host"]]
+        .flatMap((h) => String(h || "").split(","))
+        .map((h) => h.trim().toLowerCase())
+        .filter(Boolean);
+      return hosts.includes(originHost);
+    } catch {
+      return false;
+    }
+  };
   const io = new SocketIOServer(httpServer, {
-    cors: {
-      origin: (origin, callback) => {
-        // Allow no-origin requests (native apps, server-to-server)
-        if (!origin) return callback(null, true);
-        // In dev be permissive
-        if (process.env.NODE_ENV !== "production") return callback(null, true);
-        const isAllowed = socketIoAllowedOrigins.some(
-          (allowed) => origin === allowed || origin.startsWith(allowed.replace(/\/$/, ""))
+    // cors accepts a per-request options function, which lets us compare the
+    // Origin with the request's own host.
+    cors: ((req: any, callback: (err: Error | null, options?: any) => void) => {
+      const origin = String(req?.headers?.origin || "");
+      const allowed =
+        !origin || // native apps, server-to-server
+        process.env.NODE_ENV !== "production" ||
+        isSameSiteOrigin(origin, req) ||
+        socketIoAllowedOrigins.some(
+          (entry) => origin === entry || origin.startsWith(entry.replace(/\/$/, "")),
         );
-        if (isAllowed) return callback(null, true);
-        callback(new Error("Socket.IO origin not allowed"));
-      },
-      methods: ["GET", "POST"],
-      credentials: true,
-    },
+      if (!allowed) return callback(new Error("Socket.IO origin not allowed"));
+      callback(null, { origin: origin || true, methods: ["GET", "POST"], credentials: true });
+    }) as any,
   });
   // Share io instance so background workers can emit real-time notifications
   const { setIo: registerIo } = await import("./socketManager");
@@ -17854,15 +17887,33 @@ export async function registerRoutes(app: Express): Promise<Server> {
           userMessage: "Please enter a valid Paystack public key that starts with pk_test_ or pk_live_.",
         });
       }
+      // Compare modes using the readable (decrypted) secret, so changing only the
+      // public key to a different mode is still caught.
+      const effectiveSecretForCheck = decryptField(String(updateData.paystackSecretKey || "").trim());
       if (
-        isValidPaystackSecretKey(updateData.paystackSecretKey) &&
+        isValidPaystackSecretKey(effectiveSecretForCheck) &&
         isValidPaystackPublicKey(updateData.paystackPublicKey) &&
-        getPaystackKeyMode(updateData.paystackSecretKey) !== getPaystackKeyMode(updateData.paystackPublicKey)
+        getPaystackKeyMode(effectiveSecretForCheck) !== getPaystackKeyMode(updateData.paystackPublicKey)
       ) {
         return res.status(400).json({
           error: "Mismatched Paystack key modes",
           userMessage: "Your Paystack secret key and public key must both be test keys or both be live keys.",
         });
+      }
+
+      // A newly typed secret key is checked with Paystack before it is saved, so a
+      // wrong or revoked key can't silently break checkout ("Invalid key").
+      const newSecretTyped =
+        isValidPaystackSecretKey(updateData.paystackSecretKey) &&
+        String(updateData.paystackSecretKey).trim() !== decryptField(String(previousSettings.paystackSecretKey || "").trim());
+      if (newSecretTyped && process.env.NODE_ENV !== "test") {
+        const verdict = await checkPaystackSecretAccepted(String(updateData.paystackSecretKey).trim());
+        if (verdict.accepted === false) {
+          return res.status(400).json({
+            error: "Paystack did not accept this secret key",
+            userMessage: `Paystack did not accept this secret key (${verdict.message}). Copy it again from Paystack → Settings → API Keys & Webhooks, making sure it is the same mode (live or test) as the public key.`,
+          });
+        }
       }
 
       if (updateData.paystackSecretKey && isMaskedSecretValue(updateData.paystackSecretKey)) {
@@ -25728,6 +25779,22 @@ export async function registerRoutes(app: Express): Promise<Server> {
         commissionRatePercent: parseFloat(String(settings.defaultCommissionRate ?? "3")),
         problems: [] as string[],
       };
+      // Show which keys are in use (last 4 characters only) so the owner can match
+      // them against Paystack → Settings → API Keys & Webhooks.
+      const last4 = (v: string) => (v ? `…${v.slice(-4)}` : "none");
+      result.secretKeyEnding = last4(pair.secretKey);
+      result.publicKeyEnding = last4(pair.publicKey);
+      const savedSecretRaw = String((settings as any)?.paystackSecretKey || "").trim();
+      if (savedSecretRaw && isEncrypted(savedSecretRaw) && !decryptField(savedSecretRaw)) {
+        result.problems.push(
+          "The secret key saved in Settings can't be read (the server's encryption key changed). Re-enter the Paystack secret key in Settings.",
+        );
+      }
+      if (pair.secretSource === "env") {
+        result.problems.push(
+          "Checkout is using the Paystack keys from the server environment (Render), not the ones saved in Settings.",
+        );
+      }
       if (!pair.secretKey) {
         result.problems.push("No usable Paystack key pair. Enter matching secret and public keys (both live or both test) in Settings.");
         return res.json(result);
@@ -25737,7 +25804,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const balance: any = await balanceRes.json().catch(() => ({}));
       result.keysAccepted = balanceRes.ok && balance?.status === true;
       if (!result.keysAccepted) {
-        result.problems.push(`Paystack rejected the secret key: ${balance?.message || balanceRes.status}`);
+        result.problems.push(
+          `Paystack rejected the secret key ending ${result.secretKeyEnding}: ${balance?.message || balanceRes.status}. Copy the secret key again from Paystack → Settings → API Keys & Webhooks and save it in Settings.`,
+        );
       } else {
         result.currencies = (balance.data || []).map((b: any) => String(b.currency));
         if (!result.currencies.includes("GHS")) {
