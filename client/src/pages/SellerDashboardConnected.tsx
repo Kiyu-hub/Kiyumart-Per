@@ -437,21 +437,23 @@ function SellerDashboardContent() {
     enabled: isAuthenticated && user?.role === "seller",
   });
 
+  // Only send a seller to their profile when something essential is truly missing.
+  // The application already collects the shop name and type, and approval creates the
+  // shop from it, so an approved seller with a shop is never redirected (owner, 5 Dec 2026).
+  // Description, banner and address are optional extras the seller can add in Settings.
   const missingStoreFields = [
-    { key: "storeType", label: "Store type" },
-    { key: "storeName", label: "Store name" },
-    { key: "storeDescription", label: "Store description" },
-    { key: "storeBanner", label: "Store banner image" },
-    { key: "businessAddress", label: "Business address" },
-  ].filter(({ key }) => {
-    const value = (sellerProfile as Record<string, any> | undefined)?.[key];
-    return value === null || value === undefined || value === "";
+    { key: "storeType", label: "Store type", storeValue: (store as any)?.storeType },
+    { key: "storeName", label: "Store name", storeValue: (store as any)?.name },
+  ].filter(({ key, storeValue }) => {
+    const value = (sellerProfile as Record<string, any> | undefined)?.[key] ?? storeValue;
+    return value === null || value === undefined || String(value).trim() === "";
   });
 
   useEffect(() => {
     if (!sellerProfile || missingStoreFields.length === 0) {
       return;
     }
+    if (store) return;
     if (location.startsWith("/profile")) {
       return;
     }
@@ -461,19 +463,15 @@ function SellerDashboardContent() {
       description: `Missing required fields: ${missingStoreFields.map((field) => field.label).join(", ")}. Please complete your profile.`,
     });
     navigate("/profile");
-  }, [sellerProfile, missingStoreFields, location, navigate, toast]);
+  }, [sellerProfile, missingStoreFields, location, navigate, toast, store]);
 
   useEffect(() => {
     if (!isAuthenticated || user?.role !== "seller" || !store) return;
     if (!location.startsWith("/seller")) return;
     if (location.startsWith("/seller/payment-setup")) return;
     if (hasCompletePayoutSetup) return;
-
-    toast({
-      title: "Payment Setup Required",
-      description: "Add your Mobile Money number to receive your share of every sale.",
-    });
-    navigate("/seller/payment-setup");
+    // No redirect: the Mobile Money pop-up (SellerMomoGate) covers the dashboard until
+    // the number is added, then the seller simply carries on (owner, 5 Dec 2026).
   }, [hasCompletePayoutSetup, isAuthenticated, location, navigate, store, toast, user?.role]);
 
   const { data: analytics, isLoading: analyticsLoading, refetch: refetchAnalytics } = useQuery<Partial<Analytics>>({

@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useMemo } from "react";
-import { useLocation } from "wouter";
+import { Redirect, useLocation } from "wouter";
 import { useQuery, useQueries, useMutation } from "@tanstack/react-query";
 import { apiRequest, fetchSameOrigin, fetchSameOriginJson, queryClient } from "@/lib/queryClient";
 import { useAuth } from "@/lib/auth";
@@ -210,6 +210,7 @@ export default function CheckoutConnected() {
   const paymentChoiceRef = useRef<null | { method: "card" } | { method: "momo"; provider: MomoProvider; phone: string }>(null);
   const [isVerifyingInlinePayment, setIsVerifyingInlinePayment] = useState(false);
   const [isRedirectingToSuccess, setIsRedirectingToSuccess] = useState(false);
+  const lastPayAmountRef = useRef<string>("");
   // Tracks the pending order created in this session — reused on retries to prevent duplicate orders
   const pendingOrderRef = useRef<{ id: string; checkoutSessionId?: string; isMultiVendor?: boolean; orderIds?: string[] } | null>(null);
   const previousExternalModeRef = useRef<boolean | null>(null);
@@ -971,8 +972,21 @@ export default function CheckoutConnected() {
     );
   }
 
+  // While a payment is in progress the cart can empty under us (the server clears
+  // bought items once Paystack confirms, and the cart reloads when the shopper comes
+  // back from their MoMo prompt). Keep the payment screens up instead of swapping to
+  // an empty-cart page.
+  const paymentInFlight = Boolean(
+    momoSession || mobilePayStep || isRedirectingToSuccess || isVerifyingInlinePayment ||
+    isLaunchingInlinePayment || paystackWindowStarted || createOrderMutation.isPending,
+  );
+
   // Early return AFTER all hooks — cart empty and loading done
-  if (!cartItems.length && !productsLoading) {
+  if (!cartItems.length && !productsLoading && !paymentInFlight) {
+    if (isMobile) {
+      // Phones have their own empty-cart page.
+      return <Redirect to="/cart" replace />;
+    }
     return (
       <div className="min-h-screen bg-background flex items-center justify-center">
         <Card className="max-w-md">
@@ -1353,6 +1367,8 @@ export default function CheckoutConnected() {
       };
     });
     const payingByMomo = paymentChoiceRef.current?.method === "momo";
+    if (cartItems.length > 0 && total > 0) lastPayAmountRef.current = formatPrice(total);
+    const payAmountLabel = cartItems.length > 0 ? formatPrice(total) : (lastPayAmountRef.current || formatPrice(total));
     const mobilePaymentState: "opening" | "confirming" | null =
       isVerifyingInlinePayment || isRedirectingToSuccess
         ? "confirming"
@@ -1373,7 +1389,7 @@ export default function CheckoutConnected() {
         <PaymentStatusScreen
           state="failed"
           isDark={isDarkMobile}
-          amountLabel={formatPrice(total)}
+          amountLabel={payAmountLabel}
           onRetry={() => { setMobilePaymentNotCompleted(false); setMobilePayStep("choose"); }}
           onClose={() => setMobilePaymentNotCompleted(false)}
         />
@@ -1381,7 +1397,7 @@ export default function CheckoutConnected() {
       {!mobilePaymentState && mobilePayStep === "choose" && (
         <PayMethodSheet
           isDark={isDarkMobile}
-          amountLabel={formatPrice(total)}
+          amountLabel={payAmountLabel}
           onClose={() => setMobilePayStep(null)}
           onMobileMoney={() => { setMomoError(""); setMobilePayStep("number"); }}
           onCard={() => {
@@ -1394,7 +1410,7 @@ export default function CheckoutConnected() {
       {!mobilePaymentState && mobilePayStep === "number" && !momoSession && (
         <MomoNumberScreen
           isDark={isDarkMobile}
-          amountLabel={formatPrice(total)}
+          amountLabel={payAmountLabel}
           initialNumber={(paymentChoiceRef.current as any)?.phone || mobileDetails?.phone || ""}
           initialNetwork={(paymentChoiceRef.current as any)?.provider || ""}
           busy={isInlinePaymentBusy}
@@ -1413,7 +1429,7 @@ export default function CheckoutConnected() {
           reference={momoSession.reference}
           phone={momoSession.phone}
           initialStatus={momoSession.status}
-          amountLabel={formatPrice(total)}
+          amountLabel={payAmountLabel}
           onPaid={(orderId) => { setMomoSession(null); paymentChoiceRef.current = null; finishPaidCheckout(orderId); }}
           onFailed={() => { setMomoSession(null); setMobilePaymentNotCompleted(true); }}
           onChangeNumber={() => { setMomoSession(null); setMobilePayStep("number"); }}

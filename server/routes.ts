@@ -11385,26 +11385,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
       void (async () => {
         const createdOrderNumbers = createdOrders.map((o: any) => `#${o.orderNumber}`).join(", ");
 
-        try {
-          await notifyAdmins(
-            "order",
-            "New Order Created",
-            `${createdOrders.length} order(s) created by ${req.user!.email}: ${createdOrderNumbers}.`,
-            {
-              buyerId: req.user!.id,
-              orderIds: createdOrders.map((o: any) => o.id),
-              orderNumbers: createdOrderNumbers,
-              deliveryMethod: normalizedDeliveryMethod,
-              link: "/admin/orders",
-            },
-            {
-              requiredAdminPermission: "manage_orders",
-              includeAgents: false,
-            }
-          );
-        } catch (opsNotifyErr) {
-          console.error("[ORDERS] Could not send ops notification for created order:", opsNotifyErr);
-        }
+        // No notice when an order is only created (not paid yet). Admins are told once a
+        // customer has paid ("New Paid Order"), and never about their own purchases.
+        void createdOrderNumbers;
 
         try {
           const inventorySnapshot = validatedItems.map((item: any) => ({
@@ -20449,27 +20432,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           },
           );
           if (usedVerificationFallback) {
-            try {
-              const orderNumbers = orders.map((o: any) => `#${o.orderNumber}`).join(", ");
-              const totalPaid = (Number(data.data.amount || 0) / 100).toFixed(2);
-              await storage.createNotification({
-                userId: primaryOrder.buyerId,
-                type: "order",
-                title: "New Order Placed",
-                message:
-                  orders.length === 1
-                    ? `Your order ${orderNumbers} has been placed successfully. Payment confirmed: ${data.data.currency} ${totalPaid}.`
-                    : `Your orders ${orderNumbers} have been placed successfully. Payment confirmed: ${data.data.currency} ${totalPaid}.`,
-                metadata: {
-                  orderIds: orders.map((o: any) => o.id),
-                  orderNumbers: orders.map((o: any) => o.orderNumber),
-                  link: "/orders",
-                  paymentStatus: "completed",
-                } as any,
-              });
-            } catch (buyerPaidNotifyErr) {
-              console.error("[VERIFY] Could not send buyer paid-order notification:", buyerPaidNotifyErr);
-            }
+            // The buyer sees "Payment received" on screen; no extra "order placed" notification.
             try {
               await Promise.all(
                 orders
@@ -20515,6 +20478,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
               {
                 requiredAdminPermission: "manage_orders",
                 includeAgents: false,
+                excludeUserIds: [primaryOrder.buyerId],
               }
             );
           } catch (opsNotifyErr) {
@@ -21059,26 +21023,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
                 currency: data?.currency || null,
               },
             });
-            try {
-              const orderListLabel = paidOrderIds.length > 0 ? paidOrderIds.join(", ") : "unknown";
-              const paidAmount = (Number(data?.amount || 0) / 100).toFixed(2);
-              await notifyAdmins(
-                "order",
-                "New Paid Order",
-                `Webhook confirmed payment for order(s): ${orderListLabel}. Total: ${data?.currency || "GHS"} ${paidAmount}.`,
-                {
-                  reference,
-                  orderIds: paidOrderIds,
-                  link: "/admin/orders",
-                },
-                {
-                  requiredAdminPermission: "manage_orders",
-                  includeAgents: false,
-                }
-              );
-            } catch (opsNotifyErr) {
-              console.error("[WEBHOOK] Could not send ops notification for paid order:", opsNotifyErr);
-            }
+            // Admins already get "New Paid Order" from processPaystackChargeSuccess (not about their own purchases).
             // Mark idempotency record used (associate with reference)
             await storage.markIdempotencyUsed(idempotencyKey, reference).catch(() => {});
           } catch (innerErr: any) {
@@ -21942,9 +21887,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
         | "manage_reviews";
       includeAgents?: boolean;
       requiredAgentFeature?: string;
+      /** e.g. the buyer: admins never get a notice about their own order */
+      excludeUserIds?: Array<string | null | undefined>;
     }
   ) {
     try {
+      const excluded = new Set((options?.excludeUserIds || []).filter(Boolean).map(String));
       const admins = await storage.getUsersByRole("admin");
       const superAdmins = await storage.getUsersByRole("super_admin");
       const agents = options?.includeAgents ? await storage.getUsersByRole("agent") : [];
@@ -21990,6 +21938,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       for (const recipient of recipients) {
         // Legacy rows may have null isActive; only skip explicitly disabled users.
         if (recipient?.isActive === false) continue;
+        if (excluded.has(String(recipient?.id))) continue;
 
         if (recipient.role === "admin") {
           const allowed = await hasAdminPermission(recipient.id, options?.requiredAdminPermission);

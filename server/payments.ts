@@ -234,21 +234,8 @@ export async function processPaystackChargeSuccess(eventData: any, storage: any,
       const orderNumbers = orders.map((o: any) => `#${o.orderNumber}`).join(', ');
       const totalPaid = (eventData.amount / 100).toFixed(2);
 
-      await storage.createNotification({
-        userId: primaryOrder.buyerId,
-        type: 'order',
-        title: 'New Order Placed',
-        message:
-          orders.length === 1
-            ? `Your order ${orderNumbers} has been placed successfully. Payment confirmed: ${eventData.currency} ${totalPaid}.`
-            : `Your orders ${orderNumbers} have been placed successfully. Payment confirmed: ${eventData.currency} ${totalPaid}.`,
-        metadata: {
-          orderIds: orders.map((o: any) => o.id),
-          orderNumbers: orders.map((o: any) => o.orderNumber),
-          link: "/orders",
-          paymentStatus: "completed",
-        } as any,
-      });
+      // No "order placed" notification for the buyer: they see "Payment received" on screen.
+      void buyer;
 
       await Promise.all(
         orders
@@ -290,7 +277,10 @@ export async function processPaystackChargeSuccess(eventData: any, storage: any,
       const admins = await storage.getUsersByRole("admin");
       const superAdmins = await storage.getUsersByRole("super_admin");
       await Promise.all(
-        [...admins, ...superAdmins].map(async (admin: any) => {
+        [...admins, ...superAdmins]
+          // Admins are never told about their own purchases.
+          .filter((admin: any) => admin?.id && admin.id !== primaryOrder.buyerId && admin.isActive !== false)
+          .map(async (admin: any) => {
           await storage.createNotification({
             userId: admin.id,
             type: "order",

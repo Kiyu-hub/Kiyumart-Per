@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { useLocation } from "wouter";
 import { useAuth } from "@/lib/auth";
+import { useQuery } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
 
 /**
@@ -17,6 +18,13 @@ export function useSellerProfileGuard(currentLocation?: string) {
   const [location, navigate] = useLocation();
   const { user, isAuthenticated, isLoading: authLoading } = useAuth();
   const { toast } = useToast();
+  const isSeller = isAuthenticated && user?.role === "seller";
+  // The shop record carries the type too (set from the application at approval).
+  const { data: myStore, isLoading: storeLoading } = useQuery<any>({
+    queryKey: ["/api/stores/my-store"],
+    enabled: isSeller && !(user as any)?.storeType,
+    retry: false,
+  });
 
   // ALWAYS call useEffect (React Hooks Rules), exemption logic is INSIDE effect
   useEffect(() => {
@@ -26,6 +34,7 @@ export function useSellerProfileGuard(currentLocation?: string) {
     }
 
     // Guard logic: redirect incomplete sellers to settings
+    if (storeLoading || myStore?.id) return;
     if (!authLoading && isAuthenticated && user?.role === "seller" && user?.isActive !== false && !(user as any)?.storeType) {
       toast({
         title: "Complete Your Store Profile",
@@ -34,5 +43,5 @@ export function useSellerProfileGuard(currentLocation?: string) {
       });
       navigate("/seller/settings");
     }
-  }, [authLoading, isAuthenticated, user, navigate, currentLocation, location, toast]);
+  }, [authLoading, isAuthenticated, user, navigate, currentLocation, location, toast, storeLoading, myStore?.id]);
 }

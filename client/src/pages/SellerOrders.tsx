@@ -751,7 +751,7 @@ export default function SellerOrders() {
                     <label key={key} style={{ display: "flex", gap: 14, alignItems: "center", padding: "12px 0", borderBottom: i === items.length - 1 ? "none" : `1px solid ${p.line}`, cursor: tickable ? "pointer" : "default" }}>
                       {it.image
                         ? <img src={it.image} alt="" style={{ width: 60, height: 60, borderRadius: 12, objectFit: "cover", flexShrink: 0, background: p.chip }} />
-                        : <span style={{ width: 60, height: 60, borderRadius: 12, background: p.chip, flexShrink: 0, display: "grid", placeItems: "center" }}><Ico d={MI.bag} color={p.faint} /></span>}
+                        : <span style={{ width: 60, height: 60, borderRadius: 12, border: `1px solid ${p.line}`, flexShrink: 0, display: "grid", placeItems: "center", boxSizing: "border-box" }}><Ico d={MI.bag} color={p.faint} /></span>}
                       <span style={{ flex: 1, minWidth: 0 }}>
                         <span style={{ display: "block", fontSize: 15, fontWeight: 600 }}>{it.productName}</span>
                         <span style={{ display: "block", fontSize: 13, color: p.soft, marginTop: 2 }}>{sel ? `${sel} · ` : ""}Qty {it.quantity}{it.price ? ` · ${formatPrice(Number(it.price) || 0)}` : ""}</span>
@@ -892,7 +892,7 @@ export default function SellerOrders() {
                   style={{ width: "100%", display: "flex", gap: 14, padding: "14px 0", border: "none", borderBottom: i === filteredOrders.length - 1 ? "none" : `1px solid ${p.line}`, background: "transparent", textAlign: "left", color: p.ink, cursor: "pointer", fontFamily: "inherit" }}>
                   {img
                     ? <img src={img} alt="" style={{ width: 52, height: 52, borderRadius: 12, objectFit: "cover", flexShrink: 0 }} />
-                    : <span style={{ width: 52, height: 52, borderRadius: 12, background: p.chip, flexShrink: 0, display: "grid", placeItems: "center" }}><Ico d={isPickupMethod(o.deliveryMethod) ? MI.store : MI.package} color={p.faint} /></span>}
+                    : <span style={{ width: 52, height: 52, borderRadius: 12, border: `1px solid ${p.line}`, flexShrink: 0, display: "grid", placeItems: "center", boxSizing: "border-box" }}><Ico d={isPickupMethod(o.deliveryMethod) ? MI.store : MI.package} color={p.faint} /></span>}
                   <span style={{ flex: 1, minWidth: 0 }}>
                     <span style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
                       <span style={{ fontSize: 15, fontWeight: 700 }}>#{o.orderNumber}</span>

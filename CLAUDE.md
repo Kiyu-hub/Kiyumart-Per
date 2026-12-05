@@ -261,6 +261,13 @@ Stores have a `brandingConfig` JSONB column (`primaryColor`, `accentColor`, `log
 - When a seller sends a message, the backend creates **one DB record per support staff member** (broadcast pattern) so all agents see the conversation. The `GET /api/messages/:userId` unified-thread query deduplicates by filtering the seller's outgoing messages to only those where `receiverId = req.params.userId` — prevents N duplicate messages in the seller's view.
 - `MessageStatusTicks` must receive `variant="primary"` when rendered inside the green sender bubble so ticks use `text-white/60` (sent/delivered) and `text-sky-200` (read) instead of the default dark grey which is invisible on green.
 
+### Phone dashboard style rule (owner, 5 Dec 2026)
+Every phone dashboard page must look like the desktop dashboard, laid out for a phone — not a different theme and not forced-responsive desktop.
+- **Icons:** the exact lucide icons the desktop uses for the same item (see `DashboardSidebar` / `MetricCard`). Use `SELLER_ICONS` / `MI` from `components/mobile/MobileSellerDrawer.tsx` and `MobileSellerShell.tsx` (they are lucide components). Never draw an icon on a coloured or tinted tile/circle.
+- **Colour:** white (or dark) surface, thin grey lines, teal `#00796B` only for actions, active state and small highlights. No extra accent colours per card.
+- **Layout:** `MobileSellerShell` header (menu or back, centred title), lists and cards instead of tables, one clear next action, same data and actions as desktop.
+- **Notifications:** buyers get no "order created/placed" notices; admins get "New Paid Order" only for other people's paid orders (`notifyAdmins(..., { excludeUserIds })`).
+
 ### Rider searching animation
 When `searching_rider` status is active in internal rider mode (`!isExternalRiderSystemEnabled`), both `SellerOrders.tsx` and `OrderTracking.tsx` show a pulsing "Searching for Logistics Partner" / "Finding Your Rider" animation card instead of raw status text.
 

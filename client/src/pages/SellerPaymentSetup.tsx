@@ -16,6 +16,7 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { PageLoadingState } from "@/components/ui/loading-state";
 import { useMobileDevice } from "@/hooks/useMobileDevice";
+import type { IconSource } from "@/components/mobile/MobileSellerDrawer";
 import { MobileSellerShell, SectionLabel, StatusBadge, PrimaryButton, NavRow, Ico, MI, MTEAL, sellerPalette } from "@/components/mobile/MobileSellerShell";
 import { Loader2, DollarSign, CheckCircle2, ArrowLeft, Smartphone, Building2, Wallet, ShieldCheck } from "lucide-react";
 
@@ -390,7 +391,7 @@ export default function SellerPaymentSetup() {
     const showForm = !ready || phoneEditing;
     const provider = form.watch("mobileProvider") || "";
     const number = form.watch("mobileNumber") || "";
-    const info = (icon: ReactNode, title: string, sub: string, last = false) => (
+    const info = (icon: IconSource, title: string, sub: string, last = false) => (
       <div style={{ display: "flex", gap: 16, padding: "12px 0", borderBottom: last ? "none" : `1px solid ${p.line}` }}>
         <Ico d={icon} />
         <div style={{ flex: 1 }}><div style={{ fontSize: 16 }}>{title}</div><div style={{ fontSize: 13, color: p.soft, marginTop: 2 }}>{sub}</div></div>

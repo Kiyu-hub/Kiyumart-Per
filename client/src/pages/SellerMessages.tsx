@@ -486,9 +486,7 @@ export default function SellerMessages() {
             style={{ width: 44, height: 44, border: "none", background: "transparent", color: p.ink, display: "grid", placeItems: "center", cursor: "pointer" }}>
             <Ico d={MI.menu} w={2} />
           </button>
-          <span style={{ position: "relative", width: 40, height: 40, borderRadius: 20, background: "#E6F2F0", display: "grid", placeItems: "center", flexShrink: 0 }}>
-            <Ico d={MI.headphones} size={20} color={MTEAL} />
-          </span>
+          <Ico d={MI.headphones} size={22} />
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontSize: 16, fontWeight: 700 }}>KiyuMart Support</div>
             <div style={{ fontSize: 12, color: isPeerTyping ? MTEAL : presence.label === "Online" ? "#1E7E34" : p.soft }}>{isPeerTyping ? "typing…" : presence.label}</div>

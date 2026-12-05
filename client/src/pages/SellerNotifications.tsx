@@ -1,6 +1,7 @@
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { useMobileDevice } from "@/hooks/useMobileDevice";
 import { SwipeableRow } from "@/components/mobile/SwipeableRow";
+import type { IconSource } from "@/components/mobile/MobileSellerDrawer";
 import { MobileSellerShell, SectionLabel, EmptyState, Spinner, Ico, MI, MTEAL, sellerPalette, shortWhen } from "@/components/mobile/MobileSellerShell";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation } from "wouter";
@@ -187,7 +188,7 @@ export default function SellerNotifications() {
   // ── Phone layout (approved design, 5 Dec 2026) ──
   if (isMobile) {
     const p = sellerPalette();
-    const iconFor = (type: string) => ({ order: MI.package, product: MI.bag, delivery: MI.truck, message: MI.message, payout: MI.wallet, payment: MI.wallet, review: MI.star } as Record<string, ReactNode>)[type] || MI.bell;
+    const iconFor = (type: string) => ({ order: MI.package, product: MI.bag, delivery: MI.truck, message: MI.message, payout: MI.wallet, payment: MI.wallet, review: MI.star } as Record<string, IconSource>)[type] || MI.bell;
     const today = new Date().toDateString();
     const groups = [
       { label: "Today", items: notifications.filter((n) => new Date(n.createdAt).toDateString() === today) },
