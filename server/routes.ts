@@ -17052,6 +17052,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
         showCheckoutDeliveryMap: settings.showCheckoutDeliveryMap !== false,
         isMultiVendor: settings.isMultiVendor === true,
         allowSellerBankPayouts: settings.allowSellerBankPayouts !== false,
+        // Shown to sellers on their payout page ("KiyuMart commission N%").
+        sellerCommissionRate: Number.isFinite(parseFloat(String(settings.defaultCommissionRate ?? ""))) ? parseFloat(String(settings.defaultCommissionRate)) : null,
         allowSellerDirectSupportMessages: settings.allowSellerDirectSupportMessages !== false,
         allowSellerRegistration: settings.allowSellerRegistration !== false,
         allowRiderRegistration: settings.allowRiderRegistration === true,

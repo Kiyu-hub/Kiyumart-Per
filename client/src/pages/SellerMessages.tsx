@@ -23,6 +23,10 @@ import MessageAttachmentContent from "@/components/MessageAttachmentContent";
 import { buildChatAttachmentMessage } from "@/lib/chatAttachments";
 import UserAvatar from "@/components/UserAvatar";
 import { usePlatformSettings } from "@/hooks/usePlatformSettings";
+import { useMobileDevice } from "@/hooks/useMobileDevice";
+import { useSellerProfileGuard } from "@/hooks/useSellerProfileGuard";
+import { MobileSellerDrawer } from "@/components/mobile/MobileSellerDrawer";
+import { EmptyState, Spinner, Ico, MI, MF, MTEAL, sellerPalette } from "@/components/mobile/MobileSellerShell";
 
 interface UserData {
   id: string;
@@ -51,10 +55,14 @@ interface Message {
   editedAt?: string | null;
 }
 
+// On phones this page skips DashboardLayout, so it runs the seller profile check itself.
+const isMobileWidth = () => typeof window !== "undefined" && window.innerWidth < 768;
+
 export default function SellerMessages() {
   const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
   const [message, setMessage] = useState("");
-  const [, navigate] = useLocation();
+  const [currentPath, navigate] = useLocation();
+  useSellerProfileGuard(isMobileWidth() ? currentPath : "/seller/settings"); // desktop: DashboardLayout runs it
   const { user, isAuthenticated, isLoading: authLoading } = useAuth();
   const { allowSellerDirectSupportMessages, hasResolvedSettings } = usePlatformSettings();
   const { toast } = useToast();
@@ -69,6 +77,8 @@ export default function SellerMessages() {
   const [editText, setEditText] = useState("");
   const [activeMsgId, setActiveMsgId] = useState<string | null>(null);
   const longPressTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const { isMobile } = useMobileDevice();
+  const [phoneMenuOpen, setPhoneMenuOpen] = useState(false);
 
   const startLongPress = useCallback((msgId: string) => {
     longPressTimerRef.current = setTimeout(() => setActiveMsgId(msgId), 500);
@@ -452,6 +462,106 @@ export default function SellerMessages() {
           <Loader2 className="h-8 w-8 animate-spin text-primary" />
         </div>
       </DashboardLayout>
+    );
+  }
+
+  // ── Phone layout (approved design, 5 Dec 2026): one support chat, full screen ──
+  if (isMobile) {
+    const p = sellerPalette();
+    const presence = getPresenceMeta(selectedUserPresence.presence);
+    const list = Array.from(new Map(messages.map((m) => [m.id, m])).values());
+    const dayOf = (iso: string) => {
+      const d = new Date(iso); const now = new Date();
+      if (d.toDateString() === now.toDateString()) return "Today";
+      const y = new Date(now); y.setDate(now.getDate() - 1);
+      if (d.toDateString() === y.toDateString()) return "Yesterday";
+      return d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: d.getFullYear() === now.getFullYear() ? undefined : "numeric" });
+    };
+    const timeOf = (iso: string) => new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+    let lastDay = "";
+    return (
+      <div data-testid="m-seller-messages" style={{ height: "100dvh", display: "flex", flexDirection: "column", background: p.bg, color: p.ink, fontFamily: MF }}>
+        <header style={{ display: "flex", alignItems: "center", gap: 8, padding: "max(6px, env(safe-area-inset-top, 0px)) 8px 6px", borderBottom: `1px solid ${p.line}`, flexShrink: 0 }}>
+          <button type="button" aria-label="Open menu" onClick={() => setPhoneMenuOpen(true)} data-testid="m-seller-menu"
+            style={{ width: 44, height: 44, border: "none", background: "transparent", color: p.ink, display: "grid", placeItems: "center", cursor: "pointer" }}>
+            <Ico d={MI.menu} w={2} />
+          </button>
+          <span style={{ position: "relative", width: 40, height: 40, borderRadius: 20, background: "#E6F2F0", display: "grid", placeItems: "center", flexShrink: 0 }}>
+            <Ico d={MI.headphones} size={20} color={MTEAL} />
+          </span>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontSize: 16, fontWeight: 700 }}>KiyuMart Support</div>
+            <div style={{ fontSize: 12, color: isPeerTyping ? MTEAL : presence.label === "Online" ? "#1E7E34" : p.soft }}>{isPeerTyping ? "typing…" : presence.label}</div>
+          </div>
+          <button type="button" aria-label="Request a call with support" title="Request a call" disabled={requestCallMutation.isPending || !selectedUserId}
+            onClick={() => requestCallMutation.mutate("voice")} data-testid="m-msg-call"
+            style={{ width: 44, height: 44, border: "none", background: "transparent", color: p.ink, display: "grid", placeItems: "center", cursor: "pointer", opacity: requestCallMutation.isPending ? 0.5 : 1 }}>
+            <Ico d={MI.phone} />
+          </button>
+        </header>
+
+        <div style={{ flex: 1, overflowY: "auto", padding: "8px 0 12px", overscrollBehavior: "contain" }} onClick={() => setActiveMsgId(null)}>
+          {(messagesLoading || usersLoading) ? <Spinner /> : list.length === 0 ? (
+            <EmptyState icon={MI.message} title="No messages yet" text="Ask the KiyuMart team anything about your shop." />
+          ) : list.map((msg) => {
+            const mine = msg.senderId === user?.id;
+            const day = dayOf(msg.createdAt);
+            const showDay = day !== lastDay; lastDay = day;
+            const editing = editingMessageId === msg.id;
+            return (
+              <div key={msg.id}>
+                {showDay && <div style={{ textAlign: "center", padding: "12px 0 6px", fontSize: 12, color: p.faint }}>{day}</div>}
+                <div style={{ display: "flex", justifyContent: mine ? "flex-end" : "flex-start", padding: "3px 16px", position: "relative" }}>
+                  <div
+                    onTouchStart={() => mine && !msg.isDeleted && startLongPress(msg.id)} onTouchEnd={cancelLongPress} onTouchMove={cancelLongPress}
+                    onContextMenu={(e) => { if (mine && !msg.isDeleted) { e.preventDefault(); setActiveMsgId(msg.id); } }}
+                    style={{ maxWidth: "78%", background: mine ? MTEAL : (p.dark ? "#262626" : "#F2F2F2"), color: mine ? "#fff" : p.ink, borderRadius: mine ? "18px 18px 4px 18px" : "18px 18px 18px 4px", padding: "9px 13px", fontSize: 15, lineHeight: 1.4, wordBreak: "break-word" }}>
+                    {msg.isDeleted ? <span style={{ fontStyle: "italic", opacity: 0.6 }}>This message was deleted</span>
+                      : editing ? (
+                        <span style={{ display: "flex", gap: 8, alignItems: "center", minWidth: 180 }}>
+                          <input autoFocus value={editText} onChange={(e) => setEditText(e.target.value)}
+                            onKeyDown={(e) => { if (e.key === "Enter") editMessageMutation.mutate({ messageId: msg.id, message: editText }); if (e.key === "Escape") setEditingMessageId(null); }}
+                            style={{ flex: 1, minWidth: 0, border: "none", borderBottom: "1px solid currentColor", background: "transparent", color: "inherit", fontSize: 16, outline: "none", fontFamily: "inherit" }} />
+                          <button type="button" onClick={() => editMessageMutation.mutate({ messageId: msg.id, message: editText })} style={{ border: "none", background: "transparent", color: "inherit", fontWeight: 700, fontSize: 13 }}>Save</button>
+                        </span>
+                      ) : <MessageAttachmentContent message={msg.message} className="text-[15px] whitespace-pre-wrap" />}
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 4, marginTop: 3, fontSize: 11, opacity: mine ? 0.8 : 0.6 }}>
+                      {msg.isEdited && !msg.isDeleted && <span style={{ fontStyle: "italic" }}>edited</span>}
+                      <span>{timeOf(msg.createdAt)}</span>
+                      {mine && <MessageStatusTicks status={msg.status || "sent"} deliveredAt={msg.deliveredAt} readAt={msg.readAt} isRead={msg.isRead} variant="primary" />}
+                    </div>
+                  </div>
+                  {activeMsgId === msg.id && mine && !msg.isDeleted && (
+                    <div onClick={(e) => e.stopPropagation()} style={{ position: "absolute", right: 16, top: -38, zIndex: 5, display: "flex", gap: 4, background: p.bg, border: `1px solid ${p.line}`, borderRadius: 20, boxShadow: "0 4px 16px rgba(0,0,0,.12)", padding: 4 }}>
+                      {msg.messageType !== "audio" && (
+                        <button type="button" onClick={() => { setEditingMessageId(msg.id); setEditText(msg.message); setActiveMsgId(null); }} style={{ border: "none", background: "transparent", color: p.ink, padding: "6px 12px", fontSize: 13, fontWeight: 600 }}>Edit</button>
+                      )}
+                      <button type="button" onClick={() => { if (window.confirm("Delete this message for everyone?")) deleteMessageMutation.mutate(msg.id); setActiveMsgId(null); }} style={{ border: "none", background: "transparent", color: "#B3261E", padding: "6px 12px", fontSize: 13, fontWeight: 600 }}>Delete</button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+          {isPeerTyping && <div style={{ padding: "4px 16px" }}><TypingIndicator /></div>}
+          <div ref={messagesEndRef} />
+        </div>
+
+        <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 12px calc(8px + env(safe-area-inset-bottom, 0px))", borderTop: `1px solid ${p.line}`, flexShrink: 0, background: p.bg }}>
+          <input value={message} onChange={(e) => handleTypingChange(e.target.value)} onKeyDown={(e) => e.key === "Enter" && handleSendMessage()}
+            placeholder="Type a message…" disabled={sendMessageMutation.isPending || !selectedUserId} data-testid="m-msg-input" enterKeyHint="send"
+            style={{ flex: 1, minWidth: 0, height: 44, borderRadius: 22, border: "none", background: p.chip, color: p.ink, padding: "0 16px", fontSize: 16, outline: "none", fontFamily: "inherit" }} />
+          {message.trim() ? (
+            <button type="button" aria-label="Send" onClick={handleSendMessage} disabled={sendMessageMutation.isPending || uploadingAudio} data-testid="m-msg-send"
+              style={{ width: 44, height: 44, borderRadius: 22, border: "none", background: MTEAL, color: "#fff", display: "grid", placeItems: "center", cursor: "pointer", flexShrink: 0 }}>
+              <Ico d={MI.send} size={20} color="#fff" />
+            </button>
+          ) : (
+            <VoiceRecorderControls onSendAudio={handleSendAudio} disabled={sendMessageMutation.isPending || uploadingAudio || !selectedUserId} />
+          )}
+        </div>
+        <MobileSellerDrawer open={phoneMenuOpen} onClose={() => setPhoneMenuOpen(false)} />
+      </div>
     );
   }
 

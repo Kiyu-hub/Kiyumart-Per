@@ -15,6 +15,8 @@ import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { PageLoadingState } from "@/components/ui/loading-state";
+import { useMobileDevice } from "@/hooks/useMobileDevice";
+import { MobileSellerShell, SectionLabel, StatusBadge, PrimaryButton, NavRow, Ico, MI, MTEAL, sellerPalette } from "@/components/mobile/MobileSellerShell";
 import { Loader2, DollarSign, CheckCircle2, ArrowLeft, Smartphone, Building2, Wallet, ShieldCheck } from "lucide-react";
 
 const paymentSetupSchema = z.object({
@@ -66,6 +68,7 @@ interface Store {
 
 interface PublicPlatformSettings {
   allowSellerBankPayouts?: boolean;
+  sellerCommissionRate?: number | null;
 }
 
 function CollapsibleDashboardSection({
@@ -119,6 +122,8 @@ export default function SellerPaymentSetup() {
   const { toast } = useToast();
   const [payoutType, setPayoutType] = useState<"bank_account" | "mobile_money">("mobile_money");
   const [verified, setVerified] = useState(false);
+  const [phoneEditing, setPhoneEditing] = useState(false);
+  const { isMobile } = useMobileDevice();
 
   useEffect(() => {
     if (!authLoading && (!isAuthenticated || user?.role !== "seller")) {
@@ -144,7 +149,6 @@ export default function SellerPaymentSetup() {
 
   // Sellers are paid by Mobile Money only (owner decision, 29 Nov 2026). The
   // server refuses bank payouts, so the option is never offered.
-  void publicSettings;
   const bankPayoutsAllowed = false;
 
   const { data: banks = [] } = useQuery<Bank[]>({
@@ -373,6 +377,82 @@ export default function SellerPaymentSetup() {
           </Card>
         </div>
       </DashboardLayout>
+    );
+  }
+
+  // ── Phone layout (approved design, 5 Dec 2026): Mobile Money only, paid by Paystack settlement ──
+  if (isMobile) {
+    const p = sellerPalette();
+    const ready = hasCompletePayoutSetup(store) && store.payoutType === "mobile_money";
+    const providerName = (v?: string) => ({ mtn: "MTN Mobile Money", vod: "Telecel Cash", atl: "AirtelTigo Money" } as Record<string, string>)[String(v || "").toLowerCase()] || "Mobile Money";
+    const last4 = String(store.payoutDetails?.mobileNumber || "").replace(/\D/g, "").slice(-4);
+    const rate = typeof publicSettings?.sellerCommissionRate === "number" ? publicSettings.sellerCommissionRate : null;
+    const showForm = !ready || phoneEditing;
+    const provider = form.watch("mobileProvider") || "";
+    const number = form.watch("mobileNumber") || "";
+    const info = (icon: ReactNode, title: string, sub: string, last = false) => (
+      <div style={{ display: "flex", gap: 16, padding: "12px 0", borderBottom: last ? "none" : `1px solid ${p.line}` }}>
+        <Ico d={icon} />
+        <div style={{ flex: 1 }}><div style={{ fontSize: 16 }}>{title}</div><div style={{ fontSize: 13, color: p.soft, marginTop: 2 }}>{sub}</div></div>
+      </div>
+    );
+    return (
+      <MobileSellerShell title="Payout" testId="m-seller-payout">
+        {ready && !phoneEditing && (
+          <>
+            <div style={{ margin: "8px 24px 0", padding: 18, border: `1px solid ${p.line}`, borderRadius: 18, display: "flex", alignItems: "center", gap: 14 }}>
+              <Ico d={MI.smartphone} size={26} />
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontSize: 16, fontWeight: 700 }}>{providerName(store.payoutDetails?.provider)}</div>
+                <div style={{ fontSize: 14, color: p.soft, marginTop: 2 }}>{last4 ? `•••• ${last4}` : "Number saved"}{store.payoutDetails?.accountName ? ` · ${store.payoutDetails.accountName}` : ""}</div>
+              </div>
+              <StatusBadge tone="ok">Verified</StatusBadge>
+            </div>
+            <div style={{ padding: "12px 24px 0" }}>
+              <PrimaryButton outline testId="m-payout-change" onClick={() => setPhoneEditing(true)}>Change number</PrimaryButton>
+            </div>
+          </>
+        )}
+
+        {showForm && (
+          <div style={{ padding: "8px 24px 0" }}>
+            <div style={{ fontSize: 20, fontWeight: 700 }}>{ready ? "New Mobile Money number" : "Add your Mobile Money"}</div>
+            <div style={{ fontSize: 14, color: p.soft, marginTop: 4, lineHeight: 1.5 }}>Your share of every order is paid to this number.</div>
+            <div style={{ fontSize: 14, fontWeight: 600, marginTop: 20 }}>Network</div>
+            <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
+              {[["mtn", "MTN"], ["vod", "Telecel"], ["atl", "AirtelTigo"]].map(([v, l]) => {
+                const on = provider === v;
+                return (
+                  <button key={v} type="button" data-testid={`m-payout-net-${v}`} onClick={() => form.setValue("mobileProvider", v, { shouldDirty: true })}
+                    style={{ flex: 1, height: 44, borderRadius: 12, border: `1px solid ${on ? MTEAL : p.border}`, background: on ? MTEAL : p.bg, color: on ? "#fff" : p.ink, font: "700 13px inherit", fontFamily: "inherit", cursor: "pointer" }}>{l}</button>
+                );
+              })}
+            </div>
+            <label style={{ display: "block", fontSize: 14, fontWeight: 600, marginTop: 20 }}>Mobile Money number
+              <input type="tel" inputMode="tel" autoComplete="tel" value={number} data-testid="m-payout-number" placeholder="024 123 4567"
+                onChange={(e) => form.setValue("mobileNumber", e.target.value, { shouldDirty: true })}
+                style={{ display: "block", width: "100%", boxSizing: "border-box", marginTop: 6, height: 48, border: `1px solid ${p.border}`, borderRadius: 12, padding: "0 14px", fontSize: 16, color: p.ink, background: p.bg, fontFamily: "inherit" }} />
+            </label>
+            <div style={{ paddingTop: 22, display: "flex", flexDirection: "column", gap: 10 }}>
+              <PrimaryButton testId="m-payout-save" disabled={setupPaymentMutation.isPending || !provider || number.replace(/\D/g, "").length < 9}
+                onClick={() => onSubmit({ payoutType: "mobile_money", mobileProvider: provider, mobileNumber: number })}>
+                {setupPaymentMutation.isPending ? "Saving…" : "Save"}
+              </PrimaryButton>
+              {ready && <PrimaryButton outline onClick={() => setPhoneEditing(false)}>Cancel</PrimaryButton>}
+            </div>
+          </div>
+        )}
+
+        <SectionLabel>How you get paid</SectionLabel>
+        <div style={{ padding: "0 24px" }}>
+          {info(MI.circlecheck, "Paid automatically", "Your share of each order goes to your Mobile Money")}
+          {info(MI.clock, "Next working day", "Money arrives one working day after the order is paid")}
+          {rate !== null && info(MI.percent, `KiyuMart commission ${rate}%`, `You keep ${Math.max(0, 100 - rate)}% of each order`, true)}
+        </div>
+        <div style={{ padding: "8px 24px 0" }}>
+          <NavRow icon={MI.chart} title="Earnings and sales" onClick={() => navigate("/seller/analytics")} last />
+        </div>
+      </MobileSellerShell>
     );
   }
 

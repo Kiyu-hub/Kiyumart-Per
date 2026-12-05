@@ -95,7 +95,7 @@ export function SwipeableRow({
             "font-semibold text-xs touch-ripple",
             COLOR_MAP[leftAction.color],
           )}
-          style={{ width: ACTION_WIDTH }}
+          style={{ width: ACTION_WIDTH, position: "absolute" }}
           onClick={() => { leftAction.onPress(); reset(); }}
         >
           {leftAction.icon}
@@ -111,7 +111,7 @@ export function SwipeableRow({
             "font-semibold text-xs touch-ripple",
             COLOR_MAP[rightAction.color],
           )}
-          style={{ width: ACTION_WIDTH }}
+          style={{ width: ACTION_WIDTH, position: "absolute" }}
           onClick={() => { rightAction.onPress(); reset(); }}
         >
           {rightAction.icon}

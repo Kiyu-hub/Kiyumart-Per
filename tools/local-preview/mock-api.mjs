@@ -130,6 +130,37 @@ if (process.env.MOCK_CART === "1" || process.env.MOCK_CART === "empty") {
   settings.referralEnabled = true;
 }
 
+// MOCK_SELLER=1: a signed-in approved seller (phone seller pages review).
+if (process.env.MOCK_SELLER === "1") {
+  app.use(express.json());
+  const now = Date.now(), day = 86400000;
+  const seller = { id: "u1", role: "seller", name: "Ama Mensah", email: "seller@example.test", isActive: true, isApproved: true, storeName: "Amira Modest Wear", storeType: "clothing", phone: "+233240000000", businessAddress: "Osu, Accra", profileImage: null };
+  const myStore = { ...stores[0], paystackSubaccountId: "ACCT_test", payoutType: "mobile_money", payoutDetails: { provider: "mtn", mobileNumber: "0240000000", accountName: "Ama Mensah" }, isPayoutVerified: true, brandingConfig: { tagline: "Modest wear made in Accra" } };
+  const so = (id, no, status, pid, total, agoH, method = "pickup") => { const p = products.find((x) => x.id === pid); return { id, orderNumber: no, buyerId: "b1", status, paymentStatus: "paid", total, subtotal: total, couponDiscount: "0", deliveryFee: "0", processingFee: "0", createdAt: new Date(now - agoH * 3600e3).toISOString(), deliveryMethod: method, items: [{ productId: pid, productName: p.name, quantity: 1, price: p.price, selectedColor: "Black", selectedSize: "M", image: p.images[0] }] }; };
+  const sellerOrders = [so("so1", "441599", "pending", "p1", "640.00", 1), so("so2", "441588", "processing", "p2", "320.00", 3), so("so3", "441540", "ready", "p3", "260.00", 30), so("so4", "441502", "completed", "p5", "590.00", 60), so("so5", "441470", "cancelled", "p6", "210.00", 90)];
+  app.get("/api/auth/me", (_q, r) => send(r, { user: seller, ...seller }));
+  app.get("/api/stores/my-store", (_q, r) => send(r, myStore));
+  app.get("/api/orders", (_q, r) => send(r, sellerOrders));
+  app.get("/api/orders/:id", (q, r) => { const o = sellerOrders.find((x) => x.id === q.params.id); o ? send(r, o) : r.status(404).json({ error: "Order not found" }); });
+  app.patch("/api/orders/:id/status", (q, r) => { const o = sellerOrders.find((x) => x.id === q.params.id); if (o) o.status = q.body.status; send(r, o || {}); });
+  app.get("/api/analytics", (_q, r) => send(r, { totalRevenue: 12480, totalOrders: 86 }));
+  app.get("/api/seller/tier-info", (_q, r) => send(r, { sellerMonetizationEnabled: true, isPremiumSeller: false, sellerUpgradePlan: null, productCount: 5, effectiveLimit: 20, freeTierLimit: 20, hardMax: 100, upgradePlanAPrice: 50, upgradePlanASlots: 10, upgradePlanBPrice: 100, upgradePlanCPrice: 500, sellerBonusSlots: 0, planBExpired: false }));
+  app.get("/api/notifications", (_q, r) => send(r, [
+    { id: "n1", type: "order", title: "New order #441599", message: "1 item · GH₵640.00. Pack it when you're ready.", isRead: false, createdAt: new Date(now - 1 * 3600e3).toISOString(), metadata: { orderId: "so1" } },
+    { id: "n2", type: "review", title: "New review", message: "Akua D. rated Chiffon abaya 5 stars.", isRead: true, createdAt: new Date(now - day).toISOString(), metadata: {} },
+    { id: "n3", type: "message", title: "Support replied", message: "Your question about photos has an answer.", isRead: true, createdAt: new Date(now - 3 * day).toISOString(), metadata: {} },
+  ]));
+  app.get("/api/notifications/unread-count", (_q, r) => send(r, { count: 1 }));
+  const support = { id: "sup1", username: "support", name: "KiyuMart Support", email: "", role: "support_agent", phone: null, isActive: true };
+  app.get("/api/seller/message-contacts", (_q, r) => send(r, [support]));
+  app.get("/api/messages/:id", (_q, r) => send(r, [
+    { id: "m1", senderId: "u1", receiverId: "sup1", message: "Hello, how do I add more photos to a product?", createdAt: new Date(now - 2 * 3600e3).toISOString(), isRead: true, status: "read" },
+    { id: "m2", senderId: "sup1", receiverId: "u1", message: "Hi Ama! Open Products, tap the product, then tap Add photo.", createdAt: new Date(now - 1.9 * 3600e3).toISOString(), isRead: true, status: "read" },
+  ]));
+  settings.sellerCommissionRate = 2;
+  settings.allowSellerDirectSupportMessages = true;
+}
+
 app.get("/api/health", (_q, r) => send(r, { status: "ok", database: "mock" }));
 app.get("/api/maintenance/status", (_q, r) => send(r, { isMaintenanceMode: false, isAutoMaintenance: false, maintenanceMessage: null, maintenanceScheduledEnd: null }));
 app.get(["/api/public/platform-settings", "/api/platform-settings", "/api/settings"], (_q, r) => send(r, settings));

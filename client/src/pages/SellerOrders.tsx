@@ -18,6 +18,8 @@ import { useToast } from "@/hooks/use-toast";
 import type { Socket } from "socket.io-client";
 import { connectRealtime } from "@/lib/realtimeSocket";
 import { usePlatformSettings } from "@/hooks/usePlatformSettings";
+import { useMobileDevice } from "@/hooks/useMobileDevice";
+import { MobileSellerShell, SectionLabel, Pills, StatusBadge, PrimaryButton, EmptyState, Spinner, Ico, MI, MTEAL, sellerPalette, shortWhen, type BadgeTone } from "@/components/mobile/MobileSellerShell";
 
 interface Order {
   id: string;
@@ -127,6 +129,7 @@ export default function SellerOrders() {
   const { isExternalRiderSystemEnabled } = usePlatformSettings();
   const showInternalRiderFeatures = !isExternalRiderSystemEnabled;
   const [packagedItemChecks, setPackagedItemChecks] = useState<Record<string, boolean>>({});
+  const { isMobile } = useMobileDevice();
 
   const normalize = (value?: string) => (value || "").toLowerCase().trim();
   const formatItemSelection = (item?: { selectedColor?: string | null; selectedSize?: string | null }) => {
@@ -597,7 +600,8 @@ export default function SellerOrders() {
 
   const focusedOrderId = referencedOrder?.id ?? null;
   const isOrderDetailsMode = Boolean(orderIdFromPath);
-  const goBack = () => {
+  // (was named goBack and called itself, so Back crashed the page)
+  const goBackToList = () => {
     if (canGoBackInApp()) {
       goBack();
       return;
@@ -672,6 +676,240 @@ export default function SellerOrders() {
     }
   };
 
+  // ── Phone layout (approved design, 5 Dec 2026): same data, rules and actions as desktop ──
+  if (isMobile) {
+    const p = sellerPalette();
+    const phoneBadge = (order: Order): { label: string; tone: BadgeTone } => {
+      if (orderContext !== "seller") {
+        const st = getDisplayStatus(order);
+        return { label: st.charAt(0).toUpperCase() + st.slice(1), tone: "wait" };
+      }
+      const flow = getSellerOrderFlowFilterValue(order);
+      if (flow === "cancelled") return { label: "Cancelled", tone: "no" };
+      if (flow === "completed") return { label: "Completed", tone: "ok" };
+      if (flow === "action_required") return { label: "Pack this order", tone: "act" };
+      if (["created", "pending", "confirmed"].includes(normalize(order.status)) && normalizePaymentStatus(order.paymentStatus) === "paid") return { label: "New order", tone: "act" };
+      const st = getDisplayStatus(order);
+      return { label: st.charAt(0).toUpperCase() + st.slice(1), tone: "info" };
+    };
+    const listPath = orderContext === "buyer" ? "/seller/personal-orders" : "/seller/orders";
+
+    if (isOrderDetailsMode) {
+      const o = orderDetails;
+      if (isOrderDetailsLoading || !o) {
+        return (
+          <MobileSellerShell title="Order" back={listPath} testId="m-seller-order">
+            {isOrderDetailsLoading ? <Spinner /> : <EmptyState icon={MI.package} title="This order didn't load" text="Go back and open it again." />}
+          </MobileSellerShell>
+        );
+      }
+      const st = normalize(o.status);
+      const isPaid = normalizePaymentStatus(o.paymentStatus) === "paid";
+      const method = normalize(o.deliveryMethod);
+      const isExternal = isExternalRiderSystemEnabled && method !== "pickup";
+      const canStartPackaging = orderContext === "seller" && isPaid && ["created", "pending", "confirmed"].includes(st);
+      const canMarkReady = orderContext === "seller" && isPaid && method !== "pickup" &&
+        (isExternal ? ["packaged"].includes(st) : ["processing", "confirmed"].includes(st));
+      const canMarkPackaged = orderContext === "seller" && isPaid && (method === "pickup" || isExternal) && ["processing", "confirmed"].includes(st);
+      const canStartRiderMatching = orderContext === "seller" && !isExternalRiderSystemEnabled && isPaid && !o.riderId &&
+        ["rider", "bus"].includes(method) && ["ready"].includes(st);
+      const showShopPickupCode = orderContext === "seller" && isPickupMethod(o.deliveryMethod) &&
+        !String((o as any).deliveryZoneId || "").trim() && ["packaged", "ready"].includes(st);
+      const items = o.items || [];
+      const checked = items.reduce((n, _it, i) => n + (packagedItemChecks[`${o.id}-${i}`] ? 1 : 0), 0);
+      const allChecked = items.length === 0 || checked === items.length;
+      const busy = updateOrderStatusMutation.isPending || startRiderMatchingMutation.isPending || markThirdPartyReadyMutation.isPending;
+      const coupon = Math.max(0, Number(o.couponDiscount) || 0);
+      const subtotal = Math.max(0, Number(o.subtotal) || 0);
+      const deliveryFee = Math.max(0, Number(o.deliveryFee) || 0);
+      const processingFee = Math.max(0, Number(o.processingFee) || 0);
+      const b = phoneBadge(o);
+      const row = (a: string, v: string, bold = false) => (
+        <div style={{ display: "flex", justifyContent: "space-between", padding: "6px 0", fontSize: bold ? 16 : 15, fontWeight: bold ? 700 : 400 }}>
+          <span style={{ color: bold ? p.ink : p.soft }}>{a}</span><span>{v}</span>
+        </div>
+      );
+      const showRider = showInternalRiderFeatures && o.riderInfo &&
+        ["assigned", "rider_arrived", "picked_up", "in_transit", "en_route", "delivered", "completed"].includes(st);
+      const noAction = !canStartPackaging && !canMarkPackaged && !canMarkReady && !canStartRiderMatching && !showShopPickupCode;
+      return (
+        <MobileSellerShell title={`Order #${o.orderNumber}`} back={listPath} testId="m-seller-order">
+          <div style={{ padding: "4px 24px 0", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
+            <span style={{ fontSize: 13, color: p.soft }}>{isPaid ? "Paid" : "Not paid"} · {new Date(o.createdAt).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true })}</span>
+            <StatusBadge tone={b.tone}>{b.label}</StatusBadge>
+          </div>
+
+          {items.length > 0 && (
+            <>
+              <SectionLabel>Items{orderContext === "seller" && (canMarkPackaged || canStartPackaging) ? ` · tick each one as you pack it (${checked}/${items.length})` : ""}</SectionLabel>
+              <div style={{ padding: "0 24px" }}>
+                {items.map((it, i) => {
+                  const key = `${o.id}-${i}`;
+                  const sel = [it.selectedColor, it.selectedSize].filter(Boolean).join(" · ");
+                  const tickable = orderContext === "seller";
+                  return (
+                    <label key={key} style={{ display: "flex", gap: 14, alignItems: "center", padding: "12px 0", borderBottom: i === items.length - 1 ? "none" : `1px solid ${p.line}`, cursor: tickable ? "pointer" : "default" }}>
+                      {it.image
+                        ? <img src={it.image} alt="" style={{ width: 60, height: 60, borderRadius: 12, objectFit: "cover", flexShrink: 0, background: p.chip }} />
+                        : <span style={{ width: 60, height: 60, borderRadius: 12, background: p.chip, flexShrink: 0, display: "grid", placeItems: "center" }}><Ico d={MI.bag} color={p.faint} /></span>}
+                      <span style={{ flex: 1, minWidth: 0 }}>
+                        <span style={{ display: "block", fontSize: 15, fontWeight: 600 }}>{it.productName}</span>
+                        <span style={{ display: "block", fontSize: 13, color: p.soft, marginTop: 2 }}>{sel ? `${sel} · ` : ""}Qty {it.quantity}{it.price ? ` · ${formatPrice(Number(it.price) || 0)}` : ""}</span>
+                      </span>
+                      {tickable && (
+                        <input type="checkbox" aria-label={`Mark ${it.productName} packed`} checked={!!packagedItemChecks[key]}
+                          onChange={(e) => setPackagedItemChecks((prev) => ({ ...prev, [key]: e.target.checked }))}
+                          style={{ width: 22, height: 22, accentColor: MTEAL, flexShrink: 0 }} />
+                      )}
+                    </label>
+                  );
+                })}
+              </div>
+            </>
+          )}
+
+          <SectionLabel>Delivery</SectionLabel>
+          <div style={{ padding: "0 24px", display: "flex", gap: 16, alignItems: "flex-start" }}>
+            <Ico d={isPickupMethod(o.deliveryMethod) ? MI.store : MI.truck} />
+            <div style={{ flex: 1 }}>
+              <div style={{ fontSize: 16 }}>{getDisplayDeliveryMethod(o)}</div>
+              {o.deliveryAddress && <div style={{ fontSize: 13, color: p.soft, marginTop: 2 }}>{o.deliveryAddress}</div>}
+              {o.pickupStationInfo?.name && (
+                <div style={{ fontSize: 13, color: p.soft, marginTop: 2 }}>
+                  {o.pickupStationInfo.name}{o.pickupStationInfo.city ? `, ${o.pickupStationInfo.city}` : ""}
+                  {o.pickupStationInfo.pickupAgentPhone && <> · <a href={`tel:${o.pickupStationInfo.pickupAgentPhone}`} style={{ color: MTEAL }}>Call agent</a></>}
+                </div>
+              )}
+              {orderContext === "seller" && <div style={{ fontSize: 13, color: p.soft, marginTop: 6 }}>{getSellerActionState(o).hint}</div>}
+            </div>
+          </div>
+
+          {showInternalRiderFeatures && st === "searching_rider" && (
+            <div style={{ margin: "16px 24px 0", padding: 14, border: `1px solid ${p.line}`, borderRadius: 14, fontSize: 14 }}>
+              <b>Finding a rider</b><div style={{ color: p.soft, fontSize: 13, marginTop: 2 }}>This usually takes under 2 minutes.</div>
+            </div>
+          )}
+          {showRider && o.riderInfo && (
+            <div style={{ margin: "16px 24px 0", padding: 14, border: `1px solid ${p.line}`, borderRadius: 14, display: "flex", gap: 12, alignItems: "center" }}>
+              <Ico d={MI.truck} />
+              <div style={{ flex: 1 }}>
+                <div style={{ fontSize: 15, fontWeight: 600 }}>{o.riderInfo.name || "Rider"}</div>
+                <div style={{ fontSize: 13, color: p.soft }}>{[o.riderInfo.vehicleType, o.riderInfo.vehiclePlateNumber].filter(Boolean).join(" · ")}</div>
+              </div>
+              {o.riderInfo.phone && <a href={`tel:${o.riderInfo.phone}`} aria-label="Call rider" style={{ color: MTEAL }}><Ico d={MI.phone} color={MTEAL} /></a>}
+            </div>
+          )}
+
+          <SectionLabel>Summary</SectionLabel>
+          <div style={{ padding: "0 24px" }}>
+            {row("Items", formatPrice(subtotal))}
+            {coupon > 0 && row("Coupon", `−${formatPrice(coupon)}`)}
+            {row("Delivery", deliveryFee > 0 ? formatPrice(deliveryFee) : "Free")}
+            {processingFee > 0 && row("Processing fee", formatPrice(processingFee))}
+            <div style={{ borderTop: `1px solid ${p.line}`, marginTop: 6, paddingTop: 6 }}>{row("Total", formatPrice(Number(o.total) || 0), true)}</div>
+          </div>
+
+          {orderContext === "seller" && (
+            <div style={{ padding: "24px 24px 0", display: "flex", flexDirection: "column", gap: 10 }}>
+              {canStartPackaging && (
+                <PrimaryButton testId="m-order-start" disabled={busy}
+                  onClick={() => updateOrderStatusMutation.mutate({ orderId: o.id, status: "processing", reason: "seller_packaging_started" })}>
+                  Start packing
+                </PrimaryButton>
+              )}
+              {canMarkPackaged && isExternal && (
+                <PrimaryButton testId="m-order-packed-ready" disabled={busy || !allChecked} onClick={() => markThirdPartyReadyMutation.mutate(o.id)}>
+                  {markThirdPartyReadyMutation.isPending ? "Updating…" : "Packed and ready for delivery"}
+                </PrimaryButton>
+              )}
+              {canMarkPackaged && !isExternal && (
+                <PrimaryButton testId="m-order-packed" disabled={busy || !allChecked}
+                  onClick={() => updateOrderStatusMutation.mutate({ orderId: o.id, status: "packaged", reason: "seller_packaged_for_pickup" })}>
+                  Mark as packaged
+                </PrimaryButton>
+              )}
+              {canMarkReady && (
+                <PrimaryButton testId="m-order-ready" disabled={busy}
+                  onClick={() => updateOrderStatusMutation.mutate({ orderId: o.id, status: "ready", reason: isExternal ? "seller_marked_ready_for_external_delivery" : "seller_marked_ready_for_dispatch" })}>
+                  {isExternal ? "Mark ready for delivery" : "Mark ready"}
+                </PrimaryButton>
+              )}
+              {canStartRiderMatching && (
+                <PrimaryButton testId="m-order-rider" disabled={busy} onClick={() => startRiderMatchingMutation.mutate(o.id)}>Find a rider</PrimaryButton>
+              )}
+              {(canMarkPackaged && !allChecked) && <div style={{ fontSize: 13, color: p.soft, textAlign: "center" }}>Tick every item above first.</div>}
+              {showShopPickupCode && (
+                <div style={{ border: `1px solid ${p.line}`, borderRadius: 16, padding: 14 }}>
+                  <PickupVerificationScanner orderId={o.id} orderNumber={o.orderNumber}
+                    title="Buyer collecting at your shop?"
+                    description="Scan the buyer's QR code or type their 6-digit pickup code. This completes the order." />
+                </div>
+              )}
+              {noAction && <div style={{ fontSize: 14, color: p.soft, textAlign: "center" }}>Nothing to do on this order right now.</div>}
+            </div>
+          )}
+        </MobileSellerShell>
+      );
+    }
+
+    const pillItems = sellerOrderFlowTabs.map((t) => ({
+      value: t.value,
+      count: t.count,
+      label: ({ all: "All", action_required: "Need action", pending_fulfillment: "In progress", completed: "Completed", cancelled: "Cancelled" } as Record<string, string>)[t.value] || t.label,
+    }));
+    const stat = (v: string | number, l: string) => (
+      <div style={{ padding: 12, border: `1px solid ${p.line}`, borderRadius: 14, minWidth: 0 }}>
+        <div style={{ fontSize: String(v).length > 8 ? 14 : 18, lineHeight: "22px", fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{v}</div>
+        <div style={{ fontSize: 12, color: p.soft, marginTop: 2 }}>{l}</div>
+      </div>
+    );
+    return (
+      <MobileSellerShell title={orderContext === "buyer" ? "My personal orders" : "Orders"} testId="m-seller-orders">
+        {orderContext === "seller" && (
+          <div style={{ display: "grid", gridTemplateColumns: "0.8fr 0.8fr 1.4fr", gap: 8, padding: "6px 24px 0" }}>
+            {stat(sellerActionRequiredOrders.length, "Need action")}
+            {stat(sellerVisibleOrders.filter(isTodayOrder).length, "Today")}
+            {stat(formatPrice(Number(analytics?.totalRevenue ?? analytics?.sellerSettlementTotal ?? 0)), "Sales")}
+          </div>
+        )}
+        <label style={{ margin: "12px 24px 0", height: 44, borderRadius: 22, background: p.chip, display: "flex", alignItems: "center", gap: 10, padding: "0 16px" }}>
+          <Ico d={MI.search} size={18} color={p.faint} />
+          <input value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} placeholder="Search by order number" inputMode="search" data-testid="m-orders-search"
+            style={{ flex: 1, minWidth: 0, border: "none", outline: "none", background: "transparent", fontSize: 16, color: p.ink, fontFamily: "inherit" }} />
+        </label>
+        {orderContext === "seller" && <Pills items={pillItems} value={orderFlowFilter} onChange={(v) => setOrderFlowFilter(v)} />}
+        {isLoading ? <Spinner /> : filteredOrders.length === 0 ? (
+          <EmptyState icon={MI.package} title={searchQuery ? "No orders match your search" : "No orders here yet"}
+            text={orderContext === "buyer" ? "Orders you place as a shopper show here." : "Paid orders for your shop show here."} />
+        ) : (
+          <div style={{ padding: "4px 24px 0" }}>
+            {filteredOrders.map((o, i) => {
+              const b = phoneBadge(o);
+              const img = o.items?.[0]?.image;
+              return (
+                <button key={o.id} type="button" data-testid={`m-order-${o.id}`}
+                  onClick={() => navigate(`${listPath}/${encodeURIComponent(o.id)}`)}
+                  style={{ width: "100%", display: "flex", gap: 14, padding: "14px 0", border: "none", borderBottom: i === filteredOrders.length - 1 ? "none" : `1px solid ${p.line}`, background: "transparent", textAlign: "left", color: p.ink, cursor: "pointer", fontFamily: "inherit" }}>
+                  {img
+                    ? <img src={img} alt="" style={{ width: 52, height: 52, borderRadius: 12, objectFit: "cover", flexShrink: 0 }} />
+                    : <span style={{ width: 52, height: 52, borderRadius: 12, background: p.chip, flexShrink: 0, display: "grid", placeItems: "center" }}><Ico d={isPickupMethod(o.deliveryMethod) ? MI.store : MI.package} color={p.faint} /></span>}
+                  <span style={{ flex: 1, minWidth: 0 }}>
+                    <span style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+                      <span style={{ fontSize: 15, fontWeight: 700 }}>#{o.orderNumber}</span>
+                      <span style={{ fontSize: 15, fontWeight: 700 }}>{formatPrice(Number(o.total) || 0)}</span>
+                    </span>
+                    <span style={{ display: "block", fontSize: 13, color: p.soft, marginTop: 2 }}>{getDisplayDeliveryMethod(o)} · {shortWhen(o.createdAt)}</span>
+                    <span style={{ display: "block", marginTop: 8 }}><StatusBadge tone={b.tone}>{b.label}</StatusBadge></span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </MobileSellerShell>
+    );
+  }
+
   return (
     <DashboardLayout role="seller">
       <div className="p-6">
@@ -690,7 +928,7 @@ export default function SellerOrders() {
           </div>
 
           {isOrderDetailsMode ? (
-            <Button variant="outline" onClick={goBack}>
+            <Button variant="outline" onClick={goBackToList}>
               <Store className="h-4 w-4 mr-2" />
               Back to Orders
             </Button>

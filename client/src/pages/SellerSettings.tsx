@@ -1,4 +1,6 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
+import { useMobileDevice } from "@/hooks/useMobileDevice";
+import { MobileSellerShell, SectionLabel, NavRow, Ico, MI, MTEAL, sellerPalette } from "@/components/mobile/MobileSellerShell";
 import DashboardLayout from "@/components/DashboardLayout";
 import { useAuth } from "@/lib/auth";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -110,6 +112,8 @@ export default function SellerSettings() {
   });
 
   const [showUpgradeModal, setShowUpgradeModal] = useState(false);
+  const [phoneSection, setPhoneSection] = useState<string | null>(null);
+  const { isMobile } = useMobileDevice();
   const [instagram, setInstagram] = useState("");
   const [facebook, setFacebook] = useState("");
   const [tiktok, setTiktok] = useState("");
@@ -232,107 +236,8 @@ export default function SellerSettings() {
     );
   }
 
-  return (
-    <DashboardLayout role="seller">
-      <div className="p-6">
-        <div className="mb-6">
-          <h1 className="text-3xl font-bold" data-testid="text-page-title">Settings</h1>
-          <p className="text-muted-foreground">Manage your seller account and payout details.</p>
-        </div>
-
-        <div className="grid gap-6 lg:grid-cols-3">
-          <Card data-testid="card-account-status" className="lg:col-span-2">
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <ShieldCheck className="h-5 w-5" />
-                Seller Account Status
-              </CardTitle>
-              <CardDescription>
-                A quick view of your account, store, and payout status.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="grid gap-4 md:grid-cols-2">
-              <div className="rounded-xl border p-4">
-                <p className="text-sm text-muted-foreground">Seller Approval</p>
-                <div className="mt-2 flex items-center gap-2">
-                  <Badge variant={user.isApproved === false ? "secondary" : "default"}>{storeApprovalLabel}</Badge>
-                  {user.isActive === false && <Badge variant="destructive">Access Limited</Badge>}
-                </div>
-                <p className="mt-2 text-sm text-muted-foreground">
-                  Your seller account is ready to use.
-                </p>
-              </div>
-
-              <div className="rounded-xl border p-4">
-                <p className="text-sm text-muted-foreground">Store Profile</p>
-                <div className="mt-2 flex items-center gap-2">
-                  <Badge variant={store?.id ? "default" : "secondary"}>{store?.name?.trim() ? "Connected" : "Needs Review"}</Badge>
-                </div>
-                <p className="mt-2 text-sm text-muted-foreground">
-                  {store?.name?.trim()
-                    ? `Store: ${store.name}`
-                    : "Add your store details so customers can see the right information."}
-                </p>
-              </div>
-
-              <div className="rounded-xl border p-4">
-                <p className="text-sm text-muted-foreground">Payout Setup</p>
-                <div className="mt-2 flex items-center gap-2">
-                  <Badge variant={storePayoutReady ? "default" : "secondary"}>
-                    {storePayoutReady ? "Configured" : "Setup Required"}
-                  </Badge>
-                  {store?.payoutType === "mobile_money" && <Badge variant="outline">Mobile Money</Badge>}
-                  {store?.payoutType === "bank_account" && <Badge variant="outline">Bank Account</Badge>}
-                </div>
-                <p className="mt-2 text-sm text-muted-foreground">
-                  {storePayoutReady
-                    ? "Your payout details are ready, so future payouts can be sent to this saved account."
-                    : "Complete your payout setup so your earnings can be sent without delays."}
-                </p>
-              </div>
-
-              <div className="rounded-xl border p-4">
-                <p className="text-sm text-muted-foreground">Notifications</p>
-                <div className="mt-2 flex items-center gap-2">
-                  <Badge variant="outline">{unreadSummary?.count ?? 0} unread</Badge>
-                </div>
-                <p className="mt-2 text-sm text-muted-foreground">
-                  Check here for new messages, updates, and payout alerts.
-                </p>
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card data-testid="card-payout-methods">
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <Wallet className="h-5 w-5" />
-                Payout Options
-              </CardTitle>
-              <CardDescription>
-                Choose how you want to receive your money.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              <div className="rounded-xl border p-4">
-                <p className="font-medium">Mobile Money</p>
-                <p className="mt-1 text-sm text-muted-foreground">Add your Ghana mobile money number so your payouts can be sent to the right wallet.</p>
-              </div>
-              {allowSellerBankPayouts !== false && (
-                <div className="rounded-xl border p-4">
-                  <p className="font-medium">Bank Account</p>
-                  <p className="mt-1 text-sm text-muted-foreground">
-                    Use your bank account details to get paid.
-                  </p>
-                </div>
-              )}
-              <Button onClick={() => navigate("/seller/payment-setup")} data-testid="button-open-payout-setup">
-                Open Payout Setup
-              </Button>
-            </CardContent>
-          </Card>
-
-          {/* Listing Plan — only visible when superadmin has enabled seller monetization */}
+  const planSection = (
+    <>
           {tierInfo?.sellerMonetizationEnabled && (() => {
             const {
               isPremiumSeller, sellerUpgradePlan, sellerPlanExpiresAt, planBExpired,
@@ -521,7 +426,10 @@ export default function SellerSettings() {
               </Card>
             );
           })()}
-
+    </>
+  );
+  const socialSection = (
+    <>
           {/* Social Commerce — social links, merchant category */}
           <Card data-testid="card-social-commerce" className="lg:col-span-3">
             <CardHeader>
@@ -601,7 +509,10 @@ export default function SellerSettings() {
               </div>
             </CardContent>
           </Card>
-
+    </>
+  );
+  const brandingSection = (
+    <>
           {/* Logo & Branding */}
           <Card data-testid="card-store-branding" className="lg:col-span-3">
             <CardHeader>
@@ -768,7 +679,10 @@ export default function SellerSettings() {
               </div>
             </CardContent>
           </Card>
-
+    </>
+  );
+  const verificationSection = (
+    <>
           {/* Store Verification */}
           <Card data-testid="card-store-verification" className="lg:col-span-3">
             <CardHeader>
@@ -871,6 +785,186 @@ export default function SellerSettings() {
               )}
             </CardContent>
           </Card>
+    </>
+  );
+
+  // ── Phone layout (approved design, 5 Dec 2026): a simple list; each part opens on its own ──
+  if (isMobile) {
+    const p = sellerPalette();
+    const providerShort = ({ mtn: "MTN", vod: "Telecel", atl: "AirtelTigo" } as Record<string, string>)[String(store?.payoutDetails?.provider || "").toLowerCase()] || "MoMo";
+    const last4 = String(store?.payoutDetails?.mobileNumber || "").replace(/\D/g, "").slice(-4);
+    const verLabel = store?.verificationStatus === "approved" ? "Verified" : store?.verificationStatus === "pending" ? "In review" : store?.verificationStatus === "rejected" ? "Not approved" : "Not verified";
+    const sections: Record<string, { title: string; body: ReactNode }> = {
+      branding: { title: "Logo and branding", body: brandingSection },
+      social: { title: "Social links", body: socialSection },
+      plan: { title: "Plan", body: planSection },
+      verification: { title: "Store verification", body: verificationSection },
+    };
+    const open = phoneSection ? sections[phoneSection] : null;
+    if (open) {
+      return (
+        <MobileSellerShell title={open.title} testId={`m-seller-settings-${phoneSection}`}
+          right={<button type="button" onClick={() => setPhoneSection(null)} style={{ border: "none", background: "transparent", color: MTEAL, font: "700 15px inherit", fontFamily: "inherit", padding: "0 12px", cursor: "pointer" }}>Done</button>}>
+          <div style={{ padding: "4px 12px 0" }} className="km-phone-section">{open.body}</div>
+          <SellerUpgradeModal open={showUpgradeModal} onClose={() => setShowUpgradeModal(false)} />
+        </MobileSellerShell>
+      );
+    }
+    const shareLink = async () => {
+      if (!store?.id) return;
+      const url = `${window.location.origin}/sellers/${store.id}`;
+      try {
+        if (navigator.share) { await navigator.share({ title: store.name, url }); return; }
+        await navigator.clipboard.writeText(url);
+        toast({ title: "Store link copied" });
+      } catch { /* user closed the share sheet */ }
+    };
+    const logo = store?.brandingConfig?.logoOverride || store?.logo || null;
+    return (
+      <MobileSellerShell title="Settings" testId="m-seller-settings">
+        <div style={{ display: "flex", alignItems: "center", gap: 14, padding: "6px 24px 0" }}>
+          {logo
+            ? <img src={logo} alt="" style={{ width: 60, height: 60, borderRadius: 30, objectFit: "cover", border: `1px solid ${p.line}` }} />
+            : <span aria-hidden="true" style={{ width: 60, height: 60, borderRadius: 30, background: MTEAL, color: "#fff", display: "grid", placeItems: "center", fontWeight: 700, fontSize: 22 }}>{(store?.name || user.name || "S").charAt(0).toUpperCase()}</span>}
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontSize: 19, fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{store?.name || "My shop"}</div>
+            <div style={{ fontSize: 13, fontWeight: 700, marginTop: 2, color: store?.verificationStatus === "approved" ? "#1E7E34" : p.soft }}>{store?.verificationStatus === "approved" ? "Store verified" : storeApprovalLabel}</div>
+          </div>
+        </div>
+        <SectionLabel>Store</SectionLabel>
+        <div style={{ padding: "0 24px" }}>
+          <NavRow icon={MI.store} title="Store profile" sub="Name, address and contact" onClick={() => navigate("/profile")} testId="m-settings-profile" />
+          <NavRow icon={MI.palette} title="Logo and branding" sub={store?.brandingConfig?.tagline || "Logo, cover, colours and tagline"} onClick={() => setPhoneSection("branding")} testId="m-settings-branding" />
+          <NavRow icon={MI.link} title="Social links" sub="Instagram, TikTok, Facebook, website" onClick={() => setPhoneSection("social")} testId="m-settings-social" last />
+        </div>
+        <SectionLabel>Account</SectionLabel>
+        <div style={{ padding: "0 24px" }}>
+          <NavRow icon={MI.wallet} title="Payout" right={storePayoutReady && last4 ? `${providerShort} •••• ${last4}` : "Set up"} onClick={() => navigate("/seller/payment-setup")} testId="m-settings-payout" />
+          {tierInfo?.sellerMonetizationEnabled && <NavRow icon={MI.layers} title="Plan" onClick={() => setPhoneSection("plan")} testId="m-settings-plan" />}
+          <NavRow icon={MI.filecheck} title="Store verification" right={verLabel} onClick={() => setPhoneSection("verification")} testId="m-settings-verification" />
+          <NavRow icon={MI.bell} title="Notifications" right={unreadSummary?.count ? String(unreadSummary.count) : ""} onClick={() => navigate("/seller/notifications")} />
+          <NavRow icon={MI.settings} title="Change password" onClick={() => navigate("/change-password")} last />
+        </div>
+        {store?.id && (
+          <div style={{ padding: "24px 24px 0" }}>
+            <button type="button" onClick={shareLink} data-testid="m-settings-share"
+              style={{ width: "100%", height: 48, borderRadius: 24, border: `1.5px solid ${p.border}`, background: p.bg, color: p.ink, font: "600 15px inherit", fontFamily: "inherit", display: "flex", alignItems: "center", justifyContent: "center", gap: 8, cursor: "pointer" }}>
+              <Ico d={MI.share} size={18} /> Share my store link
+            </button>
+          </div>
+        )}
+      </MobileSellerShell>
+    );
+  }
+
+  return (
+    <DashboardLayout role="seller">
+      <div className="p-6">
+        <div className="mb-6">
+          <h1 className="text-3xl font-bold" data-testid="text-page-title">Settings</h1>
+          <p className="text-muted-foreground">Manage your seller account and payout details.</p>
+        </div>
+
+        <div className="grid gap-6 lg:grid-cols-3">
+          <Card data-testid="card-account-status" className="lg:col-span-2">
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <ShieldCheck className="h-5 w-5" />
+                Seller Account Status
+              </CardTitle>
+              <CardDescription>
+                A quick view of your account, store, and payout status.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="grid gap-4 md:grid-cols-2">
+              <div className="rounded-xl border p-4">
+                <p className="text-sm text-muted-foreground">Seller Approval</p>
+                <div className="mt-2 flex items-center gap-2">
+                  <Badge variant={user.isApproved === false ? "secondary" : "default"}>{storeApprovalLabel}</Badge>
+                  {user.isActive === false && <Badge variant="destructive">Access Limited</Badge>}
+                </div>
+                <p className="mt-2 text-sm text-muted-foreground">
+                  Your seller account is ready to use.
+                </p>
+              </div>
+
+              <div className="rounded-xl border p-4">
+                <p className="text-sm text-muted-foreground">Store Profile</p>
+                <div className="mt-2 flex items-center gap-2">
+                  <Badge variant={store?.id ? "default" : "secondary"}>{store?.name?.trim() ? "Connected" : "Needs Review"}</Badge>
+                </div>
+                <p className="mt-2 text-sm text-muted-foreground">
+                  {store?.name?.trim()
+                    ? `Store: ${store.name}`
+                    : "Add your store details so customers can see the right information."}
+                </p>
+              </div>
+
+              <div className="rounded-xl border p-4">
+                <p className="text-sm text-muted-foreground">Payout Setup</p>
+                <div className="mt-2 flex items-center gap-2">
+                  <Badge variant={storePayoutReady ? "default" : "secondary"}>
+                    {storePayoutReady ? "Configured" : "Setup Required"}
+                  </Badge>
+                  {store?.payoutType === "mobile_money" && <Badge variant="outline">Mobile Money</Badge>}
+                  {store?.payoutType === "bank_account" && <Badge variant="outline">Bank Account</Badge>}
+                </div>
+                <p className="mt-2 text-sm text-muted-foreground">
+                  {storePayoutReady
+                    ? "Your payout details are ready, so future payouts can be sent to this saved account."
+                    : "Complete your payout setup so your earnings can be sent without delays."}
+                </p>
+              </div>
+
+              <div className="rounded-xl border p-4">
+                <p className="text-sm text-muted-foreground">Notifications</p>
+                <div className="mt-2 flex items-center gap-2">
+                  <Badge variant="outline">{unreadSummary?.count ?? 0} unread</Badge>
+                </div>
+                <p className="mt-2 text-sm text-muted-foreground">
+                  Check here for new messages, updates, and payout alerts.
+                </p>
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card data-testid="card-payout-methods">
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <Wallet className="h-5 w-5" />
+                Payout Options
+              </CardTitle>
+              <CardDescription>
+                Choose how you want to receive your money.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <div className="rounded-xl border p-4">
+                <p className="font-medium">Mobile Money</p>
+                <p className="mt-1 text-sm text-muted-foreground">Add your Ghana mobile money number so your payouts can be sent to the right wallet.</p>
+              </div>
+              {allowSellerBankPayouts !== false && (
+                <div className="rounded-xl border p-4">
+                  <p className="font-medium">Bank Account</p>
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    Use your bank account details to get paid.
+                  </p>
+                </div>
+              )}
+              <Button onClick={() => navigate("/seller/payment-setup")} data-testid="button-open-payout-setup">
+                Open Payout Setup
+              </Button>
+            </CardContent>
+          </Card>
+
+          {/* Listing Plan — only visible when superadmin has enabled seller monetization */}
+          {planSection}
+
+          {socialSection}
+
+          {brandingSection}
+
+          {verificationSection}
 
           <Card data-testid="card-workspace-shortcuts" className="lg:col-span-3">
             <CardHeader>

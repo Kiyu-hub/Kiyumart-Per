@@ -1,4 +1,7 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
+import { useMobileDevice } from "@/hooks/useMobileDevice";
+import { SwipeableRow } from "@/components/mobile/SwipeableRow";
+import { MobileSellerShell, SectionLabel, EmptyState, Spinner, Ico, MI, MTEAL, sellerPalette, shortWhen } from "@/components/mobile/MobileSellerShell";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import DashboardLayout from "@/components/DashboardLayout";
@@ -34,6 +37,7 @@ export default function SellerNotifications() {
   const [, navigate] = useLocation();
   const [selectedNotification, setSelectedNotification] = useState<Notification | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
+  const { isMobile } = useMobileDevice();
 
   const { data: notifications = [], isLoading } = useQuery<Notification[]>({
     queryKey: ["/api/notifications", user?.id],
@@ -113,8 +117,12 @@ export default function SellerNotifications() {
   const handleAction = () => {
     if (!selectedNotification) return;
     setDialogOpen(false);
-    
-    const { metadata, type } = selectedNotification;
+    openTarget(selectedNotification);
+  };
+
+  // Opens the page a notification is about (same routes on desktop and phone).
+  const openTarget = (notification: Notification) => {
+    const { metadata, type } = notification;
 
     switch (type) {
       case "order":
@@ -175,6 +183,64 @@ export default function SellerNotifications() {
         break;
     }
   };
+
+  // ── Phone layout (approved design, 5 Dec 2026) ──
+  if (isMobile) {
+    const p = sellerPalette();
+    const iconFor = (type: string) => ({ order: MI.package, product: MI.bag, delivery: MI.truck, message: MI.message, payout: MI.wallet, payment: MI.wallet, review: MI.star } as Record<string, ReactNode>)[type] || MI.bell;
+    const today = new Date().toDateString();
+    const groups = [
+      { label: "Today", items: notifications.filter((n) => new Date(n.createdAt).toDateString() === today) },
+      { label: "Earlier", items: notifications.filter((n) => new Date(n.createdAt).toDateString() !== today) },
+    ].filter((g) => g.items.length > 0);
+    const unreadCount = notifications.filter((n) => !n.isRead).length;
+    const open = (n: Notification) => {
+      if (!n.isRead) markAsReadMutation.mutate(n.id);
+      setSelectedNotification(n);
+      openTarget(n);
+    };
+    return (
+      <MobileSellerShell title="Notifications" testId="m-seller-notifications">
+        {notifications.length > 0 && (
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "4px 24px 0", minHeight: 32 }}>
+            <span style={{ fontSize: 13, color: p.soft }}>{unreadCount ? `${unreadCount} unread` : "All read"}</span>
+            {unreadCount > 0 && (
+              <button type="button" onClick={() => markAllAsReadMutation.mutate()} data-testid="m-notif-read-all"
+                style={{ border: "none", background: "transparent", color: MTEAL, font: "700 14px inherit", fontFamily: "inherit", cursor: "pointer", padding: 0 }}>Mark all as read</button>
+            )}
+          </div>
+        )}
+        {isLoading ? <Spinner /> : notifications.length === 0 ? (
+          <EmptyState icon={MI.bell} title="No notifications" text="You're all caught up." />
+        ) : (
+          <>
+            {groups.map((g) => (
+              <div key={g.label}>
+                <SectionLabel>{g.label}</SectionLabel>
+                <div style={{ padding: "0 24px" }}>
+                  {g.items.map((n, i) => (
+                    <SwipeableRow key={n.id} rightAction={{ label: "Delete", color: "destructive", icon: <Ico d={MI.trash} size={18} />, onPress: () => deleteNotificationMutation.mutate(n.id) }}>
+                      <button type="button" onClick={() => open(n)} data-testid={`m-notif-${n.id}`}
+                        style={{ width: "100%", display: "flex", gap: 14, padding: "14px 0", border: "none", borderBottom: i === g.items.length - 1 ? "none" : `1px solid ${p.line}`, background: p.bg, textAlign: "left", color: p.ink, cursor: "pointer", fontFamily: "inherit" }}>
+                        <Ico d={iconFor(n.type)} />
+                        <span style={{ flex: 1, minWidth: 0 }}>
+                          <span style={{ display: "block", fontSize: 15, fontWeight: n.isRead ? 500 : 700 }}>{n.title}</span>
+                          <span style={{ display: "block", fontSize: 13, color: p.soft, marginTop: 2, lineHeight: 1.45 }}>{n.message}</span>
+                          <span style={{ display: "block", fontSize: 12, color: p.faint, marginTop: 4 }}>{shortWhen(n.createdAt)}</span>
+                        </span>
+                        <span aria-label={n.isRead ? undefined : "Unread"} style={{ width: 8, height: 8, borderRadius: 4, background: n.isRead ? "transparent" : MTEAL, marginTop: 7, flexShrink: 0 }} />
+                      </button>
+                    </SwipeableRow>
+                  ))}
+                </div>
+              </div>
+            ))}
+            <div style={{ textAlign: "center", marginTop: 16, fontSize: 13, color: p.soft }}>Swipe left on a notification to delete it.</div>
+          </>
+        )}
+      </MobileSellerShell>
+    );
+  }
 
   return (
     <DashboardLayout role="seller">
