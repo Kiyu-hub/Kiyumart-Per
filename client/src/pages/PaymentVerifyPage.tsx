@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import PaymentStatusScreen from "@/components/mobile/PaymentStatusScreen";
 import { useLocation } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import { queryClient } from "@/lib/queryClient";
@@ -111,33 +112,6 @@ export default function PaymentVerifyPage() {
     }
   }, [error, navigate]);
 
-  if (authLoading || isLoading || !reference) {
-    return (
-      <div className="min-h-screen bg-background flex items-center justify-center">
-        <Card className="max-w-md w-full">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Loader2 className="h-5 w-5 animate-spin" />
-              Verifying Payment
-            </CardTitle>
-            <CardDescription>Please wait while we confirm your payment...</CardDescription>
-          </CardHeader>
-        </Card>
-      </div>
-    );
-  }
-
-  return (
-    <div className="min-h-screen bg-background flex items-center justify-center">
-      <Card className="max-w-md w-full">
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <Loader2 className="h-5 w-5 animate-spin" />
-            Verifying Payment
-          </CardTitle>
-          <CardDescription>Please wait while we confirm your payment...</CardDescription>
-        </CardHeader>
-      </Card>
-    </div>
-  );
+  // One clean screen on every device while the payment is confirmed.
+  return <PaymentStatusScreen state="confirming" />;
 }

@@ -15,6 +15,7 @@ import { useToast } from "@/hooks/use-toast";
 import { clearAllPersistedCheckoutCoupons } from "@/lib/checkoutCoupon";
 import { fetchSameOrigin, fetchSameOriginJson, queryClient } from "@/lib/queryClient";
 import { usePlatformSettings } from "@/hooks/usePlatformSettings";
+import PaymentStatusScreen from "@/components/mobile/PaymentStatusScreen";
 import { useMobileDevice } from "@/hooks/useMobileDevice";
 import MobileOrderPlaced from "@/pages/mobile/MobileOrderPlaced";
 
@@ -128,11 +129,14 @@ export default function PaymentSuccess() {
         window.sessionStorage.removeItem("kiyumart.checkout.lastPaidOrderId");
       }
 
-      toast({
-        title: "Payment Successful! 🎉",
-        description: `Order ${order.orderNumber} has been confirmed. You'll receive updates on your order status.`,
-        duration: 5000,
-      });
+      // The phone screen itself says "Payment received", so no extra pop-up there.
+      if (!isMobile) {
+        toast({
+          title: "Payment Successful! 🎉",
+          description: `Order ${order.orderNumber} has been confirmed. You'll receive updates on your order status.`,
+          duration: 5000,
+        });
+      }
 
       // Show browser notification if permitted
       if ("Notification" in window && Notification.permission === "granted") {
@@ -141,7 +145,7 @@ export default function PaymentSuccess() {
           icon: "/logo.png",
         });
       }
-  }, [order, toast]);
+  }, [order, toast, isMobile]);
 
   if (!orderId) {
     return (
@@ -159,6 +163,10 @@ export default function PaymentSuccess() {
         </Card>
       </div>
     );
+  }
+
+  if (isMobile && (isLoading || (!order && !isError))) {
+    return <PaymentStatusScreen state="confirming" />;
   }
 
   if (isLoading) {

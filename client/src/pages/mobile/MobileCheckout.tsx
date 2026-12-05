@@ -282,7 +282,7 @@ export default function MobileCheckout({
         {summaryRow(`Items (${itemCount})`, formatPrice(subtotal))}
         {couponTotal > 0 && summaryRow("Shop coupons", `−${formatPrice(couponTotal)}`, { color: SUB_TEAL })}
         {deliveryRow()}
-        {summaryRow(`Charges (Paystack ${processingPercent}%)`, formatPrice(processingFee))}
+        {summaryRow("Processing fee", formatPrice(processingFee))}
         <div style={{ borderTop: `1px solid ${c.line}`, marginTop: 6, paddingTop: 6 }} />
         {summaryRow("Total to pay now", formatPrice(total), { bold: true })}
       </div>

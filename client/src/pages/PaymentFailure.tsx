@@ -1,6 +1,8 @@
 import { useEffect } from "react";
 import { useLocation } from "wouter";
-import { XCircle, Home, RefreshCw, HelpCircle } from "lucide-react";
+import { XCircle, Home, RefreshCw, HelpCircle, AlertCircle } from "lucide-react";
+import { useMobileDevice } from "@/hooks/useMobileDevice";
+import { SUB_F, SUB_TEAL } from "@/components/mobile/MobileSubpage";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -15,17 +17,12 @@ export default function PaymentFailure() {
   const reason = searchParams.get("reason") || "Payment could not be completed";
   const orderId = searchParams.get("orderId");
 
+  // The technical reason is kept for support (console) but not shown to buyers.
   useEffect(() => {
-    // Show in-app notification only if there's a meaningful reason
-    if (reason && reason !== "Payment could not be completed") {
-      toast({
-        title: "Payment Failed",
-        description: reason,
-        variant: "destructive",
-        duration: 5000,
-      });
-    }
-  }, [reason, toast]);
+    if (reason) console.warn("[payment] not completed:", reason);
+  }, [reason]);
+  void toast;
+  const { isMobile } = useMobileDevice();
 
   const handleRetry = () => {
     if (orderId) {
@@ -36,6 +33,35 @@ export default function PaymentFailure() {
       navigate("/cart");
     }
   };
+
+  if (isMobile) {
+    return (
+      <div
+        data-testid="mobile-payment-not-completed"
+        style={{ minHeight: "100dvh", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", textAlign: "center", padding: "32px 24px", fontFamily: SUB_F }}
+        className="bg-background text-foreground"
+      >
+        <AlertCircle size={56} color="#B26A00" strokeWidth={1.5} aria-hidden="true" />
+        <h1 style={{ fontSize: 22, fontWeight: 700, margin: "18px 0 0" }}>Payment not completed</h1>
+        <p style={{ fontSize: 15, color: "#6B6B6B", margin: "8px 0 0" }}>No money was taken. You can try again.</p>
+        <button
+          type="button"
+          onClick={handleRetry}
+          data-testid="button-retry-payment"
+          style={{ width: "100%", maxWidth: 420, height: 52, marginTop: 28, border: 0, borderRadius: 26, background: SUB_TEAL, color: "#FFFFFF", fontSize: 16, fontWeight: 700, fontFamily: SUB_F, cursor: "pointer" }}
+        >
+          Try again
+        </button>
+        <button
+          type="button"
+          onClick={() => navigate("/")}
+          style={{ marginTop: 10, height: 46, border: 0, background: "transparent", color: SUB_TEAL, fontSize: 15, fontWeight: 600, fontFamily: SUB_F, cursor: "pointer" }}
+        >
+          Continue shopping
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen flex flex-col bg-background">
@@ -49,20 +75,13 @@ export default function PaymentFailure() {
               <XCircle className="h-12 w-12 text-destructive" />
             </div>
             <h1 className="text-3xl font-bold mb-2 text-destructive" data-testid="text-failure-title">
-              Payment Failed
+              Payment not completed
             </h1>
             <p className="text-muted-foreground text-lg">
-              We couldn't process your payment. Please try again.
+              No money was taken. You can try again.
             </p>
           </div>
 
-          {/* Error Details */}
-          <Alert variant="destructive" className="mb-6" data-testid="alert-error">
-            <XCircle className="h-4 w-4" />
-            <AlertDescription className="ml-2">
-              {reason}
-            </AlertDescription>
-          </Alert>
 
           {/* Help Card */}
           <Card className="mb-6">

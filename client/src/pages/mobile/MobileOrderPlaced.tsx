@@ -96,7 +96,7 @@ export default function MobileOrderPlaced({ order, externalMode }: { order: Plac
                     {` · ${DELIVERY_COPY[kinds[index]].title}`}
                   </span>
                 </span>
-                {parcel.orderNumber && <span style={{ fontSize: 13, color: c.faint }}>#{parcel.orderNumber}</span>}
+                {parcel.orderNumber && <span style={{ fontSize: 13, color: c.faint }}>#{String(parcel.orderNumber).replace(/^ORD-/i, "").split("-")[0].slice(-6)}</span>}
                 <ChevronRight size={18} color={c.chev} aria-hidden="true" />
               </span>
             </button>

@@ -24,6 +24,8 @@ export interface InlinePaystackConfig {
   channels?: string[];
   metadata?: Record<string, unknown>;
   onOpen?: () => void;
+  /** Called just before Paystack's window starts opening (it shows its own loader). */
+  onStart?: () => void;
 }
 
 const LOAD_FAILED = "Could not load Paystack payment tools.";
@@ -104,6 +106,7 @@ export class PaystackInlineService {
 
       try {
         popup = new PaystackPop();
+        try { config.onStart?.(); } catch { /* ignore */ }
         transaction = popup.resumeTransaction(config.accessCode, {
           onLoad: () => {
             loaded = true;

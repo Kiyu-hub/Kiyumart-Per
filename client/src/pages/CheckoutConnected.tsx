@@ -16,6 +16,7 @@ import { AlertCircle, ArrowLeft, Package, Bike, Building2, CreditCard, Landmark,
 import AddressMap from "@/components/AddressMap";
 import BuyerProtectionNote from "@/components/BuyerProtectionNote";
 import { useMobileDevice } from "@/hooks/useMobileDevice";
+import PaymentStatusScreen from "@/components/mobile/PaymentStatusScreen";
 import { useSubpageDark } from "@/components/mobile/MobileSubpage";
 import MobileCheckout, { type CheckoutShopGroup } from "@/pages/mobile/MobileCheckout";
 import MobileDeliveryDetails from "@/pages/mobile/MobileDeliveryDetails";
@@ -197,6 +198,10 @@ export default function CheckoutConnected() {
   const [isRestoringCoupon, setIsRestoringCoupon] = useState(false);
   const [isPaymentReviewOpen, setIsPaymentReviewOpen] = useState(false);
   const [isLaunchingInlinePayment, setIsLaunchingInlinePayment] = useState(false);
+  // Phone: a payment that wasn't completed shows a simple sheet instead of a toast.
+  const [mobilePaymentNotCompleted, setMobilePaymentNotCompleted] = useState(false);
+  // True once Paystack's own window is opening; our loading screen steps aside.
+  const [paystackWindowStarted, setPaystackWindowStarted] = useState(false);
   const [isVerifyingInlinePayment, setIsVerifyingInlinePayment] = useState(false);
   const [isRedirectingToSuccess, setIsRedirectingToSuccess] = useState(false);
   // Tracks the pending order created in this session — reused on retries to prevent duplicate orders
@@ -699,6 +704,7 @@ export default function CheckoutConnected() {
           reference: inline.reference,
           accessCode: inline.accessCode,
           channels: inline.channels,
+          onStart: () => setPaystackWindowStarted(true),
           onOpen: () => {
             setIsPaymentReviewOpen(false);
           },
@@ -775,15 +781,20 @@ export default function CheckoutConnected() {
           : isPaystackLoadIssue
             ? "Secure payment is taking longer than expected to open. Please try again in a moment."
             : normalizedMessage || "Failed to initialize payment. Please try again.";
-      setIsPaymentReviewOpen(true);
-      toast({
-        title: wasCancelled ? "Payment Cancelled" : "Payment Initialization Failed",
-        description: friendlyMessage,
-        variant: wasCancelled ? "default" : "destructive",
-      });
+      if (isMobile && !rawMessage.startsWith("401:")) {
+        setMobilePaymentNotCompleted(true);
+      } else {
+        setIsPaymentReviewOpen(true);
+        toast({
+          title: wasCancelled ? "Payment Cancelled" : "Payment Initialization Failed",
+          description: friendlyMessage,
+          variant: wasCancelled ? "default" : "destructive",
+        });
+      }
     } finally {
       setIsLaunchingInlinePayment(false);
       setIsVerifyingInlinePayment(false);
+      setPaystackWindowStarted(false);
       checkoutSubmissionLockedRef.current = false;
     }
   };
@@ -1178,12 +1189,9 @@ export default function CheckoutConnected() {
 
     try {
       await syncCheckoutDetailsToProfile();
-    } catch {
-      toast({
-        title: "Profile update skipped",
-        description: "Your order can continue, but we could not save your checkout details to your profile right now.",
-        variant: "destructive",
-      });
+    } catch (profileError) {
+      // Not something the buyer needs to act on; the order continues.
+      console.warn("[checkout] Could not save checkout details to profile:", profileError);
     }
 
     const sellerId = itemsWithProducts[0]?.product?.sellerId || user?.id;
@@ -1311,7 +1319,24 @@ export default function CheckoutConnected() {
           : null,
       };
     });
+    const mobilePaymentState: "opening" | "confirming" | null =
+      isVerifyingInlinePayment || isRedirectingToSuccess
+        ? "confirming"
+        : (createOrderMutation.isPending || isLaunchingInlinePayment) && !paystackWindowStarted
+          ? "opening"
+          : null;
     return (
+      <>
+      {mobilePaymentState && <PaymentStatusScreen state={mobilePaymentState} isDark={isDarkMobile} />}
+      {!mobilePaymentState && mobilePaymentNotCompleted && (
+        <PaymentStatusScreen
+          state="failed"
+          isDark={isDarkMobile}
+          amountLabel={formatPrice(total)}
+          onRetry={() => { setMobilePaymentNotCompleted(false); void submitCheckoutForInlinePayment(); }}
+          onClose={() => setMobilePaymentNotCompleted(false)}
+        />
+      )}
       <MobileCheckout
         isDark={isDarkMobile}
         details={mobileDetails}
@@ -1327,7 +1352,7 @@ export default function CheckoutConnected() {
         processingFee={processingFee}
         total={total}
         busy={isInlinePaymentBusy || isRedirectingToSuccess}
-        busyLabel={isVerifyingInlinePayment || isRedirectingToSuccess ? "Confirming payment…" : "Opening Paystack…"}
+        busyLabel={isVerifyingInlinePayment || isRedirectingToSuccess ? "Confirming payment…" : "Opening secure payment…"}
         formatPrice={formatPrice}
         onBack={() => navigate("/cart")}
         onEditDetails={() => { setMobileScreen("details"); window.scrollTo(0, 0); }}
@@ -1336,6 +1361,7 @@ export default function CheckoutConnected() {
         onRemoveUnavailable={() => void removeUnavailableItems()}
         removingUnavailable={removingUnavailable}
       />
+      </>
     );
   }
 
