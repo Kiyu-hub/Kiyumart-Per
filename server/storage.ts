@@ -2523,7 +2523,7 @@ export class DbStorage implements IStorage {
     // What KiyuMart recorded on the order when the payment was set up wins: if
     // Paystack was told to split this order's share for this reference, the
     // seller is already paid, whatever a caller passed in.
-    const recordedSplit = (order as any)?.metadata?.paystackSplit;
+    const recordedSplit = (order as any)?.paystackSplit;
     if (
       recordedSplit?.paidBySplit === true &&
       order.paymentReference &&

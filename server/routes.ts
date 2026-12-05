@@ -19684,20 +19684,18 @@ export async function registerRoutes(app: Express): Promise<Server> {
         const splitPaidIds = new Set<string>(
           Array.isArray(paymentPayload?.metadata?.splitOrderIds) ? paymentPayload.metadata.splitOrderIds.map(String) : [],
         );
-        const updatePromises = orders.map((order: any) => {
-          const existingMeta = order?.metadata && typeof order.metadata === "object" ? order.metadata : {};
-          return storage.updateOrder(order.id, {
+        const updatePromises = orders.map((order: any) =>
+          storage.updateOrder(order.id, {
             paymentReference: data.data.reference,
             // Keep payment as pending until verify/webhook confirms completion.
             paymentStatus: "pending",
-            metadata: {
-              ...existingMeta,
-              paystackSplit: splitPaidIds.has(String(order.id))
-                ? { reference: data.data.reference, paidBySplit: true, at: new Date().toISOString() }
-                : { reference: data.data.reference, paidBySplit: false, at: new Date().toISOString() },
+            paystackSplit: {
+              reference: data.data.reference,
+              paidBySplit: splitPaidIds.has(String(order.id)),
+              at: new Date().toISOString(),
             },
-          } as any);
-        });
+          } as any),
+        );
         await Promise.all(updatePromises);
 
         // Payment initialized — logged via logSystemActivity below
@@ -19775,13 +19773,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
                   storage.updateOrder(order.id, {
                     paymentReference: retryData.data.reference,
                     paymentStatus: "pending",
-                    metadata: {
-                      ...(order?.metadata && typeof order.metadata === "object" ? order.metadata : {}),
-                      paystackSplit: {
-                        reference: retryData.data.reference,
-                        paidBySplit: retrySplitIds.has(String(order.id)),
-                        at: new Date().toISOString(),
-                      },
+                    paystackSplit: {
+                      reference: retryData.data.reference,
+                      paidBySplit: retrySplitIds.has(String(order.id)),
+                      at: new Date().toISOString(),
                     },
                   } as any)
                 );

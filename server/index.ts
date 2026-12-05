@@ -895,6 +895,7 @@ app.use(cookieParser());
     // and the shop's business days.
     await db.execute(sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS seller_application jsonb`);
     await db.execute(sql`ALTER TABLE stores ADD COLUMN IF NOT EXISTS business_days jsonb`);
+    await db.execute(sql`ALTER TABLE orders ADD COLUMN IF NOT EXISTS paystack_split jsonb`);
     // Variant FK cascade — orphan variant rows when a product is deleted is
     // a data-integrity bug. Drop the old FK and recreate with ON DELETE CASCADE.
     // Postgres requires this dance because ALTER CONSTRAINT can't change the

@@ -146,6 +146,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/lib/auth";
 import PWAInstallPrompt from "@/components/PWAInstallPrompt";
 import PWAUpdateNotifier from "@/components/PWAUpdateNotifier";
+import SellerMomoGate from "@/components/SellerMomoGate";
 import { MobileBottomTabBar } from "@/components/mobile/MobileBottomTabBar";
 
 function RouteGateLoader() {
@@ -786,6 +787,7 @@ function App() {
               <MobileBottomTabBar />
               <PWAInstallPrompt />
               <PWAUpdateNotifier />
+              <SellerMomoGate />
             </TooltipProvider>
             </JitsiCallProvider>
           </NotificationProvider>

@@ -1339,11 +1339,11 @@ export default function AdminOrders() {
                 </div>
                 <div className="rounded-lg border border-border/50 bg-muted/30 p-3">
                   <p className="font-medium mb-1">Seller Settlement</p>
-                  <p className="text-muted-foreground text-xs">Merchandise subtotal minus commission. Routed automatically to the seller's bank or mobile money account via Paystack at the time of payment if payout setup is verified.</p>
+                  <p className="text-muted-foreground text-xs">Merchandise subtotal minus commission. Paid to the seller's Mobile Money through the Paystack split when they've set up Mobile Money; otherwise paid by transfer once they do.</p>
                 </div>
                 <div className="rounded-lg border border-border/50 bg-muted/30 p-3">
                   <p className="font-medium mb-1">Pending Payout</p>
-                  <p className="text-muted-foreground text-xs">Seller's share held back because their payout setup is incomplete. Goes to "completed" automatically once they verify their bank or mobile money details.</p>
+                  <p className="text-muted-foreground text-xs">Seller's share held back because their payout setup is incomplete. Goes to "completed" automatically once they add their Mobile Money number.</p>
                 </div>
               </div>
               <div className="rounded-lg border border-dashed border-border/50 bg-background/60 px-3 py-2 text-xs text-muted-foreground">

@@ -471,7 +471,7 @@ function SellerDashboardContent() {
 
     toast({
       title: "Payment Setup Required",
-      description: "Complete your momo or bank payout setup before continuing with seller operations.",
+      description: "Add your Mobile Money number to receive your share of every sale.",
     });
     navigate("/seller/payment-setup");
   }, [hasCompletePayoutSetup, isAuthenticated, location, navigate, store, toast, user?.role]);

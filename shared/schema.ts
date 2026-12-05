@@ -577,6 +577,10 @@ export const orders = pgTable("orders", {
   currency: text("currency").default("GHS"),
   paymentStatus: paymentStatusEnum("payment_status").default("pending"),
   paymentReference: text("payment_reference"),
+  // Set when the payment is started: whether Paystack pays this order's seller
+  // through the split for that reference ({ reference, paidBySplit, at }).
+  // The payout code reads it so a split-paid seller is never transferred again.
+  paystackSplit: jsonb("paystack_split"),
   qrCode: text("qr_code"),
   deliveryOtp: varchar("delivery_otp", { length: 6 }),
   pickupOtp: varchar("pickup_otp", { length: 6 }),
