@@ -19526,6 +19526,76 @@ export async function registerRoutes(app: Express): Promise<Server> {
       clearTimeout(timeout);
       timeout = setTimeout(() => controller.abort(), 15000);
 
+      // Card chosen on KiyuMart's own pay sheet: Paystack's secure window shows card only.
+      if (req.body?.channel === "card") {
+        paymentPayload.channels = ["card"];
+      }
+
+      // Mobile Money chosen on KiyuMart's own screens: send the approval prompt
+      // straight to the buyer's phone instead of opening Paystack's window.
+      if (req.body?.momo && typeof req.body.momo === "object") {
+        clearTimeout(timeout);
+        const momoProvider = normalizeGhanaMobileMoneyProvider(req.body.momo.provider);
+        const momoPhone = normalizeGhanaMobileMoneyNumber(req.body.momo.phone);
+        if (!momoProvider || !isValidGhanaMobileMoneyNumber(momoPhone, momoProvider)) {
+          return res.status(400).json({
+            error: "Invalid Mobile Money number",
+            userMessage: "Check the network and the Mobile Money number, then try again.",
+          });
+        }
+        const { startMobileMoneyCharge, checkMobileMoneyCharge } = await import("./momoCharge");
+        // Never two open Mobile Money requests for the same order: approving both
+        // would charge the buyer twice. Wait for the previous one to end first.
+        const openRefs = Array.from(new Set(orders.map((o: any) => String(o.paymentReference || "")).filter((r: string) => r.startsWith("km_momo_"))));
+        for (const ref of openRefs) {
+          const previous = await checkMobileMoneyCharge(paystackSecretKey, ref).catch(() => null);
+          if (previous?.status === "success") {
+            await verifyReferenceAndProcess(ref, req.user!.id);
+            return res.status(400).json({ error: "Order is already paid", userMessage: "This order has already been paid for." });
+          }
+          if (previous && ["pay_offline", "send_otp", "pending", "ongoing"].includes(String(previous.status))) {
+            return res.status(409).json({
+              error: "Mobile Money request still open",
+              userMessage: "Your last payment request is still open on your phone. Approve it, or wait up to 3 minutes for it to expire, then try again.",
+            });
+          }
+        }
+        const charge = await startMobileMoneyCharge({
+          secretKey: paystackSecretKey,
+          payload: paymentPayload,
+          provider: momoProvider,
+          phone: momoPhone,
+        });
+        if (!charge.ok || ["failed"].includes(charge.status)) {
+          console.error("[payments/momo] Paystack refused the charge:", charge.message);
+          return res.status(502).json({
+            error: charge.message || "Mobile Money charge failed",
+            userMessage: "We couldn't send the payment request. Check the number and try again.",
+          });
+        }
+        const momoSplitIds = new Set<string>(
+          charge.splitUsed && Array.isArray(paymentPayload?.metadata?.splitOrderIds)
+            ? paymentPayload.metadata.splitOrderIds.map(String)
+            : [],
+        );
+        await Promise.all(
+          orders.map((order: any) =>
+            storage.updateOrder(order.id, {
+              paymentReference: charge.reference,
+              paymentStatus: "pending",
+              paystackSplit: { reference: charge.reference, paidBySplit: momoSplitIds.has(String(order.id)), at: new Date().toISOString() },
+            } as any),
+          ),
+        );
+        return res.json({
+          momo: true,
+          reference: charge.reference,
+          status: charge.status,
+          orderId: orders[0].id,
+          orderIds: orders.map((o: any) => o.id),
+        });
+      }
+
       try {
         // Create a persistent idempotency key in DB so retries can be correlated and audited
         const idempotencyPayload = {
@@ -19908,6 +19978,50 @@ export async function registerRoutes(app: Express): Promise<Server> {
         error: error.message || "Internal server error",
         userMessage: "An unexpected error occurred while processing your payment. Please try again or contact support."
       });
+    }
+  });
+
+  // Mobile Money on KiyuMart's own screens: the phone screen polls this while the
+  // buyer approves on their phone. On success the payment is processed exactly
+  // as the Paystack window / webhook would (idempotent).
+  app.get("/api/payments/momo/:reference", requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const reference = String(req.params.reference || "");
+      const settings = await storage.getPlatformSettings();
+      const secretKey = resolvePaystackSecretKey(settings as any);
+      if (!secretKey) return res.status(503).json({ error: "Payment gateway not configured" });
+      const { checkMobileMoneyCharge } = await import("./momoCharge");
+      const check = await checkMobileMoneyCharge(secretKey, reference);
+      if (check.buyerId && check.buyerId !== req.user!.id) return res.status(403).json({ error: "Not your payment" });
+      if (check.status === "success") {
+        const result: any = await verifyReferenceAndProcess(reference, req.user!.id);
+        return res.json({ status: "success", orderId: result?.orderId || result?.orderIds?.[0] || null, orderIds: result?.orderIds || [] });
+      }
+      const failed = ["failed", "abandoned", "reversed", "cancelled"].includes(check.status);
+      return res.json({ status: failed ? "failed" : check.status, displayText: check.displayText });
+    } catch (error: any) {
+      console.error("[payments/momo] status check failed:", error?.message || error);
+      return res.json({ status: "pending" });
+    }
+  });
+
+  app.post("/api/payments/momo/:reference/otp", requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const reference = String(req.params.reference || "");
+      const otp = String(req.body?.otp || "").replace(/\s/g, "");
+      if (!/^\d{4,8}$/.test(otp)) return res.status(400).json({ userMessage: "Enter the code you received." });
+      const settings = await storage.getPlatformSettings();
+      const secretKey = resolvePaystackSecretKey(settings as any);
+      if (!secretKey) return res.status(503).json({ error: "Payment gateway not configured" });
+      const { checkMobileMoneyCharge, submitMobileMoneyOtp } = await import("./momoCharge");
+      const owner = await checkMobileMoneyCharge(secretKey, reference);
+      if (owner.buyerId && owner.buyerId !== req.user!.id) return res.status(403).json({ error: "Not your payment" });
+      const submitted = await submitMobileMoneyOtp(secretKey, reference, otp);
+      if (!submitted.ok) return res.status(400).json({ userMessage: "That code didn't work. Check it and try again." });
+      return res.json({ status: submitted.status });
+    } catch (error: any) {
+      console.error("[payments/momo] otp failed:", error?.message || error);
+      return res.status(502).json({ userMessage: "We couldn't confirm the code. Please try again." });
     }
   });
 

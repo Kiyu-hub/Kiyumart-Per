@@ -17,6 +17,7 @@ import AddressMap from "@/components/AddressMap";
 import BuyerProtectionNote from "@/components/BuyerProtectionNote";
 import { useMobileDevice } from "@/hooks/useMobileDevice";
 import PaymentStatusScreen from "@/components/mobile/PaymentStatusScreen";
+import { PayMethodSheet, MomoNumberScreen, MomoApproveScreen, type MomoProvider } from "@/components/mobile/MobilePayScreens";
 import { useSubpageDark } from "@/components/mobile/MobileSubpage";
 import MobileCheckout, { type CheckoutShopGroup } from "@/pages/mobile/MobileCheckout";
 import MobileDeliveryDetails from "@/pages/mobile/MobileDeliveryDetails";
@@ -202,6 +203,11 @@ export default function CheckoutConnected() {
   const [mobilePaymentNotCompleted, setMobilePaymentNotCompleted] = useState(false);
   // True once Paystack's own window is opening; our loading screen steps aside.
   const [paystackWindowStarted, setPaystackWindowStarted] = useState(false);
+  // Phone: paying on KiyuMart's own screens (approved proposal 2, 5 Dec 2026).
+  const [mobilePayStep, setMobilePayStep] = useState<null | "choose" | "number">(null);
+  const [momoSession, setMomoSession] = useState<{ reference: string; phone: string; status: string } | null>(null);
+  const [momoError, setMomoError] = useState("");
+  const paymentChoiceRef = useRef<null | { method: "card" } | { method: "momo"; provider: MomoProvider; phone: string }>(null);
   const [isVerifyingInlinePayment, setIsVerifyingInlinePayment] = useState(false);
   const [isRedirectingToSuccess, setIsRedirectingToSuccess] = useState(false);
   // Tracks the pending order created in this session — reused on retries to prevent duplicate orders
@@ -663,6 +669,33 @@ export default function CheckoutConnected() {
     removePersistedCheckoutCoupon(user?.id, sellerId);
   };
 
+  // Everything that happens once a payment is confirmed (Paystack window or
+  // Mobile Money on our own screens): clear checkout state and go to success.
+  const finishPaidCheckout = (resolvedOrderId: string) => {
+    // Clear the pending order ref on success
+    pendingOrderRef.current = null;
+    clearPersistedCheckoutCoupon(user?.id);
+    if (checkoutDraftStorageKey && typeof window !== "undefined") {
+      window.localStorage.removeItem(checkoutDraftStorageKey);
+    }
+    if (typeof window !== "undefined") {
+      window.sessionStorage.setItem(LAST_PAID_ORDER_STORAGE_KEY, resolvedOrderId);
+    }
+    setIsPaymentReviewOpen(false);
+    setIsRedirectingToSuccess(true);
+    // Remove only what was bought; unticked items stay in the cart.
+    const purchasedCartIds = new Set(cartItems.map((item) => item.id));
+    queryClient.setQueryData(["/api/cart"], allCartItems.filter((item) => !purchasedCartIds.has(item.id)));
+    clearExcludedCartIds(user?.id);
+    navigate(`/payment/success?orderId=${resolvedOrderId}`);
+    purchasedCartIds.forEach((cartId) => {
+      void fetchSameOrigin(`/api/cart/${encodeURIComponent(cartId)}`, { method: "DELETE", credentials: "include" }).catch(() => {});
+    });
+    void queryClient.invalidateQueries({ queryKey: ["/api/cart"] });
+    void queryClient.invalidateQueries({ queryKey: ["/api/orders"] });
+    void queryClient.invalidateQueries({ queryKey: [`/api/orders/${resolvedOrderId}`] });
+  };
+
   const initializeAndPay = async (data: { id?: string; checkoutSessionId?: string; isMultiVendor?: boolean; orderIds?: string[] }) => {
     try {
       // Store the order reference so retries can reuse it without creating a new order
@@ -675,15 +708,32 @@ export default function CheckoutConnected() {
         };
       }
 
-      const paymentPayload = data.isMultiVendor && data.checkoutSessionId
-        ? { checkoutSessionId: data.checkoutSessionId, orderIds: data.orderIds, inline: true }
-        : { orderId: data.id, inline: true };
+      const choice = paymentChoiceRef.current;
+      const paymentPayload = {
+        ...(data.isMultiVendor && data.checkoutSessionId
+          ? { checkoutSessionId: data.checkoutSessionId, orderIds: data.orderIds, inline: true }
+          : { orderId: data.id, inline: true }),
+        ...(choice?.method === "momo"
+          ? { momo: { provider: choice.provider, phone: choice.phone }, forceRetry: true }
+          : choice?.method === "card"
+            ? { channel: "card", forceRetry: true }
+            : {}),
+      };
 
       const paymentData = await fetchSameOriginJson<InlinePaymentInitializeResponse>("/api/payments/initialize", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(paymentPayload),
       });
+
+      // Mobile Money on our own screens: the request is on the buyer's phone now.
+      if ((paymentData as any)?.momo && (paymentData as any)?.reference) {
+        const momoChoice = choice as { method: "momo"; phone: string };
+        setMomoError("");
+        setMobilePayStep(null);
+        setMomoSession({ reference: String((paymentData as any).reference), phone: momoChoice.phone, status: String((paymentData as any).status || "pay_offline") });
+        return;
+      }
 
       const inline = paymentData.inline;
       if (!inline?.publicKey || !inline.reference || !inline.amount) {
@@ -744,28 +794,7 @@ export default function CheckoutConnected() {
         throw new Error(verification.message || "Payment could not be confirmed.");
       }
 
-      // Clear the pending order ref on success
-      pendingOrderRef.current = null;
-      clearPersistedCheckoutCoupon(user?.id);
-      if (checkoutDraftStorageKey && typeof window !== "undefined") {
-        window.localStorage.removeItem(checkoutDraftStorageKey);
-      }
-      if (typeof window !== "undefined") {
-        window.sessionStorage.setItem(LAST_PAID_ORDER_STORAGE_KEY, resolvedOrderId);
-      }
-      setIsPaymentReviewOpen(false);
-      setIsRedirectingToSuccess(true);
-      // Remove only what was bought; unticked items stay in the cart.
-      const purchasedCartIds = new Set(cartItems.map((item) => item.id));
-      queryClient.setQueryData(["/api/cart"], allCartItems.filter((item) => !purchasedCartIds.has(item.id)));
-      clearExcludedCartIds(user?.id);
-      navigate(`/payment/success?orderId=${resolvedOrderId}`);
-      purchasedCartIds.forEach((cartId) => {
-        void fetchSameOrigin(`/api/cart/${encodeURIComponent(cartId)}`, { method: "DELETE", credentials: "include" }).catch(() => {});
-      });
-      void queryClient.invalidateQueries({ queryKey: ["/api/cart"] });
-      void queryClient.invalidateQueries({ queryKey: ["/api/orders"] });
-      void queryClient.invalidateQueries({ queryKey: [`/api/orders/${resolvedOrderId}`] });
+      finishPaidCheckout(resolvedOrderId);
     } catch (error: any) {
       const rawMessage = String(error?.message || "");
       const normalizedMessage = rawMessage.replace(/^\d+:\s*/, "").trim();
@@ -781,7 +810,11 @@ export default function CheckoutConnected() {
           : isPaystackLoadIssue
             ? "Secure payment is taking longer than expected to open. Please try again in a moment."
             : normalizedMessage || "Failed to initialize payment. Please try again.";
-      if (isMobile && !rawMessage.startsWith("401:")) {
+      if (isMobile && paymentChoiceRef.current?.method === "momo" && !rawMessage.startsWith("401:")) {
+        // Stay on the number screen with a plain message.
+        setMomoError(String(error?.userMessage || "") || "We couldn't send the payment request. Check the number and try again.");
+        setMobilePayStep("number");
+      } else if (isMobile && !rawMessage.startsWith("401:")) {
         setMobilePaymentNotCompleted(true);
       } else {
         setIsPaymentReviewOpen(true);
@@ -1319,12 +1352,20 @@ export default function CheckoutConnected() {
           : null,
       };
     });
+    const payingByMomo = paymentChoiceRef.current?.method === "momo";
     const mobilePaymentState: "opening" | "confirming" | null =
       isVerifyingInlinePayment || isRedirectingToSuccess
         ? "confirming"
-        : (createOrderMutation.isPending || isLaunchingInlinePayment) && !paystackWindowStarted
+        : (createOrderMutation.isPending || isLaunchingInlinePayment) && !paystackWindowStarted && !payingByMomo
           ? "opening"
           : null;
+    const startMobilePay = async () => {
+      if (isInlinePaymentBusy) return;
+      const ok = await validateCheckoutBeforePayment();
+      if (ok === false) return;
+      setMobilePaymentNotCompleted(false);
+      setMobilePayStep("choose");
+    };
     return (
       <>
       {mobilePaymentState && <PaymentStatusScreen state={mobilePaymentState} isDark={isDarkMobile} />}
@@ -1333,8 +1374,49 @@ export default function CheckoutConnected() {
           state="failed"
           isDark={isDarkMobile}
           amountLabel={formatPrice(total)}
-          onRetry={() => { setMobilePaymentNotCompleted(false); void submitCheckoutForInlinePayment(); }}
+          onRetry={() => { setMobilePaymentNotCompleted(false); setMobilePayStep("choose"); }}
           onClose={() => setMobilePaymentNotCompleted(false)}
+        />
+      )}
+      {!mobilePaymentState && mobilePayStep === "choose" && (
+        <PayMethodSheet
+          isDark={isDarkMobile}
+          amountLabel={formatPrice(total)}
+          onClose={() => setMobilePayStep(null)}
+          onMobileMoney={() => { setMomoError(""); setMobilePayStep("number"); }}
+          onCard={() => {
+            paymentChoiceRef.current = { method: "card" };
+            setMobilePayStep(null);
+            void submitCheckoutForInlinePayment();
+          }}
+        />
+      )}
+      {!mobilePaymentState && mobilePayStep === "number" && !momoSession && (
+        <MomoNumberScreen
+          isDark={isDarkMobile}
+          amountLabel={formatPrice(total)}
+          initialNumber={(paymentChoiceRef.current as any)?.phone || mobileDetails?.phone || ""}
+          initialNetwork={(paymentChoiceRef.current as any)?.provider || ""}
+          busy={isInlinePaymentBusy}
+          error={momoError}
+          onBack={() => setMobilePayStep("choose")}
+          onPay={(provider, phone) => {
+            paymentChoiceRef.current = { method: "momo", provider, phone };
+            setMomoError("");
+            void submitCheckoutForInlinePayment();
+          }}
+        />
+      )}
+      {!mobilePaymentState && momoSession && (
+        <MomoApproveScreen
+          isDark={isDarkMobile}
+          reference={momoSession.reference}
+          phone={momoSession.phone}
+          initialStatus={momoSession.status}
+          amountLabel={formatPrice(total)}
+          onPaid={(orderId) => { setMomoSession(null); paymentChoiceRef.current = null; finishPaidCheckout(orderId); }}
+          onFailed={() => { setMomoSession(null); setMobilePaymentNotCompleted(true); }}
+          onChangeNumber={() => { setMomoSession(null); setMobilePayStep("number"); }}
         />
       )}
       <MobileCheckout
@@ -1356,7 +1438,7 @@ export default function CheckoutConnected() {
         formatPrice={formatPrice}
         onBack={() => navigate("/cart")}
         onEditDetails={() => { setMobileScreen("details"); window.scrollTo(0, 0); }}
-        onPay={() => void submitCheckoutForInlinePayment()}
+        onPay={() => void startMobilePay()}
         unavailableCount={unavailableCartItems.length}
         onRemoveUnavailable={() => void removeUnavailableItems()}
         removingUnavailable={removingUnavailable}
