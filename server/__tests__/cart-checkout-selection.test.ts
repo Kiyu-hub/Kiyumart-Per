@@ -53,7 +53,7 @@ async function main() {
   check(near(couponDiscountFor({ discountType: "fixed", discountValue: "999" }, 100), 100), "fixed coupon is capped at the shop subtotal");
   const s = summarizeCart({ lines, couponDiscount: coupon, feePercent: 1.95 });
   check(near(s.itemsOriginal, 2590) && near(s.discounts, 490), "items and discounts");
-  check(near(s.fee, 1975 * 0.0195 / 0.9805), "Paystack charge uses server gross-up");
+  check(near(s.fee, Math.ceil(1975 * 0.0195 / 0.9805 * 100) / 100), "Paystack charge uses server gross-up, rounded up to the pesewa");
   check(near(s.total - s.fee, 1975), "total = items − coupon + charges");
   check(near(s.fee, computeExactProcessingFee(1975, 0.0195)), "same helper as checkout");
   console.log("shop coupons (one per shop, only that shop's items)");
@@ -63,7 +63,7 @@ async function main() {
   const shopA = 560 + 690, shopB = 850;
   const offA = couponDiscountFor({ discountType: "percentage", discountValue: "10" }, shopA);
   const offB = couponDiscountFor({ discountType: "fixed", discountValue: "50" }, shopB);
-  const both = summarizeCart({ lines, couponDiscount: offA + offB, feePercent: 1.95 });
+  const both = summarizeCart({ lines, couponDiscount: offA + offB, feePercent: 1.95, shopBases: [shopA - offA, shopB - offB] });
   check(near(offA, 125) && near(offB, 50), "each coupon computed on its own shop");
   check(near(shopA - offA, 1125) && near(shopB - offB, 800), "each shop keeps its own net (A 1,125 / B 800)");
   const perShopFee = computeExactProcessingFee(shopA - offA, 0.0195) + computeExactProcessingFee(shopB - offB, 0.0195);

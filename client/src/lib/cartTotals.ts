@@ -17,7 +17,8 @@ export function resolveProcessingFeePercent(value: unknown): number {
 export function computeExactProcessingFee(chargeableBase: number, feeRate: number): number {
   const base = Math.max(0, chargeableBase);
   if (base <= 0 || feeRate <= 0 || feeRate >= 1) return 0;
-  return (base * feeRate) / (1 - feeRate);
+  // Rounded up to the pesewa, same as the server (covers Paystack's fee exactly).
+  return Math.ceil(((base * feeRate) / (1 - feeRate)) * 100 - 1e-6) / 100;
 }
 
 export interface CouponLike {
@@ -39,9 +40,12 @@ export interface CartSummaryInput {
   couponDiscount: number;
   deliveryFee?: number;
   feePercent: number;
+  /** Each shop's amount after its own coupon (and delivery). The server charges
+   *  Paystack's fee per shop, rounded up, so the cart adds it up the same way. */
+  shopBases?: number[];
 }
 
-export function summarizeCart({ lines, couponDiscount, deliveryFee = 0, feePercent }: CartSummaryInput) {
+export function summarizeCart({ lines, couponDiscount, deliveryFee = 0, feePercent, shopBases }: CartSummaryInput) {
   const itemsNet = lines.reduce((t, l) => t + l.price * l.quantity, 0);
   const itemsOriginal = lines.reduce((t, l) => {
     const was = l.originalPrice && l.originalPrice > l.price ? l.originalPrice : l.price;
@@ -49,7 +53,9 @@ export function summarizeCart({ lines, couponDiscount, deliveryFee = 0, feePerce
   }, 0);
   const coupon = Math.min(Math.max(0, couponDiscount), itemsNet);
   const base = itemsNet - coupon + Math.max(0, deliveryFee);
-  const fee = computeExactProcessingFee(base, feePercent / 100);
+  const fee = shopBases && shopBases.length > 0
+    ? shopBases.reduce((sum, shopBase) => sum + computeExactProcessingFee(shopBase, feePercent / 100), 0)
+    : computeExactProcessingFee(base, feePercent / 100);
   return {
     itemCount: lines.reduce((t, l) => t + l.quantity, 0),
     itemsOriginal,

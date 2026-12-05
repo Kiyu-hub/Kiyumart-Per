@@ -6492,7 +6492,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         ? processingFeePercent / 100
         : 0.0195;
       const processingFee = serverSubtotal > 0 && processingFeeRate > 0
-        ? serverSubtotal * processingFeeRate / (1 - processingFeeRate)
+        ? Math.ceil((serverSubtotal * processingFeeRate / (1 - processingFeeRate)) * 100 - 1e-6) / 100
         : 0;
       const finalTotal = serverSubtotal + processingFee;
 
@@ -10762,7 +10762,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
         if (normalizedBase <= 0 || processingFeeRate <= 0 || processingFeeRate >= 1) {
           return 0;
         }
-        return normalizedBase * processingFeeRate / (1 - processingFeeRate);
+        // Rounded UP to the pesewa: Paystack rounds its fee up, so rounding to the
+        // nearest pesewa could leave KiyuMart 1 pesewa short per order.
+        return Math.ceil((normalizedBase * processingFeeRate / (1 - processingFeeRate)) * 100 - 1e-6) / 100;
       };
       const primaryStoreForSingleStore =
         !platformIsMultiVendor && platformSettings?.primaryStoreId
@@ -17342,7 +17344,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const processingFeeRate = Number.isFinite(processingFeePercent) && processingFeePercent < 100
         ? processingFeePercent / 100 : 0.0195;
       const processingFee = serverSubtotal > 0 && processingFeeRate > 0
-        ? serverSubtotal * processingFeeRate / (1 - processingFeeRate) : 0;
+        ? Math.ceil((serverSubtotal * processingFeeRate / (1 - processingFeeRate)) * 100 - 1e-6) / 100 : 0;
       const finalTotal = serverSubtotal + processingFee;
 
       const keyPair = resolvePaystackKeyPair(platformSettings as any);

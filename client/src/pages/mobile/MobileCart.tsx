@@ -290,7 +290,12 @@ export function MobileCart({ cartItems, isLoading, onQuantityChange, onRemoveIte
     originalPrice: parseFloat(i.originalPrice || "") || null,
     quantity: i.quantity,
   }));
-  const sum = summarizeCart({ lines: selectedLines, couponDiscount: couponOff, feePercent });
+  const sum = summarizeCart({
+    lines: selectedLines,
+    couponDiscount: couponOff,
+    feePercent,
+    shopBases: sellerIds.map((sid) => Math.max(0, shopSubtotal(sid) - couponOffFor(sid))).filter((b) => b > 0),
+  });
 
   const shops = sellerIds.map((sid, idx) => {
     const store = storeQueries[idx]?.data;

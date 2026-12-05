@@ -18,7 +18,7 @@ interface PlatformSettings {
 function computeExactProcessingFee(chargeableBase: number, feeRate: number) {
   const normalizedBase = Math.max(0, chargeableBase);
   if (normalizedBase <= 0 || feeRate <= 0 || feeRate >= 1) return 0;
-  return normalizedBase * feeRate / (1 - feeRate);
+  return Math.ceil((normalizedBase * feeRate / (1 - feeRate)) * 100 - 1e-6) / 100;
 }
 
 export default function Checkout() {

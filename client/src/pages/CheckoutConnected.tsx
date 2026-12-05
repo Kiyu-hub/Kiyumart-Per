@@ -145,7 +145,7 @@ function isInGhana(lat: number, lng: number) {
 function computeExactProcessingFee(chargeableBase: number, feeRate: number) {
   const normalizedBase = Math.max(0, chargeableBase);
   if (normalizedBase <= 0 || feeRate <= 0 || feeRate >= 1) return 0;
-  return normalizedBase * feeRate / (1 - feeRate);
+  return Math.ceil((normalizedBase * feeRate / (1 - feeRate)) * 100 - 1e-6) / 100;
 }
 
 const CHECKOUT_DRAFT_STORAGE_PREFIX = "kiyumart.checkout.draft";
@@ -1003,7 +1003,23 @@ export default function CheckoutConnected() {
   const discountedSubtotal = Math.max(0, subtotal - couponDiscount);
   const processingFeePercent = Number(settings?.processingFeePercent ?? "1.95");
   const processingFeeRate = Number.isFinite(processingFeePercent) ? processingFeePercent / 100 : 0.0195;
-  const processingFee = computeExactProcessingFee(discountedSubtotal + deliveryFee, processingFeeRate);
+  // The server charges Paystack's fee per shop order (each rounded up to the
+  // pesewa), so add it up per shop here too: the total shown is what's charged.
+  const shopDeliveryFee = (sellerId: string) => {
+    const choice = choiceForShop(sellerId);
+    return choice.method === "rider" || (!isExternalRiderSystemEnabled && choice.method === "bus") ? deliveryFeePerShop : 0;
+  };
+  const processingFee = cartSellerIds.length > 0
+    ? cartSellerIds.reduce(
+        (sum, sellerId) =>
+          sum +
+          computeExactProcessingFee(
+            Math.max(0, sellerSubtotalOf(sellerId) - (couponDiscountBySeller.get(sellerId) || 0)) + shopDeliveryFee(sellerId),
+            processingFeeRate,
+          ),
+        0,
+      )
+    : computeExactProcessingFee(discountedSubtotal + deliveryFee, processingFeeRate);
   const total = discountedSubtotal + deliveryFee + processingFee;
   const isInlinePaymentBusy =
     createOrderMutation.isPending || isLaunchingInlinePayment || isVerifyingInlinePayment;
