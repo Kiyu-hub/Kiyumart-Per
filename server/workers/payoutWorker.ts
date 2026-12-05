@@ -221,8 +221,20 @@ export async function runPayoutWorker(io?: any) {
             continue;
           }
 
-          // Initiate transfer
-          const amountKobo = Math.round(parseFloat(payout.amount) * 100);
+          // Initiate transfer. Paystack charges KiyuMart GH₵1 per Mobile Money
+          // transfer (GH₵8 to a bank); the seller bears it, so it comes off the
+          // amount sent and KiyuMart never pays it. Split payouts never get here.
+          const shareKobo = Math.round(parseFloat(payout.amount) * 100);
+          const feeKobo = Math.round(
+            (Number.isFinite(parseFloat(String(payoutBankDetails.transferFee)))
+              ? parseFloat(String(payoutBankDetails.transferFee))
+              : store.payoutType === 'mobile_money' ? 1 : 8) * 100,
+          );
+          const amountKobo = shareKobo - Math.max(0, feeKobo);
+          if (amountKobo <= 0) {
+            console.warn(`[PAYOUT-WORKER] Payout ${payout.id} is too small to cover the transfer fee; holding it`);
+            continue;
+          }
           const transferRes = await paystackService.initiateTransfer({
             amountKobo,
             recipient: recipientCode,
@@ -233,6 +245,9 @@ export async function runPayoutWorker(io?: any) {
 
           await storage.updateSellerPayoutDetails(payout.id, {
             transferReference: transferReference || payout.reference,
+            sellerShare: (shareKobo / 100).toFixed(2),
+            transferFeeDeducted: (Math.max(0, feeKobo) / 100).toFixed(2),
+            amountSent: (amountKobo / 100).toFixed(2),
             transferCode: transferRes?.data?.transfer_code,
             transferStatus: transferStatus || 'requested',
             recipientCode,
