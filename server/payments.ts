@@ -54,11 +54,43 @@ export async function notifySellerSettlementSuccess(
   }
 }
 
+export function readPaystackMetadata(raw: any): any {
+  if (raw && typeof raw === "object") return raw;
+  if (typeof raw === "string" && raw.trim()) {
+    try {
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === "object" ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+  return {};
+}
+
+export function isTruthyFlag(value: any): boolean {
+  return value === true || value === 1 || ["true", "1", "yes"].includes(String(value ?? "").trim().toLowerCase());
+}
+
+export function readOrderIdList(value: any): string[] {
+  let list: any = value;
+  if (typeof list === "string") {
+    const text = list.trim();
+    if (!text) return [];
+    try {
+      list = JSON.parse(text);
+    } catch {
+      list = text.split(",");
+    }
+  }
+  if (!Array.isArray(list)) return [];
+  return list.map((id: any) => String(id ?? "").trim()).filter(Boolean);
+}
+
 export async function processPaystackChargeSuccess(eventData: any, storage: any, io: any) {
   // eventData is expected to be Paystack `data` payload (data.data in webhook)
   try {
     const reference = eventData.reference;
-    const metadata = eventData.metadata || {};
+    const metadata = readPaystackMetadata(eventData.metadata);
 
     // Idempotency: if transaction already exists and completed, do nothing
     const existingTransaction = await storage.getTransactionByReference(reference);
@@ -66,12 +98,15 @@ export async function processPaystackChargeSuccess(eventData: any, storage: any,
       return { message: 'Transaction already processed', reference };
     }
 
-    const isMultiVendor = !!metadata.isMultiVendor || (Array.isArray(metadata.orderIds) && metadata.orderIds.length > 0);
+    // Paystack can send metadata values back as text ("false", "[...]"), so read
+    // them carefully. A payment counts as multi-shop only when it carries order IDs.
+    const metaOrderIds = readOrderIdList(metadata.orderIds);
+    const isMultiVendor = metaOrderIds.length > 0 && (metaOrderIds.length > 1 || !metadata.orderId || isTruthyFlag(metadata.isMultiVendor));
 
     let orders: any[] = [];
 
     if (isMultiVendor) {
-      const orderIds: string[] = (metadata.orderIds || []).filter(Boolean);
+      const orderIds: string[] = metaOrderIds;
       if (orderIds.length === 0) throw new Error('No order IDs in multi-vendor webhook metadata');
       // Fetch each order by ID individually to avoid loading the full table
       const fetched = await Promise.all(orderIds.map((id: string) => storage.getOrder(id).catch(() => null)));
@@ -81,7 +116,7 @@ export async function processPaystackChargeSuccess(eventData: any, storage: any,
         throw new Error('No orders found for multi-vendor webhook');
       }
     } else {
-      const orderId = metadata.orderId;
+      const orderId = metadata.orderId || metaOrderIds[0];
       if (!orderId) throw new Error('Missing orderId in webhook metadata');
       const order = await storage.getOrder(orderId);
       if (!order) throw new Error('Order not found');

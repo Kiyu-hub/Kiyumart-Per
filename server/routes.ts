@@ -19958,7 +19958,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // Determine payment mode based on platform configuration + tolerant metadata parsing
       // Platform setting has higher authority — if platform is single-store, treat payment as single-vendor.
       const platformIsMultiVendor = !!settings.isMultiVendor;
-      const rawMeta = data.data.metadata || {};
+      const { readPaystackMetadata } = await import("./payments");
+      data.data.metadata = readPaystackMetadata(data.data.metadata);
+      const rawMeta = data.data.metadata;
 
       const metaIsMultiVendorRaw = rawMeta.isMultiVendor;
       const metaIsMultiVendor = metaIsMultiVendorRaw === true || (typeof metaIsMultiVendorRaw === 'string' && ['true','1'].includes(metaIsMultiVendorRaw.toLowerCase()));
@@ -20083,6 +20085,21 @@ export async function registerRoutes(app: Express): Promise<Server> {
           isMultiVendor,
           orderCount: orders.length,
           message: "Order already paid",
+        };
+      }
+
+      // Not paid yet (e.g. buyer closed the Paystack window): report it and write
+      // nothing, so a later real payment for the same reference goes through cleanly.
+      if (String(data.data.status || "").toLowerCase() !== "success") {
+        return {
+          transaction: null,
+          verified: false,
+          paystackStatus: data.data.status || "unknown",
+          orderId: primaryOrder.id,
+          orderIds: orders.map((o: any) => o.id),
+          isMultiVendor,
+          orderCount: orders.length,
+          message: "Payment not completed yet",
         };
       }
 
@@ -20496,6 +20513,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // Handle different webhook events
       if (event.event === 'charge.success') {
         const data = event.data;
+        if (data) {
+          const { readPaystackMetadata } = await import("./payments");
+          data.metadata = readPaystackMetadata(data.metadata);
+        }
         const reference = data?.reference;
         try {
           // Attempt to find an idempotency key correlated to this reference
