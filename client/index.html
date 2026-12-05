@@ -11,7 +11,7 @@
       (function () {
         try {
           var t = localStorage.getItem("theme");
-          if (t !== "dark" && t !== "light") t = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+          if (t !== "dark" && t !== "light") t = "light"; // light by default; a saved choice wins
           document.documentElement.classList.toggle("dark", t === "dark");
           document.documentElement.style.colorScheme = t;
         } catch (e) {}
