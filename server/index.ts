@@ -66,6 +66,10 @@ app.use((req, res, next) => {
       path.startsWith("/api/presence") ||
       path === "/api/auth/me";
 
+    // A signed-out visitor's "am I signed in?" check answers 401 by design. It is
+    // not an error, so keep it out of the log (it filled Render's log in red).
+    if (path === "/api/auth/me" && res.statusCode === 401 && !verboseApiLogs) return;
+
     // Keep errors visible, but suppress high-frequency successful polling logs by default.
     if (!isApiPath && !isErrorStatus) return;
     if (isApiPath && !verboseApiLogs && !isErrorStatus) {
@@ -971,6 +975,7 @@ app.use(cookieParser());
   });
   server.listen(port, host, () => {
     log(`serving on ${host}:${port}`);
+    startKeepAwakePing();
   });
 
   // Seed default role features and footer defaults in the background so they never
@@ -1278,3 +1283,29 @@ process.on("SIGINT", () => {
   console.info("[SHUTDOWN] SIGINT received — shutting down gracefully");
   setTimeout(() => process.exit(0), 8000).unref();
 });
+
+
+/**
+ * Render's free plan puts the server to sleep after 15 minutes without outside
+ * requests, which also stops the background workers (payouts, auto-cancel,
+ * reminders). GitHub's scheduled ping proved unreliable (hours between runs),
+ * so the server pings its own public address every 10 minutes. The request goes
+ * out through Render's front door, so it counts as a visit. Turn off with
+ * KEEP_AWAKE=false (e.g. after moving to a paid, always-on plan).
+ */
+function startKeepAwakePing() {
+  const publicUrl = String(process.env.RENDER_EXTERNAL_URL || process.env.KEEP_AWAKE_URL || "").trim().replace(/\/$/, "");
+  if (!publicUrl || process.env.NODE_ENV !== "production") return;
+  if (String(process.env.KEEP_AWAKE || "").toLowerCase() === "false") return;
+  const intervalMs = 10 * 60 * 1000;
+  const ping = async () => {
+    try {
+      const response = await fetch(`${publicUrl}/api/health?keepalive=1`, { signal: AbortSignal.timeout(30000) });
+      if (!response.ok) console.warn(`[KEEP-AWAKE] Health ping answered ${response.status}`);
+    } catch (error: any) {
+      console.warn("[KEEP-AWAKE] Health ping failed:", error?.message || error);
+    }
+  };
+  setInterval(ping, intervalMs).unref?.();
+  console.log(`[KEEP-AWAKE] Pinging ${publicUrl}/api/health every 10 minutes so the server doesn't sleep`);
+}
