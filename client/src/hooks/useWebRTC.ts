@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
-import { io, Socket } from 'socket.io-client';
+import type { Socket } from "socket.io-client";
+import { connectRealtime } from "@/lib/realtimeSocket";
 
 const RTC_CONFIG: RTCConfiguration = {
   iceServers: [
@@ -31,7 +32,7 @@ export function useWebRTC({ isInitiator, targetUserId, onCallEnd, onIncomingCall
   useEffect(() => {
     const token = document.cookie.split('; ').find(row => row.startsWith('token='))?.split('=')[1];
     
-    const socket = io({
+    const socket = connectRealtime({
       auth: { token }
     });
 

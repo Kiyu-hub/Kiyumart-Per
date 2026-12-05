@@ -3,7 +3,8 @@ import { useEffect, useMemo, useState } from "react";
 import { useLocation, useRoute } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/lib/auth";
-import { io, type Socket } from "socket.io-client";
+import type { Socket } from "socket.io-client";
+import { connectRealtime } from "@/lib/realtimeSocket";
 
 // Bolt-Food-style mobile order tracking page.
 // Brand color = KiyuMart TEAL. Layout mirrors Bolt Food's order screen:
@@ -133,7 +134,7 @@ export default function MobileFoodOrderTracking() {
   // Socket subscription for live status updates from the order state machine.
   useEffect(() => {
     if (!user?.id || !orderId) return;
-    const socket: Socket = io({ withCredentials: true });
+    const socket: Socket = connectRealtime({ withCredentials: true });
     socket.on('connect', () => { socket.emit('join', user.id); });
     const refresh = () => refetch();
     socket.on('order_status_changed', refresh);

@@ -1,7 +1,8 @@
 import { useEffect, useState, useRef } from "react";
 import { useLocation } from "wouter";
 import { useQuery } from "@tanstack/react-query";
-import { io, Socket } from "socket.io-client";
+import type { Socket } from "socket.io-client";
+import { connectRealtime } from "@/lib/realtimeSocket";
 import { useAuth } from "@/lib/auth";
 import { Loader2, ArrowLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -86,7 +87,7 @@ export default function LiveTracking() {
   useEffect(() => {
     if (!user || !orderId) return;
 
-    const socket = io({
+    const socket = connectRealtime({
       auth: { userId: user.id }
     });
 

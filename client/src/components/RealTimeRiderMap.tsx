@@ -49,7 +49,8 @@ import {
   Loader2,
   Send
 } from "lucide-react";
-import { io, Socket } from "socket.io-client";
+import type { Socket } from "socket.io-client";
+import { connectRealtime } from "@/lib/realtimeSocket";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/lib/auth";
@@ -941,7 +942,7 @@ export default function RealTimeRiderMap({ forceMapboxGl = false }: RealTimeRide
 
   // Socket.IO for real-time updates
   useEffect(() => {
-    socketRef.current = io();
+    socketRef.current = connectRealtime();
     const queuedUpdates = new Map<string, RiderLocation>();
     let flushTimeout: number | null = null;
 

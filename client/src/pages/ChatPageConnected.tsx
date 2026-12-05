@@ -1,7 +1,8 @@
 import { useState, useEffect, useRef } from "react";
 import { useLocation } from "wouter";
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { io, Socket } from "socket.io-client";
+import type { Socket } from "socket.io-client";
+import { connectRealtime } from "@/lib/realtimeSocket";
 import { useAuth } from "@/lib/auth";
 import { apiRequest } from "@/lib/queryClient";
 import ChatInterface from "@/components/ChatInterface";
@@ -86,7 +87,7 @@ export default function ChatPageConnected() {
       .find(row => row.startsWith('token='))
       ?.split('=')[1];
 
-    const socket = io({
+    const socket = connectRealtime({
       auth: { 
         token // JWT token for authentication middleware
       }

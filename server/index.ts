@@ -114,13 +114,14 @@ const allowedOrigins = [
 
 // Production frontends that may call this API with cookies. Exact origins only
 // (no wildcard subdomains). The site moved to a new Netlify project on
-// 2026-11-25 (kiyumart1); the original address stays allowed until it is retired.
+// 2026-11-25 (kiyumart1) and the official address is now kiyumartofficial
+// (2026-12-05); older addresses stay allowed until they are retired.
 // Extra origins can be added without a code change via ALLOWED_ORIGINS
 // (comma-separated, e.g. a custom domain).
 const productionOrigins = new Set(
   [
-    'https://kiyumart1.netlify.app',
     'https://kiyumartofficial.netlify.app',
+    'https://kiyumart1.netlify.app',
     'https://kiyumart.netlify.app',
     ...String(process.env.ALLOWED_ORIGINS || '').split(','),
   ]

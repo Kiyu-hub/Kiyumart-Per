@@ -13,7 +13,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { ArrowLeft, MapPin, Package, Phone, Truck, Clock, CheckCircle2, Navigation } from "lucide-react";
-import { io, Socket } from "socket.io-client";
+import type { Socket } from "socket.io-client";
+import { connectRealtime } from "@/lib/realtimeSocket";
 import { queryClient } from "@/lib/queryClient";
 import { format } from "date-fns";
 import { useLanguage } from "@/contexts/LanguageContext";
@@ -100,7 +101,7 @@ export default function BuyerOrderTracking() {
   // Live rider location via Socket.IO (only when internal rider mode on)
   useEffect(() => {
     if (!orderId || !showRiderFeatures || !isAuthenticated) return;
-    const socket = io({ auth: { userId: user?.id } });
+    const socket = connectRealtime({ auth: { userId: user?.id } });
     socketRef.current = socket;
 
     socket.on("rider_location_updated", (data: RiderLocation) => {

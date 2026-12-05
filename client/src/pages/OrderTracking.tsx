@@ -17,7 +17,8 @@ import { useAuth } from "@/lib/auth";
 import { useLocation } from "wouter";
 import { useToast } from "@/hooks/use-toast";
 import { format } from "date-fns";
-import { io, Socket } from "socket.io-client";
+import type { Socket } from "socket.io-client";
+import { connectRealtime } from "@/lib/realtimeSocket";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { usePlatformSettings } from "@/hooks/usePlatformSettings";
 import { PageLoadingState } from "@/components/ui/loading-state";
@@ -283,7 +284,7 @@ function OrderTrackingMain() {
   useEffect(() => {
     if (!user) return;
 
-    const socket = io({
+    const socket = connectRealtime({
       auth: { userId: user.id }
     });
 

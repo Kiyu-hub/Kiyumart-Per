@@ -15,7 +15,8 @@ import { Loader2, Search, Eye, Package, ShoppingBag, Store, Clock3, Truck, Check
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useLocation } from "wouter";
 import { useToast } from "@/hooks/use-toast";
-import { io, Socket } from "socket.io-client";
+import type { Socket } from "socket.io-client";
+import { connectRealtime } from "@/lib/realtimeSocket";
 import { usePlatformSettings } from "@/hooks/usePlatformSettings";
 
 interface Order {
@@ -635,7 +636,7 @@ export default function SellerOrders() {
   }, [focusedOrderId, isLoading, filteredOrders.length]);
 
   useEffect(() => {
-    socketRef.current = io();
+    socketRef.current = connectRealtime();
     const refreshOrders = () => {
       void refetch();
     };

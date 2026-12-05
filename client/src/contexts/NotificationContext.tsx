@@ -2,7 +2,8 @@ import { createContext, useCallback, useContext, useEffect, useState, ReactNode 
 import { useAuth } from "@/lib/auth";
 import { useToast } from "@/hooks/use-toast";
 import { queryClient } from "@/lib/queryClient";
-import { io, Socket } from "socket.io-client";
+import type { Socket } from "socket.io-client";
+import { connectRealtime } from "@/lib/realtimeSocket";
 import { subscribeTrackingNotifications } from "@/tracking/notifications/trackingNotificationService";
 import { usageMonitor } from "@/tracking/usage/usageMonitor";
 
@@ -166,7 +167,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
       return;
     }
 
-    const newSocket = io({
+    const newSocket = connectRealtime({
       auth: { userId: user.id }
     });
 

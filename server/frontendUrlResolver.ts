@@ -6,6 +6,10 @@
 import axios from 'axios';
 
 const DEFAULT_LOCAL_URL = 'http://localhost:5173';
+// Official live address until a custom domain is set up. Used in production when
+// neither Settings → Hosting nor the FRONTEND_URL environment variable is set.
+export const OFFICIAL_FRONTEND_URL = 'https://kiyumartofficial.netlify.app';
+const DEFAULT_URL = process.env.NODE_ENV === 'production' ? OFFICIAL_FRONTEND_URL : DEFAULT_LOCAL_URL;
 const ENV_FRONTEND_URL = process.env.FRONTEND_URL || '';
 const URL_CACHE = {
   url: null as string | null,
@@ -90,12 +94,12 @@ export async function getValidFrontendUrl(): Promise<string> {
     console.warn(`[FRONTEND_URL] Environment URL (${ENV_FRONTEND_URL}) is not accessible, falling back to localhost`);
   }
 
-  // 3) Fallback to localhost
-  URL_CACHE.url = DEFAULT_LOCAL_URL;
+  // 3) Fallback: official address in production, localhost in development
+  URL_CACHE.url = DEFAULT_URL;
   URL_CACHE.source = 'cache';
   URL_CACHE.timestamp = now;
-  console.log(`[FRONTEND_URL] Using localhost fallback: ${DEFAULT_LOCAL_URL}`);
-  return DEFAULT_LOCAL_URL;
+  console.log(`[FRONTEND_URL] Using fallback: ${DEFAULT_URL}`);
+  return DEFAULT_URL;
 }
 
 /**
@@ -121,7 +125,7 @@ export function getFrontendUrlSync(requestHost?: string): string {
   }
 
   // Final fallback
-  return DEFAULT_LOCAL_URL;
+  return DEFAULT_URL;
 }
 
 /**

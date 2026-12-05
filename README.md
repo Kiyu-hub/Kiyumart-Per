@@ -358,7 +358,7 @@ Set `SUPER_ADMIN_EMAIL` and `SUPER_ADMIN_PASSWORD` in your `.env`. On first boot
 | `SESSION_SECRET` | Express session secret — can be the same as `JWT_SECRET` |
 | `PAYSTACK_SECRET_KEY` | Paystack secret key (`sk_live_...` or `sk_test_...`) |
 | `PAYSTACK_PUBLIC_KEY` | Paystack public key (`pk_live_...` or `pk_test_...`) |
-| `FRONTEND_URL` | Full public URL of the frontend (e.g. `https://kiyumart.netlify.app`) — used for Paystack callback URLs |
+| `FRONTEND_URL` | Full public URL of the frontend (e.g. `https://kiyumartofficial.netlify.app`) — used for Paystack callback URLs |
 
 ### Recommended for Production
 

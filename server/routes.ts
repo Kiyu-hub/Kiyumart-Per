@@ -704,6 +704,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (!allowed) return callback(new Error("Socket.IO origin not allowed"));
       callback(null, { origin: origin || true, methods: ["GET", "POST"], credentials: true });
     }) as any,
+    // On Netlify the connection runs as regular requests through a proxy that
+    // cuts requests off at 26s, so each waiting request must finish sooner.
+    pingInterval: 15000,
+    pingTimeout: 20000,
   });
   // Share io instance so background workers can emit real-time notifications
   const { setIo: registerIo } = await import("./socketManager");

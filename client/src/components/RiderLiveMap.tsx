@@ -18,7 +18,8 @@ import {
   RefreshCcw,
   Loader2
 } from "lucide-react";
-import { io, Socket } from "socket.io-client";
+import type { Socket } from "socket.io-client";
+import { connectRealtime } from "@/lib/realtimeSocket";
 import { useAuth } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 import MapTileLayer from "@/tracking/components/MapTileLayer";
@@ -227,9 +228,8 @@ export default function RiderLiveMap({ className }: RiderLiveMapProps) {
 
   // Socket.IO connection
   useEffect(() => {
-    socketRef.current = io(window.location.origin, {
+    socketRef.current = connectRealtime({
       withCredentials: true,
-      transports: ["websocket", "polling"],
     });
 
     socketRef.current.on("connect", () => {

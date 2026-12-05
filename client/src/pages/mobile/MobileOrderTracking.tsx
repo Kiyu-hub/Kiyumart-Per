@@ -1,7 +1,8 @@
 import { useEffect, type ReactNode } from "react";
 import { useLocation, useRoute } from "wouter";
 import { useQuery } from "@tanstack/react-query";
-import { io, type Socket } from "socket.io-client";
+import type { Socket } from "socket.io-client";
+import { connectRealtime } from "@/lib/realtimeSocket";
 import { Bike, Bus, Car, Check, Headphones, MapPin, Phone, QrCode, Store, Truck } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { goBack } from "@/lib/navigation";
@@ -126,7 +127,7 @@ export default function MobileOrderTracking() {
 
   useEffect(() => {
     if (!user?.id || !orderId) return;
-    const socket: Socket = io({ withCredentials: true });
+    const socket: Socket = connectRealtime({ withCredentials: true });
     socket.on("connect", () => socket.emit("join", user.id));
     const refresh = () => void refetch();
     socket.on("order_status_changed", refresh);

@@ -10,7 +10,8 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Badge } from "@/components/ui/badge";
 import { Send, Users } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { io, Socket } from "socket.io-client";
+import type { Socket } from "socket.io-client";
+import { connectRealtime } from "@/lib/realtimeSocket";
 import { useLocation } from "wouter";
 
 interface GroupMessage {
@@ -94,7 +95,7 @@ export default function GroupChatPage({ group }: GroupChatPageProps) {
   // Socket real-time
   useEffect(() => {
     if (!isAuthenticated) return;
-    const socket = io({ path: "/socket.io", withCredentials: true });
+    const socket = connectRealtime({ path: "/socket.io", withCredentials: true });
     socketRef.current = socket;
 
     socket.on("group_chat_message", (msg: GroupMessage) => {

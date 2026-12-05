@@ -17,7 +17,8 @@ import {
   RefreshCcw,
   LocateFixed
 } from "lucide-react";
-import { io, Socket } from "socket.io-client";
+import type { Socket } from "socket.io-client";
+import { connectRealtime } from "@/lib/realtimeSocket";
 import MapTileLayer from "@/tracking/components/MapTileLayer";
 import MapUsageTracker from "@/tracking/components/MapUsageTracker";
 import { useVehicleTracking } from "@/tracking/hooks/useVehicleTracking";
@@ -200,7 +201,7 @@ export default function RiderNavigationMap({ delivery, riderId, onLocationUpdate
 
   // Initialize socket and geolocation
   useEffect(() => {
-    socketRef.current = io();
+    socketRef.current = connectRealtime();
 
     // Get initial position
     navigator.geolocation.getCurrentPosition(
