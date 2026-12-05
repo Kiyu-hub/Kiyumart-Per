@@ -508,6 +508,31 @@ function getPaystackKeyMode(value?: string | null): "test" | "live" | null {
   return null;
 }
 
+/**
+ * Sellers are paid only through Paystack's free settlement (the split), never by
+ * transfer. A shop can therefore only take orders once its Mobile Money payout
+ * is set up; returns the names of shops in the list that aren't ready yet.
+ */
+async function shopsNotReadyForPayment(sellerIds: string[]): Promise<string[]> {
+  const { normalizeMomoDetails } = await import("./sellerSubaccount");
+  const notReady: string[] = [];
+  for (const sellerId of Array.from(new Set(sellerIds.filter(Boolean)))) {
+    const store: any = await storage.getStoreByPrimarySeller(sellerId).catch(() => null);
+    const ready =
+      store &&
+      store.payoutType === "mobile_money" &&
+      store.isPayoutVerified === true &&
+      Boolean(normalizeMomoDetails(store.payoutDetails));
+    if (!ready) notReady.push(String(store?.name || "This shop"));
+  }
+  return notReady;
+}
+
+function notReadyMessage(names: string[]): string {
+  const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+  return `${list} can't take payments yet because the seller hasn't finished setting up how they get paid. Remove ${names.length === 1 ? "its" : "their"} items to continue, or try again later.`;
+}
+
 /** Asks Paystack whether a secret key is valid. accepted=null means Paystack couldn't be reached. */
 async function checkPaystackSecretAccepted(secretKey: string): Promise<{ accepted: boolean | null; message: string }> {
   try {
@@ -6429,6 +6454,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const product = await storage.getProduct(productId);
       if (!product) return res.status(404).json({ error: "Product not found" });
       if (!product.isActive) return res.status(400).json({ error: "This product is no longer available" });
+      {
+        const blockedShops = await shopsNotReadyForPayment([product.sellerId]);
+        if (blockedShops.length > 0) {
+          return res.status(400).json({ error: notReadyMessage(blockedShops), userMessage: notReadyMessage(blockedShops) });
+        }
+      }
 
       // Server-side price recalculation
       const basePrice = parseFloat(product.price || "0");
@@ -10919,6 +10950,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const clientTotal = parseFloat(orderData.total || "0");
       
       // Detect multi-vendor cart
+      {
+        const blockedShops = await shopsNotReadyForPayment(Array.from(productsBySeller.keys()));
+        if (blockedShops.length > 0) {
+          return res.status(400).json({ error: "Shop payout not set up", userMessage: notReadyMessage(blockedShops), blockedShops });
+        }
+      }
       const hasMultipleSellers = productsBySeller.size > 1;
       
       // Validate platform mode against cart contents
@@ -17273,6 +17310,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // server validates each picked product belongs to the cart link's seller
       // before charging — never trust client prices.
       const cartMode = (cartLink as any).mode === "browse" ? "browse" : "prefilled";
+      {
+        const blockedShops = await shopsNotReadyForPayment([cartLink.sellerId]);
+        if (blockedShops.length > 0) {
+          return res.status(400).json({ error: notReadyMessage(blockedShops), userMessage: notReadyMessage(blockedShops) });
+        }
+      }
       const sourceItems: Array<{productId: string; name?: string; quantity: number}> =
         cartMode === "browse"
           ? Array.isArray(selectedItems)

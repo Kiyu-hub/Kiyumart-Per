@@ -799,7 +799,7 @@ export default function CheckoutConnected() {
       await initializeAndPay(data);
     },
     onError: (error: any) => {
-      const rawMessage = String(error?.message || "");
+      const rawMessage = String(error?.userMessage || error?.message || error?.error || "");
       const friendlyMessage = rawMessage.startsWith("401:")
         ? "Your session expired. Please log in again before placing the order."
         : rawMessage.replace(/^\d+:\s*/, "") || "Failed to create order";

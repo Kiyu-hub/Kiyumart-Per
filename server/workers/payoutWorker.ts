@@ -95,6 +95,24 @@ export async function runPayoutWorker(io?: any) {
             }
           }
 
+          // Sellers are paid by Paystack's free settlement (the split), not by
+          // transfer (owner decision, 5 Dec 2026). A share that missed the split
+          // (e.g. Paystack refused it) is held for the owner to pay by hand; no
+          // automatic transfer is sent unless AUTO_TRANSFER_PAYOUTS=true.
+          if (
+            String(process.env.AUTO_TRANSFER_PAYOUTS || '').toLowerCase() !== 'true' &&
+            !String(payoutBankDetails.transferReference || '').trim()
+          ) {
+            if (payoutBankDetails.heldForOwner !== true) {
+              await storage.updateSellerPayoutDetails(payout.id, {
+                heldForOwner: true,
+                heldReason: 'Not paid by the Paystack split. Pay this seller by hand from Paystack, then mark it paid.',
+              });
+              console.warn(`[PAYOUT-WORKER] Payout ${payout.id} missed the split; held for the owner (no automatic transfer)`);
+            }
+            continue;
+          }
+
           // Fetch store for payout details
           const store = await storage.getStoreByPrimarySeller(payout.sellerId);
           if (!store) {
