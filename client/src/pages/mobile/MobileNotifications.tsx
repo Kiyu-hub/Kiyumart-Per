@@ -112,7 +112,7 @@ function notifStyle(type: string): { icon: React.ReactNode; accent: string; bg: 
   return {
     accent: s.accent, bg: s.bg, label: s.accent, kind: s.kind,
     icon: (
-      <svg width={20} height={20} viewBox="0 0 24 24" fill="none" stroke={s.accent} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+      <svg width={22} height={22} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round">
         {s.path}
       </svg>
     ),
@@ -416,7 +416,7 @@ function NotifRow({ notif, isDark, onPress, onRequestAction }: {
           boxShadow: isDark ? 'none' : '0 1px 4px rgba(0,0,0,0.07)',
         }}
       >
-        <div style={{ width: 40, height: 40, borderRadius: 12, background: ns.bg, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, marginTop: 2 }}>
+        <div style={{ width: 28, display: 'flex', justifyContent: 'center', flexShrink: 0, marginTop: 2, color: isDark ? '#A3A3A3' : '#5F6368' }}>
           {ns.icon}
         </div>
         <div style={{ flex: 1, minWidth: 0 }}>

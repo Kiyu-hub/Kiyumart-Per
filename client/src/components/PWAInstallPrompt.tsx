@@ -1,6 +1,6 @@
+import { createPortal } from "react-dom";
 import { useState, useEffect } from "react";
-import { Button } from "@/components/ui/button";
-import { X, Download, Smartphone } from "lucide-react";
+import { X } from "lucide-react";
 import { usePlatformSettings } from "@/hooks/usePlatformSettings";
 
 interface BeforeInstallPromptEvent extends Event {
@@ -66,63 +66,57 @@ export default function PWAInstallPrompt() {
 
   if (isInstalled || !isVisible) return null;
 
-  return (
+  const appIcon = favicon || "/icons/pwa-192x192.png";
+
+  return createPortal(
     <div
-      className="fixed bottom-0 left-0 right-0 z-50 p-4 pb-[env(safe-area-inset-bottom,16px)] animate-in slide-in-from-bottom-4 duration-300"
-      role="banner"
+      className="fixed inset-x-0 z-[10400] flex justify-center px-3 animate-in slide-in-from-bottom-4 duration-300 md:px-4"
+      style={{ left: 0, right: 0, bottom: "calc(env(safe-area-inset-bottom, 0px) + 84px)" }}
+      role="dialog"
+        data-fullscreen=""
       aria-label="Install KiyuMart app"
+      data-testid="install-app-popup"
     >
-      <div className="max-w-sm mx-auto bg-card border border-border rounded-2xl shadow-xl p-4">
+      <div className="w-full max-w-[420px] rounded-2xl border border-border bg-background p-4 shadow-xl">
         <div className="flex items-start gap-3">
-          <div className="w-12 h-12 rounded-xl bg-primary flex items-center justify-center shrink-0 shadow-md overflow-hidden">
-            {favicon ? (
-              <img src={favicon} alt="App icon" className="w-full h-full object-cover" />
-            ) : (
-              <span className="text-white font-bold text-2xl">K</span>
-            )}
-          </div>
-          <div className="flex-1 min-w-0">
-            <p className="font-semibold text-sm">Install KiyuMart</p>
-            {isIOS ? (
-              <p className="text-xs text-muted-foreground mt-0.5">
-                Tap <strong>Share</strong> then <strong>Add to Home Screen</strong> for the full app experience.
-              </p>
-            ) : (
-              <p className="text-xs text-muted-foreground mt-0.5">
-                Add to your home screen for faster access, offline support, and a native app feel.
-              </p>
-            )}
+          <img
+            src={appIcon}
+            alt="KiyuMart"
+            className="h-12 w-12 shrink-0 rounded-xl border border-border bg-white object-contain p-1"
+            onError={(e) => { (e.currentTarget as HTMLImageElement).src = "/icons/pwa-192x192.png"; }}
+          />
+          <div className="min-w-0 flex-1">
+            <p className="text-[15px] font-semibold text-foreground">Install KiyuMart</p>
+            <p className="mt-0.5 text-sm leading-snug text-muted-foreground">
+              {isIOS ? (
+                <>Tap <strong>Share</strong>, then <strong>Add to Home Screen</strong>.</>
+              ) : (
+                "Add KiyuMart to your home screen for quicker shopping."
+              )}
+            </p>
           </div>
           <button
+            type="button"
             onClick={handleDismiss}
-            className="shrink-0 p-1 rounded-full text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
-            aria-label="Dismiss"
+            className="-mr-1 -mt-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-muted-foreground"
+            aria-label="Close"
           >
-            <X className="h-4 w-4" />
+            <X className="h-[18px] w-[18px]" />
           </button>
         </div>
 
         {!isIOS && installEvent && (
-          <div className="flex gap-2 mt-3">
-            <Button
-              size="sm"
-              variant="outline"
-              className="flex-1"
-              onClick={handleDismiss}
-            >
+          <div className="mt-3 flex gap-2">
+            <button type="button" onClick={handleDismiss} className="h-11 flex-1 rounded-full border border-border text-sm font-semibold text-foreground">
               Not now
-            </Button>
-            <Button
-              size="sm"
-              className="flex-1 gap-1.5"
-              onClick={handleInstall}
-            >
-              <Download className="h-3.5 w-3.5" />
+            </button>
+            <button type="button" onClick={handleInstall} className="h-11 flex-[1.4] rounded-full bg-[#00796B] text-sm font-semibold text-white">
               Install
-            </Button>
+            </button>
           </div>
         )}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

@@ -730,7 +730,7 @@ export default function Orders() {
     );
   };
 
-  if (isLoading) {
+  if (isLoading && !isMobile) {
     return (
       <div className="min-h-screen flex flex-col">
         <div className="flex items-center justify-end p-2 border-b bg-background">

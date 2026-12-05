@@ -845,9 +845,7 @@ export function MobileHomeFashion({
       {/* Empty state */}
       {!hasAnything && (
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', padding: '80px 32px', textAlign: 'center' }}>
-          <div style={{ width: 80, height: 80, borderRadius: 16, background: S, display: 'grid', placeItems: 'center', marginBottom: 20 }}>
-            <Ico name="bag" size={36} color={MM} />
-          </div>
+          <div style={{ marginBottom: 20 }}><Ico name="bag" size={56} color={MM} /></div>
           <div style={{ fontSize: 20, fontWeight: 700, color: MT }}>No products yet</div>
           <div style={{ fontSize: 14, color: MM, marginTop: 8, lineHeight: 1.6 }}>
             Products will appear here once stores go live.

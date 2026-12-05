@@ -1,3 +1,4 @@
+import { ShoppingBag } from "lucide-react";
 ﻿import { goBack } from "@/lib/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { useLocation } from "wouter";
@@ -403,9 +404,7 @@ export function MobileCart({ cartItems, isLoading, onQuantityChange, onRemoveIte
         </div>
 
         <section style={{ margin: "12px 12px 0", background: t.card, borderRadius: 20, padding: "28px 20px 20px", textAlign: "center" }}>
-          <div style={{ width: 96, height: 96, borderRadius: 48, background: t.tintStrong, display: "grid", placeItems: "center", margin: "0 auto 16px" }}>
-            <svg width={46} height={46} viewBox="0 0 24 24" fill="none" stroke={t.link} strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 7h12l-1 13H7L6 7z" /><path d="M9 7a3 3 0 0 1 6 0" /></svg>
-          </div>
+          <ShoppingBag size={56} color={t.muted} strokeWidth={1.5} aria-hidden="true" style={{ display: "block", margin: "0 auto 16px" }} />
           <div style={{ fontSize: 20, fontWeight: 800, marginBottom: 6 }}>Your cart is empty</div>
           <div style={{ fontSize: 14, color: t.muted, lineHeight: 1.5, marginBottom: 20 }}>
             Browse shops across KiyuMart and add the pieces you love.

@@ -96,7 +96,8 @@ export function PayMethodSheet({ isDark, amountLabel, onMobileMoney, onCard, onC
     );
   };
   return (
-    <div role="dialog" aria-modal="true" aria-labelledby="pay-method-title" onClick={onClose}
+    <div role="dialog"
+        data-fullscreen="" aria-modal="true" aria-labelledby="pay-method-title" onClick={onClose}
       style={{ position: "fixed", inset: 0, zIndex: 9000, background: "rgba(0,0,0,.42)", display: "flex", alignItems: "flex-end", fontFamily: SUB_F }}>
       <div onClick={(e) => e.stopPropagation()} data-testid="pay-method-sheet"
         style={{ width: "100%", background: c.bg, borderRadius: "24px 24px 0 0", padding: "10px 24px calc(24px + env(safe-area-inset-bottom, 0px))" }}>
@@ -255,9 +256,7 @@ export function MomoApproveScreen({ isDark, reference, phone, amountLabel, initi
     <div style={fullScreen(c)} data-testid="momo-approve-screen">
       <Header title="Approve payment" onBack={onChangeNumber} c={c} />
       <div style={{ padding: "64px 32px 0", textAlign: "center" }}>
-        <div style={{ width: 96, height: 96, margin: "0 auto", borderRadius: 48, background: c.tint, display: "grid", placeItems: "center" }}>
-          <Smartphone size={44} color={SUB_TEAL} strokeWidth={1.75} />
-        </div>
+        <Smartphone size={56} color={SUB_TEAL} strokeWidth={1.5} aria-hidden="true" style={{ display: "block", margin: "0 auto" }} />
         <div style={{ fontSize: 22, fontWeight: 800, marginTop: 24 }}>Check your phone</div>
         <div style={{ fontSize: 15, color: c.soft, marginTop: 8, lineHeight: 1.5 }}>
           We sent a payment request to<br /><b style={{ color: c.ink }}>{formatNumber(phone)}</b>. Enter your MoMo PIN to approve {amountLabel}.

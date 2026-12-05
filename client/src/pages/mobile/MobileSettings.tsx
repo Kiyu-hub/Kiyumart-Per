@@ -56,11 +56,6 @@ export function MobileSettings(p: MobileSettingsProps) {
       <div style={{ padding: "0 24px" }}>
         <SwitchRow icon={Moon} title="Dark mode" sub="Use a dark background" on={p.isDarkTheme} set={() => p.toggleTheme()} last />
       </div>
-      <SubpageLabel isDark={isDark}>Your account</SubpageLabel>
-      <div style={{ padding: "0 24px" }}>
-        <LinkRow icon={FileText} title="Account report" sub="Download a PDF of your orders and activity" onClick={p.onAccountReport} busy={p.isPreparingPdf} />
-        <LinkRow icon={Download} title="Download my data" onClick={p.onDownloadData} busy={p.isExporting} last />
-      </div>
       <SubpagePrimary onClick={p.onSave} top={28}>Save preferences</SubpagePrimary>
     </SubpageShell>
   );

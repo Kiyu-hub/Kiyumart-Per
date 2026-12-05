@@ -27,6 +27,7 @@ export default function PaymentStatusScreen(props: Props) {
     return (
       <div
         role="dialog"
+        data-fullscreen=""
         aria-modal="true"
         aria-labelledby="pay-failed-title"
         data-testid="payment-not-completed"

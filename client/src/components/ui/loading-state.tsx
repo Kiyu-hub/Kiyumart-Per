@@ -1,6 +1,8 @@
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
+import { Loader2 } from "lucide-react";
+import { useMobileDevice } from "@/hooks/useMobileDevice";
 
 type PageLoadingStateProps = {
   title?: string;
@@ -22,6 +24,15 @@ export function PageLoadingState({
   cardCount = 3,
   className,
 }: PageLoadingStateProps) {
+  const { isMobile } = useMobileDevice();
+  // Phones get a quiet spinner, never the desktop loading card.
+  if (isMobile) {
+    return (
+      <div className="min-h-[100dvh] bg-background flex items-center justify-center" role="status" aria-label={title}>
+        <Loader2 className="h-7 w-7 animate-spin text-primary" />
+      </div>
+    );
+  }
   return (
     <div className={cn("min-h-screen bg-background p-4 flex items-center justify-center", className)}>
       <Card className="w-full max-w-4xl border-border/70 bg-card/95 shadow-sm">

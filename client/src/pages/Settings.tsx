@@ -881,28 +881,10 @@ export default function Settings() {
                   Privacy
                 </CardTitle>
                 <CardDescription>
-                  Control your data and privacy
+                  Manage your account
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
-                <Button 
-                  variant="outline" 
-                  className="w-full"
-                  onClick={handleDownloadPdf}
-                  disabled={isPreparingPdf}
-                  data-testid="button-download-data-pdf"
-                >
-                  {isPreparingPdf ? "Preparing PDF..." : "Download PDF Report"}
-                </Button>
-                <Button 
-                  variant="outline" 
-                  className="w-full"
-                  onClick={handleDownloadData}
-                  disabled={isExporting}
-                  data-testid="button-download-data"
-                >
-                  {isExporting ? "Preparing Export..." : "Download My Data"}
-                </Button>
                 <Button 
                   variant="outline" 
                   className="w-full text-destructive hover:text-destructive"

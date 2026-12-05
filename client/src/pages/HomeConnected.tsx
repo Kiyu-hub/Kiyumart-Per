@@ -495,11 +495,8 @@ export default function HomeConnected() {
   }
 
   if (settingsLoading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-background">
-        <div className="animate-pulse text-muted-foreground">Loading...</div>
-      </div>
-    );
+    // No "Loading..." text flash: the splash screen already covers first load.
+    return <div className="min-h-screen bg-background" />;
   }
 
   function SidebarPromotionsPlaceholder() {

@@ -1,3 +1,4 @@
+import { hardRefresh } from "@/lib/staleChunkReload";
 import { useEffect, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -209,7 +210,7 @@ export default function PaymentSuccess() {
             <Button onClick={() => navigate("/orders")} className="w-full">
               View My Orders
             </Button>
-            <Button variant="outline" onClick={() => window.location.reload()} className="w-full">
+            <Button variant="outline" onClick={() => hardRefresh()} className="w-full">
               Retry
             </Button>
           </CardContent>

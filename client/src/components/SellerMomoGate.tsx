@@ -100,14 +100,13 @@ export default function SellerMomoGate() {
     <div
       className="fixed inset-0 z-[11000] flex items-center justify-center bg-black/40 p-4 backdrop-blur-sm"
       role="dialog"
+        data-fullscreen=""
       aria-modal="true"
       aria-labelledby="momo-gate-title"
       data-testid="seller-momo-gate"
     >
       <div className="w-full max-w-md rounded-2xl border border-border bg-background p-6 shadow-2xl">
-        <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full" style={{ backgroundColor: TEAL }}>
-          <Smartphone className="h-6 w-6 text-white" aria-hidden />
-        </div>
+        <Smartphone className="mx-auto mb-4 h-11 w-11" strokeWidth={1.5} style={{ color: TEAL }} aria-hidden />
         <h2 id="momo-gate-title" className="text-center text-xl font-semibold text-foreground">
           Add your Mobile Money number
         </h2>

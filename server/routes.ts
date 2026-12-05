@@ -2192,6 +2192,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   app.get("/api/profile/export", requireAuth, async (req: AuthRequest, res) => {
+    // Owner decision (5 Dec 2026): users can't download their own data from the app.
+    if (!["admin", "super_admin"].includes(String(req.user?.role || ""))) {
+      return res.status(403).json({ error: "Not available", userMessage: "This option isn't available." });
+    }
     try {
       const userId = req.user!.id;
       const user = await storage.getUser(userId);

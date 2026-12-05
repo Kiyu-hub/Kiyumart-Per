@@ -1,3 +1,4 @@
+import { Heart } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useLocation } from "wouter";
 import { useQueries, useQuery } from "@tanstack/react-query";
@@ -157,7 +158,7 @@ export function MobileWishlist({ wishlistProducts, isLoading, isAuthenticated, a
       <div style={{ minHeight: "100dvh", background: t.bg, color: t.txt, fontFamily: F }}>
         {header}
         <section style={{ margin: "12px 12px 0", background: t.card, borderRadius: 20, padding: "28px 20px 20px", textAlign: "center" }}>
-          <div style={{ width: 96, height: 96, borderRadius: 48, background: t.tint, display: "grid", placeItems: "center", margin: "0 auto 16px" }}><HeartIcon filled={false} color={t.link} /></div>
+          <Heart size={56} color={t.muted} strokeWidth={1.5} aria-hidden="true" style={{ display: "block", margin: "0 auto 16px" }} />
           <div style={{ fontSize: 20, fontWeight: 800, marginBottom: 6 }}>Sign in to see your wishlist</div>
           <button onClick={() => navigate("/auth?redirect=/wishlist")} style={{ marginTop: 14, height: 52, width: "100%", border: 0, borderRadius: 26, background: t.teal, color: "#fff", fontSize: 16, fontWeight: 800, cursor: "pointer", fontFamily: F }}>Sign in</button>
         </section>
@@ -186,9 +187,7 @@ export function MobileWishlist({ wishlistProducts, isLoading, isAuthenticated, a
       <div data-testid="wishlist-empty" style={{ minHeight: "100dvh", background: t.bg, color: t.txt, fontFamily: F, paddingBottom: "max(96px, calc(80px + env(safe-area-inset-bottom)))" }}>
         {header}
         <section style={{ margin: "12px 12px 0", background: t.card, borderRadius: 20, padding: "28px 20px 20px", textAlign: "center" }}>
-          <div style={{ width: 96, height: 96, borderRadius: 48, background: t.tint, display: "grid", placeItems: "center", margin: "0 auto 16px" }}>
-            <svg width={44} height={44} viewBox="0 0 24 24" fill="none" stroke={t.link} strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 0 0 0-7.8z" /></svg>
-          </div>
+          <Heart size={56} color={t.muted} strokeWidth={1.5} aria-hidden="true" style={{ display: "block", margin: "0 auto 16px" }} />
           <div style={{ fontSize: 20, fontWeight: 800, marginBottom: 6 }}>Your wishlist is empty</div>
           <div style={{ fontSize: 14, color: t.muted, lineHeight: 1.5, marginBottom: 20 }}>Tap the heart on any product to save it here.</div>
           <button data-testid="button-start-shopping" onClick={() => navigate("/")} style={{ height: 52, width: "100%", border: 0, borderRadius: 26, background: t.teal, color: "#fff", fontSize: 16, fontWeight: 800, cursor: "pointer", fontFamily: F }}>Start shopping</button>
