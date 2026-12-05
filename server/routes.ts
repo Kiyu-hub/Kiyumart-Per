@@ -18135,6 +18135,21 @@ export async function registerRoutes(app: Express): Promise<Server> {
         resetCloudinaryConfigCache();
       }
 
+      // Commission changed: update every seller's percentage on Paystack in the
+      // background so the Paystack dashboard always matches this setting.
+      const previousCommission = parseFloat(String((previousSettings as any)?.defaultCommissionRate ?? ""));
+      const nextCommission = parseFloat(String((settings as any)?.defaultCommissionRate ?? ""));
+      if (Number.isFinite(nextCommission) && previousCommission !== nextCommission) {
+        void (async () => {
+          try {
+            const { syncSubaccountCommission } = await import("./sellerSubaccount");
+            await syncSubaccountCommission(nextCommission, settings);
+          } catch (syncError: any) {
+            console.warn("[SPLIT] Commission sync to Paystack failed:", syncError?.message || syncError);
+          }
+        })();
+      }
+
       // Handle automatic store updates when multi-vendor mode is toggled
       if (previousSettings.isMultiVendor !== settings.isMultiVendor) {
         if (settings.isMultiVendor) {

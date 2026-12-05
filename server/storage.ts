@@ -5451,6 +5451,12 @@ export class DbStorage implements IStorage {
     return result[0];
   }
 
+  /** Store ids with their Paystack subaccount codes (for keeping Paystack in step with settings). */
+  async getStoreSubaccountCodes(): Promise<Array<{ id: string; code: string | null }>> {
+    const rows = await db.select({ id: stores.id, code: stores.paystackSubaccountId }).from(stores);
+    return rows.filter((row) => Boolean(row.code));
+  }
+
   async getStores(filters?: { isActive?: boolean; isApproved?: boolean }): Promise<any[]> {
     const conditions: any[] = [];
     if (filters?.isActive !== undefined) {

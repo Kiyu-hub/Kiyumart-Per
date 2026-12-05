@@ -141,3 +141,43 @@ export async function subaccountExistsForKey(code: string, secretKey?: string): 
     return null;
   }
 }
+
+/**
+ * Keeps every seller's Paystack subaccount percentage in step with KiyuMart's
+ * commission setting (Paystack shows it as the seller's split, e.g. 98% for a
+ * 2% commission). KiyuMart's checkout always sends an exact split per payment,
+ * so this percentage is what the Paystack dashboard displays and what Paystack
+ * would use for a payment sent without a split. Runs in the background after the
+ * commission is changed in Settings; never throws.
+ */
+export async function syncSubaccountCommission(commissionPercent: number, settings: any): Promise<{ updated: number; skipped: number; failed: number }> {
+  const result = { updated: 0, skipped: 0, failed: 0 };
+  const secretKey = resolvePaystackSecret(settings) || undefined;
+  if (!secretKey) return result;
+  const percentage = Math.max(0, Math.min(100, Number(commissionPercent) || 0));
+  let rows: Array<{ id: string; code: string | null }> = [];
+  try {
+    rows = await (storage as any).getStoreSubaccountCodes();
+  } catch (error: any) {
+    console.warn("[SPLIT] Could not list seller subaccounts:", error?.message || error);
+    return result;
+  }
+  for (const row of rows) {
+    const code = String(row.code || "").trim();
+    if (!isPaystackSubaccountCode(code)) continue;
+    try {
+      if ((await subaccountExistsForKey(code, secretKey)) === false) {
+        // Made with the other key (test vs live); a fresh one is created at the seller's next sale.
+        result.skipped += 1;
+        continue;
+      }
+      await paystackService.updateSubaccount(code, { percentage_charge: percentage } as any, secretKey);
+      result.updated += 1;
+    } catch (error: any) {
+      result.failed += 1;
+      console.warn(`[SPLIT] Could not update subaccount for store ${row.id}:`, error?.message || error);
+    }
+  }
+  console.log(`[SPLIT] Commission ${percentage}% synced to Paystack subaccounts:`, result);
+  return result;
+}
