@@ -12293,7 +12293,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         normalizedStatus !== "ready"
       ) {
         return res.status(409).json({
-          error: "Ready orders must remain ready until an admin arranges external delivery or cancels the order.",
+          error: "Ready orders stay ready until the shop arranges delivery or the order is cancelled.",
         });
       }
 

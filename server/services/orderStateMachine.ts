@@ -249,8 +249,14 @@ const TRANSITION_RULES: Record<CanonicalOrderStatus, Partial<Record<CanonicalOrd
       sideEffects: [],
     },
     external_dispatch_arranged: {
-      allowedRoles: ["admin", "super_admin"],
+      allowedRoles: ["seller", "admin", "super_admin"],
       preconditions: [
+        // Sellers book the Yango/Bolt rider for their own delivery orders (owner, 6 Dec 2026).
+        // VIP bus orders keep their own admin-run bus workflow.
+        (ctx) => ({
+          valid: ctx.actorRole !== "seller" || (String(ctx.order.sellerId || "") === String(ctx.actorId) && String(ctx.order.deliveryMethod || "").toLowerCase().trim() !== "bus"),
+          error: "Only the shop can arrange delivery for its own orders",
+        }),
         (ctx) => ({
           valid: String(ctx.order.deliveryMethod || "").toLowerCase().trim() !== "pickup",
           error: "Pickup orders cannot be moved into the external delivery flow",
@@ -301,8 +307,14 @@ const TRANSITION_RULES: Record<CanonicalOrderStatus, Partial<Record<CanonicalOrd
 
   external_dispatch_arranged: {
     en_route: {
-      allowedRoles: ["admin", "super_admin"],
+      allowedRoles: ["seller", "admin", "super_admin"],
       preconditions: [
+        // Sellers book the Yango/Bolt rider for their own delivery orders (owner, 6 Dec 2026).
+        // VIP bus orders keep their own admin-run bus workflow.
+        (ctx) => ({
+          valid: ctx.actorRole !== "seller" || (String(ctx.order.sellerId || "") === String(ctx.actorId) && String(ctx.order.deliveryMethod || "").toLowerCase().trim() !== "bus"),
+          error: "Only the shop can arrange delivery for its own orders",
+        }),
         (ctx) => ({
           valid: ctx.order.paymentStatus === "completed",
           error: "Payment must be completed before external delivery can move in transit",

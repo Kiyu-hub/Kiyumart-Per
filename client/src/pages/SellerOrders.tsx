@@ -261,13 +261,13 @@ export default function SellerOrders() {
     }
     if (status === "ready") {
       if (pickupFlow) return st("Ready to collect", shopPickup ? "Verify the buyer's code when they arrive" : "Waiting at the pickup point", "info");
-      if (externalDeliveryFlow) return st("Ready for delivery", "KiyuMart is arranging the delivery", "info");
+      if (externalDeliveryFlow) return st("Ready for delivery", "Book a Yango or Bolt rider, then tap \"I've booked the rider\"", "act", true);
       return st("Ready for dispatch", "Find a rider for this order", "act", true);
     }
     if (status === "searching_rider") return st("Finding a rider", "We are looking for a rider", "info");
     if (status === "assigned") return st("Rider assigned", "The rider is coming to your shop", "info");
     if (status === "rider_arrived") return st("Rider at your shop", "Hand the parcel to the rider", "act", true);
-    if (status === "external_dispatch_arranged") return st("Delivery arranged", "A delivery rider has been booked", "info");
+    if (status === "external_dispatch_arranged") return st("Delivery arranged", "When the rider collects the parcel, tap \"Rider has picked it up\"", "act", true);
     if (["picked_up", "in_transit", "en_route", "arrived"].includes(status)) {
       return st("On the way", externalDeliveryFlow ? "The parcel is on its way to the buyer" : "The rider has the parcel", "ok");
     }
@@ -663,6 +663,8 @@ export default function SellerOrders() {
       const canMarkPackaged = orderContext === "seller" && isPaid && (method === "pickup" || isExternal) && ["processing", "confirmed"].includes(st);
       const canStartRiderMatching = orderContext === "seller" && !isExternalRiderSystemEnabled && isPaid && !o.riderId &&
         ["rider", "bus"].includes(method) && ["ready"].includes(st);
+      const canBookRider = orderContext === "seller" && isPaid && isExternal && method !== "bus" && st === "ready";
+      const canMarkOnTheWay = orderContext === "seller" && isPaid && isExternal && method !== "bus" && st === "external_dispatch_arranged";
       const showShopPickupCode = orderContext === "seller" && isPickupMethod(o.deliveryMethod) &&
         !String((o as any).deliveryZoneId || "").trim() && ["packaged", "ready"].includes(st);
       const items = o.items || [];
@@ -681,7 +683,7 @@ export default function SellerOrders() {
       );
       const showRider = showInternalRiderFeatures && o.riderInfo &&
         ["assigned", "rider_arrived", "picked_up", "in_transit", "en_route", "delivered", "completed"].includes(st);
-      const noAction = !canStartPackaging && !canMarkPackaged && !canMarkReady && !canStartRiderMatching && !showShopPickupCode;
+      const noAction = !canStartPackaging && !canMarkPackaged && !canMarkReady && !canStartRiderMatching && !showShopPickupCode && !canBookRider && !canMarkOnTheWay;
       return (
         <MobileSellerShell title="Order details" back={listPath} testId="m-seller-order">
           <div style={{ padding: "0 24px", fontSize: 17, fontWeight: 700, wordBreak: "break-all" }} data-testid="m-order-number">#{displayOrderNumber(o)}</div>
@@ -783,6 +785,18 @@ export default function SellerOrders() {
                 <PrimaryButton testId="m-order-ready" disabled={busy}
                   onClick={() => updateOrderStatusMutation.mutate({ orderId: o.id, status: "ready", reason: isExternal ? "seller_marked_ready_for_external_delivery" : "seller_marked_ready_for_dispatch" })}>
                   {isExternal ? "Mark ready for delivery" : "Mark ready"}
+                </PrimaryButton>
+              )}
+              {canBookRider && (
+                <PrimaryButton testId="m-order-booked-rider" disabled={busy}
+                  onClick={() => updateOrderStatusMutation.mutate({ orderId: o.id, status: "external_dispatch_arranged", reason: "seller_booked_external_rider" })}>
+                  I've booked the rider
+                </PrimaryButton>
+              )}
+              {canMarkOnTheWay && (
+                <PrimaryButton testId="m-order-rider-picked-up" disabled={busy}
+                  onClick={() => updateOrderStatusMutation.mutate({ orderId: o.id, status: "en_route", reason: "seller_external_rider_picked_up" })}>
+                  Rider has picked it up
                 </PrimaryButton>
               )}
               {canStartRiderMatching && (
@@ -996,6 +1010,11 @@ export default function SellerOrders() {
                 detailIsPaid &&
                 (detailDeliveryMethod === "pickup" || detailIsExternalDelivery) &&
                 ["processing", "confirmed"].includes(detailStatus);
+              // The shop books the Yango/Bolt rider itself (owner, 6 Dec 2026). VIP bus stays with the admin bus flow.
+              const detailCanBookRider = orderContext === "seller" && detailIsPaid && detailIsExternalDelivery &&
+                detailDeliveryMethod !== "bus" && detailStatus === "ready";
+              const detailCanMarkOnTheWay = orderContext === "seller" && detailIsPaid && detailIsExternalDelivery &&
+                detailDeliveryMethod !== "bus" && detailStatus === "external_dispatch_arranged";
               const detailCanStartRiderMatching =
                 orderContext === "seller" &&
                 !isExternalRiderSystemEnabled &&
@@ -1327,6 +1346,18 @@ export default function SellerOrders() {
                             />
                           </div>
                         )}
+                      {detailCanBookRider && (
+                        <Button className="w-full" disabled={updateOrderStatusMutation.isPending} data-testid="button-booked-rider"
+                          onClick={() => updateOrderStatusMutation.mutate({ orderId: orderDetails.id, status: "external_dispatch_arranged", reason: "seller_booked_external_rider" })}>
+                          I've booked the rider
+                        </Button>
+                      )}
+                      {detailCanMarkOnTheWay && (
+                        <Button className="w-full" disabled={updateOrderStatusMutation.isPending} data-testid="button-rider-picked-up"
+                          onClick={() => updateOrderStatusMutation.mutate({ orderId: orderDetails.id, status: "en_route", reason: "seller_external_rider_picked_up" })}>
+                          Rider has picked it up
+                        </Button>
+                      )}
                       {detailCanStartRiderMatching && (
                         <Button
                           className="w-full"
@@ -1339,6 +1370,8 @@ export default function SellerOrders() {
                       {!detailCanStartPackaging &&
                         !detailCanMarkPackaged &&
                         !detailCanMarkReady &&
+                        !detailCanBookRider &&
+                        !detailCanMarkOnTheWay &&
                         !detailCanStartRiderMatching &&
                         !markThirdPartyReadyMutation.isPending && (
                           <p className="text-sm text-muted-foreground">
