@@ -12,7 +12,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Loader2, Search, Package, Edit, Trash2, Plus, Eye, AlertCircle, AlertTriangle, RefreshCw, RotateCcw, X, Share2, Link2, ShoppingCart, Copy, Check } from "lucide-react";
+import { Loader2, Search, Package, Edit, Trash2, Plus, Eye, AlertCircle, AlertTriangle, RefreshCw, RotateCcw, X, Share2, Link2, ShoppingCart, Copy, Check, EyeOff, Boxes, Layers, MoreHorizontal } from "lucide-react";
+import type { IconSource } from "@/components/mobile/MobileSellerDrawer";
+import { MobileSellerShell, Pills, PrimaryButton, EmptyState, Spinner, Ico, MTEAL, sellerPalette } from "@/components/mobile/MobileSellerShell";
 import QRCode from "react-qr-code";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
@@ -30,6 +32,7 @@ import { PageLoadingState } from "@/components/ui/loading-state";
 import { DynamicFieldRenderer } from "@/components/DynamicFieldRenderer";
 import { usePlatformSettings } from "@/hooks/usePlatformSettings";
 import { useMobileDevice } from "@/hooks/useMobileDevice";
+import { useLanguage } from "@/contexts/LanguageContext";
 import MobileAddProductWizard from "@/components/mobile/MobileAddProductWizard";
 import {
   StoreType,
@@ -362,6 +365,8 @@ const baseProductSchema = z.object({
   dynamicFields: z.record(z.any()).optional(),
 });
 
+type ControlledDialogProps = { controlledOpen?: boolean; onControlledOpenChange?: (open: boolean) => void; hideTrigger?: boolean };
+
 function FoodImageGallery({ images, onChange }: { images: string[]; onChange: (imgs: string[]) => void }) {
   const foodCategories = Array.from(new Set(GHANAIAN_FOOD_PRESETS.map((f) => f.category)));
   const [activeCategory, setActiveCategory] = useState<string>(foodCategories[0]);
@@ -466,11 +471,13 @@ function FoodImageGallery({ images, onChange }: { images: string[]; onChange: (i
  * (owner-approved 26 Nov 2026); desktop keeps the full form dialog unchanged.
  * `?action=add` (used by the mobile seller dashboard) opens the flow directly.
  */
-function AddProductEntry() {
+function AddProductEntry({ controlledOpen, onControlledOpenChange, hideTrigger }: ControlledDialogProps = {}) {
   const { isMobile } = useMobileDevice();
   const { user } = useAuth();
   const { data: store } = useQuery<Store>({ queryKey: ["/api/stores/my-store"], enabled: !!user?.id });
-  const [open, setOpen] = useState(false);
+  const [innerOpen, setInnerOpen] = useState(false);
+  const open = controlledOpen ?? innerOpen;
+  const setOpen = (v: boolean) => { if (onControlledOpenChange) onControlledOpenChange(v); else setInnerOpen(v); };
   useEffect(() => {
     if (!isMobile) return;
     const params = new URLSearchParams(window.location.search);
@@ -484,10 +491,12 @@ function AddProductEntry() {
   if (!isMobile) return <ProductFormDialog mode="create" />;
   return (
     <>
-      <Button data-testid="button-create-product" onClick={() => setOpen(true)}>
-        <Plus className="mr-2 h-4 w-4" />
-        Add Product
-      </Button>
+      {!hideTrigger && (
+        <Button data-testid="button-create-product" onClick={() => setOpen(true)}>
+          <Plus className="mr-2 h-4 w-4" />
+          Add Product
+        </Button>
+      )}
       {user?.id && (
         <MobileAddProductWizard open={open} onClose={() => setOpen(false)} store={store as any} userId={user.id} />
       )}
@@ -495,8 +504,11 @@ function AddProductEntry() {
   );
 }
 
-function ProductFormDialog({ product, mode }: { product?: Product; mode: "create" | "edit" }) {
-  const [open, setOpen] = useState(false);
+function ProductFormDialog({ product, mode, controlledOpen, onControlledOpenChange, hideTrigger }: { product?: Product; mode: "create" | "edit" } & ControlledDialogProps) {
+  // Phone pages open these from their own menus (controlled), desktop keeps the trigger buttons.
+  const [innerOpen, setInnerOpen] = useState(false);
+  const open = controlledOpen ?? innerOpen;
+  const setOpen = (v: boolean) => { if (onControlledOpenChange) onControlledOpenChange(v); else setInnerOpen(v); };
   const [isCustomDeliveryDuration, setIsCustomDeliveryDuration] = useState(false);
   const { toast } = useToast();
   const { user } = useAuth();
@@ -1399,6 +1411,7 @@ function ProductFormDialog({ product, mode }: { product?: Product; mode: "create
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
+      {!hideTrigger && (
       <DialogTrigger asChild>
         {mode === "create" ? (
           <Button data-testid="button-create-product">
@@ -1416,6 +1429,7 @@ function ProductFormDialog({ product, mode }: { product?: Product; mode: "create
           </Button>
         )}
       </DialogTrigger>
+      )}
       <DialogContent className="w-[min(96vw,72rem)] max-w-4xl max-h-[92vh] overflow-y-auto overflow-x-hidden">
         <DialogHeader>
           <DialogTitle>{mode === "create" ? "Add New Product" : "Edit Product"}</DialogTitle>
@@ -2854,8 +2868,11 @@ function SizeGuideEditor({
   );
 }
 
-function DeleteProductDialog({ product }: { product: Product }) {
-  const [open, setOpen] = useState(false);
+function DeleteProductDialog({ product, controlledOpen, onControlledOpenChange, hideTrigger }: { product: Product } & ControlledDialogProps) {
+  // Phone pages open these from their own menus (controlled), desktop keeps the trigger buttons.
+  const [innerOpen, setInnerOpen] = useState(false);
+  const open = controlledOpen ?? innerOpen;
+  const setOpen = (v: boolean) => { if (onControlledOpenChange) onControlledOpenChange(v); else setInnerOpen(v); };
   const { toast } = useToast();
 
   const deleteProductMutation = useMutation({
@@ -2896,6 +2913,7 @@ function DeleteProductDialog({ product }: { product: Product }) {
 
   return (
     <AlertDialog open={open} onOpenChange={setOpen}>
+      {!hideTrigger && (
       <AlertDialogTrigger asChild>
         <Button 
           variant="secondary" 
@@ -2906,6 +2924,7 @@ function DeleteProductDialog({ product }: { product: Product }) {
           <Trash2 className="h-4 w-4 text-destructive" />
         </Button>
       </AlertDialogTrigger>
+      )}
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>Delete Product?</AlertDialogTitle>
@@ -2932,8 +2951,11 @@ function DeleteProductDialog({ product }: { product: Product }) {
   );
 }
 
-function ProductShareDialog({ product }: { product: Product }) {
-  const [open, setOpen] = useState(false);
+function ProductShareDialog({ product, controlledOpen, onControlledOpenChange, hideTrigger }: { product: Product } & ControlledDialogProps) {
+  // Phone pages open these from their own menus (controlled), desktop keeps the trigger buttons.
+  const [innerOpen, setInnerOpen] = useState(false);
+  const open = controlledOpen ?? innerOpen;
+  const setOpen = (v: boolean) => { if (onControlledOpenChange) onControlledOpenChange(v); else setInnerOpen(v); };
   const [copied, setCopied] = useState(false);
   const [localSlug, setLocalSlug] = useState<string | null | undefined>(product.slug);
   const { toast } = useToast();
@@ -2966,6 +2988,7 @@ function ProductShareDialog({ product }: { product: Product }) {
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
+      {!hideTrigger && (
       <DialogTrigger asChild>
         <Button
           variant="secondary"
@@ -2977,6 +3000,7 @@ function ProductShareDialog({ product }: { product: Product }) {
           <Share2 className="h-3 w-3" />
         </Button>
       </DialogTrigger>
+      )}
       <DialogContent className="w-[calc(100vw-1.5rem)] sm:w-auto max-w-[26rem] max-h-[90vh] overflow-y-auto overflow-x-hidden p-4 sm:p-6">
         <DialogHeader>
           <DialogTitle className="flex items-start gap-2 pr-6 text-base sm:text-lg">
@@ -3052,10 +3076,20 @@ function ProductShareDialog({ product }: { product: Product }) {
   );
 }
 
-function CartLinkGeneratorDialog({ products }: { products: Product[] }) {
-  const [open, setOpen] = useState(false);
+function CartLinkGeneratorDialog({ products, controlledOpen, onControlledOpenChange, hideTrigger, initialProductId }: { products: Product[]; initialProductId?: string } & ControlledDialogProps) {
+  // Phone pages open these from their own menus (controlled), desktop keeps the trigger buttons.
+  const [innerOpen, setInnerOpen] = useState(false);
+  const open = controlledOpen ?? innerOpen;
+  const setOpen = (v: boolean) => { if (onControlledOpenChange) onControlledOpenChange(v); else setInnerOpen(v); };
   const [mode, setMode] = useState<"prefilled" | "browse">("prefilled");
   const [cart, setCart] = useState<Array<{ product: Product; quantity: number }>>([]);
+  // Opened from a product's menu on the phone: start with that product in the cart.
+  useEffect(() => {
+    if (!open || !initialProductId) return;
+    const pr = products.find((x) => x.id === initialProductId);
+    if (pr) setCart((c) => (c.some((x) => x.product.id === pr.id) ? c : [{ product: pr, quantity: 1 }, ...c]));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, initialProductId]);
   const [note, setNote] = useState("");
   const [generatedLink, setGeneratedLink] = useState<string | null>(null);
   const [copiedCart, setCopiedCart] = useState(false);
@@ -3121,12 +3155,14 @@ function CartLinkGeneratorDialog({ products }: { products: Product[] }) {
 
   return (
     <Dialog open={open} onOpenChange={(v) => { setOpen(v); if (!v) handleReset(); }}>
+      {!hideTrigger && (
       <DialogTrigger asChild>
         <Button variant="outline" size="sm" className="gap-1.5" data-testid="button-create-cart-link">
           <ShoppingCart className="h-4 w-4" />
           Cart Link
         </Button>
       </DialogTrigger>
+      )}
       <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
@@ -3301,6 +3337,12 @@ function CartLinkGeneratorDialog({ products }: { products: Product[] }) {
 
 export default function SellerProducts() {
   const [searchQuery, setSearchQuery] = useState("");
+  const { isMobile } = useMobileDevice();
+  const { formatPrice } = useLanguage();
+  const [phoneFilter, setPhoneFilter] = useState<"all" | "active" | "hidden" | "low" | "out">("all");
+  const [phoneMenuFor, setPhoneMenuFor] = useState<string | null>(null);
+  const [phoneDialog, setPhoneDialog] = useState<null | { kind: "edit" | "share" | "cart" | "delete"; id: string }>(null);
+  const [phoneAddOpen, setPhoneAddOpen] = useState(false);
   const [location, navigate] = useLocation();
   const { user, isAuthenticated, isLoading: authLoading } = useAuth();
   const [upgradeModalOpen, setUpgradeModalOpen] = useState(false);
@@ -3395,6 +3437,166 @@ export default function SellerProducts() {
 
   if (authLoading || !isAuthenticated || user?.role !== "seller") {
     return <PageLoadingState title="Loading seller products" description="Preparing your catalog, stock levels, and product actions." />;
+  }
+
+  // ── Phone layout (approved design, 6 Dec 2026): number cards, photo cards, ⋯ actions ──
+  if (isMobile) {
+    const p = sellerPalette();
+    const live = products.filter((x) => !x?.dynamicFields?.archived);
+    const stockOf = (x: Product) => getProductRemainingStock(x);
+    const counts = {
+      all: live.length,
+      active: live.filter((x) => x.isActive).length,
+      hidden: live.filter((x) => !x.isActive).length,
+      low: live.filter((x) => x.isActive && stockOf(x) > 0 && stockOf(x) <= 5).length,
+      out: live.filter((x) => stockOf(x) <= 0).length,
+    };
+    const limit = tierInfo?.sellerMonetizationEnabled && Number(tierInfo?.effectiveLimit) > 0 ? Number(tierInfo.effectiveLimit) : null;
+    const shown = filteredProducts.filter((x) =>
+      phoneFilter === "active" ? x.isActive
+        : phoneFilter === "hidden" ? !x.isActive
+        : phoneFilter === "low" ? x.isActive && stockOf(x) > 0 && stockOf(x) <= 5
+        : phoneFilter === "out" ? stockOf(x) <= 0
+        : true);
+    const statusOf = (x: Product): { label: string; color: string; bar: string } => {
+      const left = stockOf(x);
+      if (!x.isActive) return { label: "Inactive", color: p.soft, bar: "#BDBDBD" };
+      if (left <= 0) return { label: "Out of stock", color: "#B3261E", bar: "#B3261E" };
+      if (left <= 5) return { label: "Low stock", color: "#B25E00", bar: "#B25E00" };
+      return { label: "Active", color: "#1E7E34", bar: MTEAL };
+    };
+    const maxStock = Math.max(10, ...live.map((x) => stockOf(x)));
+    const numCard = (label: string, value: string, icon: IconSource, color?: string) => (
+      <div style={{ border: `1px solid ${p.line}`, borderRadius: 14, padding: "10px 12px", minWidth: 0 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 4 }}>
+          <span style={{ fontSize: 12, color: p.soft, fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{label}</span>
+          <Ico d={icon} size={15} color={MTEAL} />
+        </div>
+        <div style={{ fontSize: 20, fontWeight: 800, marginTop: 4, color: color || p.ink }}>{value}</div>
+      </div>
+    );
+    const sheetProduct = phoneMenuFor ? products.find((x) => x.id === phoneMenuFor) || null : null;
+    const dialogProduct = phoneDialog ? products.find((x) => x.id === phoneDialog.id) || null : null;
+    const menuRow = (icon: IconSource, title: string, sub: string, onClick: () => void, danger = false, testId?: string) => (
+      <button type="button" onClick={onClick} data-testid={testId}
+        style={{ width: "100%", display: "flex", gap: 16, alignItems: "center", minHeight: 56, border: "none", borderBottom: `1px solid ${p.line}`, background: "transparent", color: danger ? "#B3261E" : p.ink, textAlign: "left", fontFamily: "inherit", cursor: "pointer", padding: 0 }}>
+        <Ico d={icon} color={danger ? "#B3261E" : p.ink} />
+        <span style={{ flex: 1 }}>
+          <span style={{ display: "block", fontSize: 16 }}>{title}</span>
+          {sub && <span style={{ display: "block", fontSize: 13, color: p.soft, marginTop: 2 }}>{sub}</span>}
+        </span>
+      </button>
+    );
+    const openDialog = (kind: "edit" | "share" | "cart" | "delete", id: string) => { setPhoneMenuFor(null); setPhoneDialog({ kind, id }); };
+    const addProduct = () => (atProductLimit ? setUpgradeModalOpen(true) : setPhoneAddOpen(true));
+    return (
+      <MobileSellerShell title="My products" testId="m-seller-products"
+        right={<button type="button" aria-label="Add product" onClick={addProduct} data-testid="m-products-add"
+          style={{ width: 44, height: 44, border: "none", background: "transparent", color: p.ink, display: "grid", placeItems: "center", cursor: "pointer" }}><Ico d={Plus} size={24} w={2} /></button>}>
+        <AddProductEntry hideTrigger controlledOpen={phoneAddOpen} onControlledOpenChange={setPhoneAddOpen} />
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 8, padding: "4px 20px 0" }}>
+          {numCard("Active", String(counts.active), Package)}
+          {numCard("Hidden", String(counts.hidden), EyeOff)}
+          {numCard("All", String(counts.all), Boxes)}
+          {numCard("Low stock", String(counts.low), AlertCircle, counts.low ? "#B25E00" : undefined)}
+          {numCard("Sold out", String(counts.out), AlertCircle, counts.out ? "#B3261E" : undefined)}
+          {numCard("Plan slots", limit ? `${tierInfo?.productCount ?? counts.all}/${limit}` : "No limit", Layers)}
+        </div>
+        {(atProductLimit || planBExpiredUnderLimit) && (
+          <div style={{ margin: "12px 20px 0", padding: 14, border: `1px solid ${p.line}`, borderRadius: 14 }}>
+            <div style={{ fontSize: 15, fontWeight: 700, color: atProductLimit ? "#B3261E" : "#B25E00" }}>
+              {atProductLimit ? (isRenewal ? "Plan B has expired — product limit restored" : "You've reached your product limit") : "Plan B expired — listing limit will apply soon"}
+            </div>
+            <div style={{ fontSize: 13, color: p.soft, marginTop: 4, lineHeight: 1.45 }}>
+              {atProductLimit ? "Upgrade or renew your plan to add more products." : `You can still add products up to the free-tier limit of ${tierInfo?.freeTierLimit ?? 20}.`}
+            </div>
+            <div style={{ marginTop: 10 }}><PrimaryButton outline onClick={() => setUpgradeModalOpen(true)}>{isRenewal ? "Renew plan" : "Upgrade plan"}</PrimaryButton></div>
+          </div>
+        )}
+        <label style={{ margin: "14px 20px 0", height: 44, borderRadius: 22, background: p.chip, display: "flex", alignItems: "center", gap: 10, padding: "0 16px" }}>
+          <Ico d={Search} size={18} color={p.faint} />
+          <input value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} placeholder="Search products" inputMode="search" data-testid="m-products-search"
+            style={{ flex: 1, minWidth: 0, border: "none", outline: "none", background: "transparent", fontSize: 16, color: p.ink, fontFamily: "inherit" }} />
+        </label>
+        <Pills items={[
+          { value: "all", label: "All", count: counts.all },
+          { value: "active", label: "Active", count: counts.active },
+          { value: "hidden", label: "Hidden", count: counts.hidden },
+          { value: "low", label: "Low stock", count: counts.low },
+          { value: "out", label: "Sold out", count: counts.out },
+        ]} value={phoneFilter} onChange={setPhoneFilter} />
+        {isError ? (
+          <div style={{ padding: "0 20px" }}>
+            <EmptyState icon={AlertCircle} title="Your products didn't load" text="Check your connection and try again." />
+            <PrimaryButton outline onClick={() => refetch()}>Try again</PrimaryButton>
+          </div>
+        ) : isLoading ? <Spinner /> : shown.length === 0 ? (
+          <EmptyState icon={Package} title={debouncedSearchQuery ? "No products match your search" : live.length === 0 ? "No products yet" : "Nothing here"}
+            text={live.length === 0 ? "Tap + to add your first product." : undefined} />
+        ) : (
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "16px 12px", padding: "16px 20px 0" }}>
+            {shown.map((x) => {
+              const st = statusOf(x);
+              const left = stockOf(x);
+              return (
+                <div key={x.id} data-testid={`m-product-${x.id}`} style={{ minWidth: 0, outline: x.id === highlightedProductId ? `2px solid ${MTEAL}` : "none", outlineOffset: 4, borderRadius: 14 }}>
+                  <div style={{ position: "relative", aspectRatio: "4 / 5", borderRadius: 14, overflow: "hidden", background: p.chip }}>
+                    <button type="button" onClick={() => navigate(`/product/${x.id}?from=${encodeURIComponent(location)}`)} aria-label={`View ${x.name}`}
+                      style={{ position: "absolute", inset: 0, border: "none", padding: 0, background: "transparent", cursor: "pointer" }}>
+                      {x.images?.[0]
+                        ? <img src={x.images[0]} alt="" loading="lazy" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
+                        : <span style={{ display: "grid", placeItems: "center", height: "100%" }}><Ico d={Package} size={32} color={p.faint} /></span>}
+                    </button>
+                    <button type="button" aria-label={`Actions for ${x.name}`} onClick={() => setPhoneMenuFor(x.id)} data-testid={`m-product-menu-${x.id}`}
+                      style={{ position: "absolute", top: 8, right: 8, width: 32, height: 32, borderRadius: 16, border: "none", background: "#fff", color: "#1A1A1A", display: "grid", placeItems: "center", boxShadow: "0 1px 4px rgba(0,0,0,.15)", cursor: "pointer" }}>
+                      <Ico d={MoreHorizontal} size={18} color="#1A1A1A" w={2} />
+                    </button>
+                  </div>
+                  <div style={{ fontSize: 14, fontWeight: 600, marginTop: 8, lineHeight: 1.3, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden", minHeight: 36 } as React.CSSProperties}>{x.name}</div>
+                  <div style={{ fontSize: 15, fontWeight: 700, marginTop: 2 }}>{formatPrice(Number(x.price) || 0)}</div>
+                  <div style={{ height: 4, borderRadius: 2, background: p.dark ? "#262626" : "#EFEFEF", marginTop: 8 }}>
+                    <div style={{ width: `${Math.max(left > 0 ? 6 : 0, Math.min(100, Math.round((left / maxStock) * 100)))}%`, height: "100%", borderRadius: 2, background: st.bar }} />
+                  </div>
+                  <div style={{ display: "flex", justifyContent: "space-between", gap: 6, fontSize: 12, marginTop: 5 }}>
+                    <span style={{ color: p.soft }}>{left > 0 ? `${left} left` : "0 left"}</span>
+                    <span style={{ color: st.color, fontWeight: 700 }}>{st.label}</span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {sheetProduct && (
+          <div role="dialog" aria-modal="true" aria-label="Product actions" data-fullscreen="" onClick={() => setPhoneMenuFor(null)}
+            style={{ position: "fixed", inset: 0, zIndex: 60, background: "rgba(0,0,0,.4)", display: "flex", alignItems: "flex-end" }}>
+            <div onClick={(e) => e.stopPropagation()} style={{ width: "100%", background: p.bg, color: p.ink, borderRadius: "22px 22px 0 0", padding: "12px 20px calc(20px + env(safe-area-inset-bottom, 0px))", boxSizing: "border-box" }}>
+              <div style={{ width: 40, height: 4, borderRadius: 2, background: "#DADADA", margin: "0 auto 14px" }} />
+              <div style={{ display: "flex", gap: 14, alignItems: "center", paddingBottom: 12, borderBottom: `1px solid ${p.line}` }}>
+                {sheetProduct.images?.[0]
+                  ? <img src={sheetProduct.images[0]} alt="" style={{ width: 56, height: 56, borderRadius: 12, objectFit: "cover" }} />
+                  : <span style={{ width: 56, height: 56, borderRadius: 12, border: `1px solid ${p.line}`, display: "grid", placeItems: "center" }}><Ico d={Package} color={p.faint} /></span>}
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontSize: 16, fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{sheetProduct.name}</div>
+                  <div style={{ fontSize: 14, color: p.soft, marginTop: 2 }}>{formatPrice(Number(sheetProduct.price) || 0)} · {stockOf(sheetProduct)} left</div>
+                </div>
+              </div>
+              {menuRow(Edit, "Edit product", "Name, photos, price, sizes, stock", () => openDialog("edit", sheetProduct.id), false, "m-product-edit")}
+              {menuRow(Eye, "View as a buyer", "Open the product page", () => { setPhoneMenuFor(null); navigate(`/product/${sheetProduct.id}?from=${encodeURIComponent(location)}`); })}
+              {menuRow(Share2, "Share product link", "For Instagram, TikTok or WhatsApp status", () => openDialog("share", sheetProduct.id))}
+              {menuRow(ShoppingCart, "Make a cart link", "A ready cart with this product", () => openDialog("cart", sheetProduct.id))}
+              {menuRow(Trash2, "Delete product", "", () => openDialog("delete", sheetProduct.id), true, "m-product-delete")}
+            </div>
+          </div>
+        )}
+        {dialogProduct && phoneDialog?.kind === "edit" && <ProductFormDialog mode="edit" product={dialogProduct} hideTrigger controlledOpen onControlledOpenChange={(v) => { if (!v) setPhoneDialog(null); }} />}
+        {dialogProduct && phoneDialog?.kind === "share" && <ProductShareDialog product={dialogProduct} hideTrigger controlledOpen onControlledOpenChange={(v) => { if (!v) setPhoneDialog(null); }} />}
+        {dialogProduct && phoneDialog?.kind === "delete" && <DeleteProductDialog product={dialogProduct} hideTrigger controlledOpen onControlledOpenChange={(v) => { if (!v) setPhoneDialog(null); }} />}
+        {dialogProduct && phoneDialog?.kind === "cart" && <CartLinkGeneratorDialog products={products} initialProductId={dialogProduct.id} hideTrigger controlledOpen onControlledOpenChange={(v) => { if (!v) setPhoneDialog(null); }} />}
+        <SellerUpgradeModal open={upgradeModalOpen} onClose={() => setUpgradeModalOpen(false)} isRenewal={isRenewal}
+          onUpgraded={() => { prevTierLimitRef.current = tierInfo?.effectiveLimit ?? null; setJustPurchasedPlan(true); setUpgradeModalOpen(false); }} />
+      </MobileSellerShell>
+    );
   }
 
   return (
