@@ -1,5 +1,5 @@
 import { lazyWithRetry } from "@/lib/staleChunkReload";
-import { Switch, Route, useLocation, useRoute } from "wouter";
+import { Switch, Route, useLocation, useRoute, Redirect } from "wouter";
 import * as React from "react";
 import { queryClient } from "./lib/queryClient";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -90,6 +90,12 @@ const SellerNotifications = lazyWithRetry(() => import("@/pages/SellerNotificati
 const SellerMessages = lazyWithRetry(() => import("@/pages/SellerMessages"));
 const SellerAnalytics = lazyWithRetry(() => import("@/pages/SellerAnalytics"));
 const SellerSettings = lazyWithRetry(() => import("@/pages/SellerSettings"));
+const MobileStoreProfile = lazyWithRetry(() => import("@/pages/mobile/MobileStoreProfile"));
+// Phone: the store profile page; desktop keeps the full Profile page.
+function SellerStoreProfileRoute() {
+  const { isMobile } = useMobileDevice();
+  return isMobile ? <MobileStoreProfile /> : <Redirect to="/profile" />;
+}
 const SellerPaymentSetup = lazyWithRetry(() => import("@/pages/SellerPaymentSetup"));
 const RiderDeliveries = lazyWithRetry(() => import("@/pages/RiderDeliveries"));
 const RiderActiveRoute = lazyWithRetry(() => import("@/pages/RiderActiveRoute"));
@@ -630,6 +636,7 @@ function Router() {
       <Route path="/seller/payout" component={SellerPaymentSetup} />
       <Route path="/seller/payouts" component={SellerPaymentSetup} />
       <Route path="/seller/settings" component={SellerSettings} />
+      <Route path="/seller/store-profile" component={SellerStoreProfileRoute} />
       <Route path="/seller/payment-setup" component={SellerPaymentSetup} />
       <Route path="/seller/reviews" component={SellerRatings} />
       <Route path="/seller" component={SellerDashboard} />

@@ -1,4 +1,7 @@
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { useMobileDevice } from "@/hooks/useMobileDevice";
+import { MobileSellerShell, Pills, StatusBadge, EmptyState, Spinner, Ico, MI, sellerPalette, type BadgeTone } from "@/components/mobile/MobileSellerShell";
 import { displayOrderNumber } from "@/lib/orderNumber";
 import { useLocation } from "wouter";
 import DashboardLayout from "@/components/DashboardLayout";
@@ -18,11 +21,15 @@ interface Delivery {
   deliveryAddress: string;
   estimatedTime?: string;
   createdAt: string;
+  deliveryMethod?: string;
+  riderVehicle?: string;
 }
 
 export default function SellerDeliveries() {
   const { user } = useAuth();
   const [, navigate] = useLocation();
+  const { isMobile } = useMobileDevice();
+  const [phoneTab, setPhoneTab] = useState<"way" | "done">("way");
 
   const { data: deliveries = [], isLoading } = useQuery<Delivery[]>({
     queryKey: ["/api/orders", "seller-deliveries", user?.id],
@@ -40,6 +47,8 @@ export default function SellerDeliveries() {
         deliveryAddress: order.deliveryAddress || "No delivery address provided",
         estimatedTime: order.estimatedDelivery || undefined,
         createdAt: order.createdAt,
+        deliveryMethod: order.deliveryMethod || "",
+        riderVehicle: [order.riderInfo?.vehicleType, order.riderInfo?.vehiclePlateNumber].filter(Boolean).join(" · ") || undefined,
       }));
     },
     enabled: !!user && user.role === "seller",
@@ -72,6 +81,44 @@ export default function SellerDeliveries() {
         return "bg-gray-500";
     }
   };
+
+  // ── Phone layout (approved design, 6 Dec 2026) ──
+  if (isMobile) {
+    const p = sellerPalette();
+    const st = (x: Delivery) => String(x.status || "").toLowerCase().trim();
+    const isDelivery = (x: Delivery) => String(x.deliveryMethod || "").toLowerCase() !== "pickup";
+    const DONE = ["delivered", "completed"];
+    const ON_WAY = ["searching_rider", "assigned", "rider_arrived", "picked_up", "in_transit", "en_route", "ready", "external_dispatch_arranged"];
+    const onWay = deliveries.filter((x) => isDelivery(x) && ON_WAY.includes(st(x)));
+    const done = deliveries.filter((x) => isDelivery(x) && DONE.includes(st(x)));
+    const list = phoneTab === "done" ? done : onWay;
+    const label = (s2: string) => ({ searching_rider: "Finding a rider", assigned: "Rider assigned", rider_arrived: "Rider at your shop", picked_up: "Picked up", in_transit: "On the way", en_route: "On the way", ready: "Ready", external_dispatch_arranged: "Delivery booked", delivered: "Delivered", completed: "Completed" } as Record<string, string>)[s2] || s2.replace(/_/g, " ");
+    const tone = (s2: string): BadgeTone => (DONE.includes(s2) ? "ok" : s2 === "searching_rider" ? "act" : "info");
+    return (
+      <MobileSellerShell title="Deliveries" testId="m-seller-deliveries">
+        <Pills items={[{ value: "way", label: "On the way", count: onWay.length }, { value: "done", label: "Delivered", count: done.length }]} value={phoneTab} onChange={setPhoneTab} />
+        {isLoading ? <Spinner /> : list.length === 0 ? (
+          <EmptyState icon={MI.truck} title={phoneTab === "done" ? "No delivered orders yet" : "Nothing on the way"} text="Deliveries for your paid orders show here." />
+        ) : (
+          <div style={{ padding: "4px 24px 0" }}>
+            {list.map((x, i) => (
+              <button key={x.id} type="button" onClick={() => navigate(`/seller/orders/${encodeURIComponent(x.id)}`)} data-testid={`m-delivery-${x.id}`}
+                style={{ width: "100%", display: "flex", gap: 14, alignItems: "flex-start", padding: "14px 0", border: "none", borderBottom: i === list.length - 1 ? "none" : `1px solid ${p.line}`, background: "transparent", color: p.ink, textAlign: "left", fontFamily: "inherit", cursor: "pointer" }}>
+                <Ico d={MI.truck} />
+                <span style={{ flex: 1, minWidth: 0 }}>
+                  <span style={{ display: "block", fontSize: 14, fontWeight: 700, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>#{displayOrderNumber(x)}</span>
+                  <span style={{ display: "block", fontSize: 13, color: p.soft, marginTop: 3 }}>To {x.deliveryAddress}</span>
+                  <span style={{ display: "block", fontSize: 13, color: p.soft, marginTop: 2 }}>{x.riderName ? `Rider: ${x.riderName}${x.riderVehicle ? ` · ${x.riderVehicle}` : ""}` : st(x) === "searching_rider" ? "Finding a rider" : ""}</span>
+                  <span style={{ display: "block", marginTop: 6 }}><StatusBadge tone={tone(st(x))}>{label(st(x))}</StatusBadge></span>
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
+        <div style={{ padding: "14px 24px 0", fontSize: 13, color: p.soft }}>Tap a delivery to open the order.</div>
+      </MobileSellerShell>
+    );
+  }
 
   return (
     <DashboardLayout role="seller">

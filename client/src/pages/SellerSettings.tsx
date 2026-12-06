@@ -833,7 +833,7 @@ export default function SellerSettings() {
         </div>
         <SectionLabel>Store</SectionLabel>
         <div style={{ padding: "0 24px" }}>
-          <NavRow icon={MI.store} title="Store profile" sub="Name, address and contact" onClick={() => navigate("/profile")} testId="m-settings-profile" />
+          <NavRow icon={MI.store} title="Store profile" sub="Name, address and contact" onClick={() => navigate("/seller/store-profile")} testId="m-settings-profile" />
           <NavRow icon={MI.palette} title="Logo and branding" sub={store?.brandingConfig?.tagline || "Logo, cover, colours and tagline"} onClick={() => setPhoneSection("branding")} testId="m-settings-branding" />
           <NavRow icon={MI.link} title="Social links" sub="Instagram, TikTok, Facebook, website" onClick={() => setPhoneSection("social")} testId="m-settings-social" last />
         </div>

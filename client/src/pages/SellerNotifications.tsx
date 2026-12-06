@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useMobileDevice } from "@/hooks/useMobileDevice";
 import { SwipeableRow } from "@/components/mobile/SwipeableRow";
 import type { IconSource } from "@/components/mobile/MobileSellerDrawer";
-import { MobileSellerShell, SectionLabel, EmptyState, Spinner, Ico, MI, MTEAL, sellerPalette, shortWhen } from "@/components/mobile/MobileSellerShell";
+import { MobileSellerShell, Pills, EmptyState, Spinner, Ico, MI, MTEAL, sellerPalette, shortWhen } from "@/components/mobile/MobileSellerShell";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import DashboardLayout from "@/components/DashboardLayout";
@@ -39,6 +39,7 @@ export default function SellerNotifications() {
   const [selectedNotification, setSelectedNotification] = useState<Notification | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   const { isMobile } = useMobileDevice();
+  const [phoneFilter, setPhoneFilter] = useState<"all" | "unread" | "orders" | "payments" | "messages">("all");
 
   const { data: notifications = [], isLoading } = useQuery<Notification[]>({
     queryKey: ["/api/notifications", user?.id],
@@ -185,25 +186,46 @@ export default function SellerNotifications() {
     }
   };
 
-  // ── Phone layout (approved design, 5 Dec 2026) ──
+  // ── Phone layout (approved Notifications v2, 6 Dec 2026): unread rows coloured, filters ──
   if (isMobile) {
     const p = sellerPalette();
-    const iconFor = (type: string) => ({ order: MI.package, product: MI.bag, delivery: MI.truck, message: MI.message, payout: MI.wallet, payment: MI.wallet, review: MI.star } as Record<string, IconSource>)[type] || MI.bell;
+    const iconFor = (type: string) => ({ order: MI.package, product: MI.bag, delivery: MI.truck, message: MI.message, payout: MI.wallet, payment: MI.wallet, review: MI.star, coupon: MI.tag } as Record<string, IconSource>)[type] || MI.bell;
+    const kindOf = (n: Notification) => {
+      const t = String(n.type || "").toLowerCase();
+      if (["order", "delivery", "product"].includes(t)) return "orders";
+      if (["payout", "payment", "wallet"].includes(t)) return "payments";
+      if (["message", "chat", "support"].includes(t)) return "messages";
+      return "other";
+    };
+    const unreadCount = notifications.filter((n) => !n.isRead).length;
+    const list = notifications.filter((n) =>
+      phoneFilter === "all" ? true : phoneFilter === "unread" ? !n.isRead : kindOf(n) === phoneFilter);
     const today = new Date().toDateString();
     const groups = [
-      { label: "Today", items: notifications.filter((n) => new Date(n.createdAt).toDateString() === today) },
-      { label: "Earlier", items: notifications.filter((n) => new Date(n.createdAt).toDateString() !== today) },
+      { label: "Today", items: list.filter((n) => new Date(n.createdAt).toDateString() === today) },
+      { label: "Earlier", items: list.filter((n) => new Date(n.createdAt).toDateString() !== today) },
     ].filter((g) => g.items.length > 0);
-    const unreadCount = notifications.filter((n) => !n.isRead).length;
     const open = (n: Notification) => {
       if (!n.isRead) markAsReadMutation.mutate(n.id);
       setSelectedNotification(n);
       openTarget(n);
     };
+    const unreadBg = p.dark ? "#10302C" : "#EEF6F5";
+    const pictureOf = (n: Notification) => {
+      const m: any = n.metadata || {};
+      return m.productImage || m.image || m.imageUrl || null;
+    };
     return (
       <MobileSellerShell title="Notifications" testId="m-seller-notifications">
+        <Pills items={[
+          { value: "all", label: "All" },
+          { value: "unread", label: "Unread", count: unreadCount },
+          { value: "orders", label: "Orders" },
+          { value: "payments", label: "Payments" },
+          { value: "messages", label: "Messages" },
+        ]} value={phoneFilter} onChange={setPhoneFilter} />
         {notifications.length > 0 && (
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "4px 24px 0", minHeight: 32 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "12px 20px 4px", minHeight: 24 }}>
             <span style={{ fontSize: 13, color: p.soft }}>{unreadCount ? `${unreadCount} unread` : "All read"}</span>
             {unreadCount > 0 && (
               <button type="button" onClick={() => markAllAsReadMutation.mutate()} data-testid="m-notif-read-all"
@@ -211,29 +233,34 @@ export default function SellerNotifications() {
             )}
           </div>
         )}
-        {isLoading ? <Spinner /> : notifications.length === 0 ? (
-          <EmptyState icon={MI.bell} title="No notifications" text="You're all caught up." />
+        {isLoading ? <Spinner /> : list.length === 0 ? (
+          <EmptyState icon={MI.bell} title={phoneFilter === "all" ? "No notifications" : "Nothing here"} text={phoneFilter === "all" ? "You're all caught up." : undefined} />
         ) : (
           <>
             {groups.map((g) => (
               <div key={g.label}>
-                <SectionLabel>{g.label}</SectionLabel>
-                <div style={{ padding: "0 24px" }}>
-                  {g.items.map((n, i) => (
+                <div style={{ padding: "14px 20px 6px", fontSize: 13, fontWeight: 600, color: p.faint }}>{g.label}</div>
+                {g.items.map((n, i) => {
+                  const pic = pictureOf(n);
+                  return (
                     <SwipeableRow key={n.id} rightAction={{ label: "Delete", color: "destructive", icon: <Ico d={MI.trash} size={18} />, onPress: () => deleteNotificationMutation.mutate(n.id) }}>
                       <button type="button" onClick={() => open(n)} data-testid={`m-notif-${n.id}`}
-                        style={{ width: "100%", display: "flex", gap: 14, padding: "14px 0", border: "none", borderBottom: i === g.items.length - 1 ? "none" : `1px solid ${p.line}`, background: p.bg, textAlign: "left", color: p.ink, cursor: "pointer", fontFamily: "inherit" }}>
-                        <Ico d={iconFor(n.type)} />
+                        style={{ width: "100%", display: "flex", gap: 14, padding: "14px 20px", border: "none", borderBottom: i === g.items.length - 1 ? "none" : `1px solid ${p.line}`, background: n.isRead ? p.bg : unreadBg, textAlign: "left", color: p.ink, cursor: "pointer", fontFamily: "inherit" }}>
+                        {pic
+                          ? <img src={pic} alt="" style={{ width: 46, height: 46, borderRadius: 12, objectFit: "cover", flexShrink: 0 }} />
+                          : <span style={{ width: 46, height: 46, display: "grid", placeItems: "center", flexShrink: 0 }}><Ico d={iconFor(n.type)} size={24} /></span>}
                         <span style={{ flex: 1, minWidth: 0 }}>
-                          <span style={{ display: "block", fontSize: 15, fontWeight: n.isRead ? 500 : 700 }}>{n.title}</span>
-                          <span style={{ display: "block", fontSize: 13, color: p.soft, marginTop: 2, lineHeight: 1.45 }}>{n.message}</span>
-                          <span style={{ display: "block", fontSize: 12, color: p.faint, marginTop: 4 }}>{shortWhen(n.createdAt)}</span>
+                          <span style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+                            <span style={{ fontSize: 15, fontWeight: n.isRead ? 500 : 700 }}>{n.title}</span>
+                            <span style={{ fontSize: 12, whiteSpace: "nowrap", color: n.isRead ? p.faint : MTEAL, fontWeight: n.isRead ? 400 : 700 }}>{shortWhen(n.createdAt)}</span>
+                          </span>
+                          <span style={{ display: "block", fontSize: 13.5, color: n.isRead ? p.soft : p.ink, marginTop: 3, lineHeight: 1.45 }}>{n.message}</span>
                         </span>
-                        <span aria-label={n.isRead ? undefined : "Unread"} style={{ width: 8, height: 8, borderRadius: 4, background: n.isRead ? "transparent" : MTEAL, marginTop: 7, flexShrink: 0 }} />
+                        {!n.isRead && <span aria-label="Unread" style={{ width: 9, height: 9, borderRadius: 5, background: MTEAL, marginTop: 6, flexShrink: 0 }} />}
                       </button>
                     </SwipeableRow>
-                  ))}
-                </div>
+                  );
+                })}
               </div>
             ))}
             <div style={{ textAlign: "center", marginTop: 16, fontSize: 13, color: p.soft }}>Swipe left on a notification to delete it.</div>

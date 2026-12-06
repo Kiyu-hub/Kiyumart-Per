@@ -23,7 +23,7 @@ import {
 } from "lucide-react";
 
 // Same full-screen pages that hide the classic bar.
-const HIDE_ROUTES = ["/auth", "/checkout", "/payment", "/live-tracking", "/cart", "/search", "/mobile/vendors", "/mobile/stores", "/become-seller", "/become-rider", "/sellers/", "/product/", "/seller/messages"]; // product page and cart are full screen on phones (cart has its own checkout bar)
+const HIDE_ROUTES = ["/auth", "/checkout", "/payment", "/live-tracking", "/cart", "/search", "/mobile/vendors", "/mobile/stores", "/become-seller", "/become-rider", "/sellers/", "/product/", "/seller/messages", "/seller-chat"]; // product page and cart are full screen on phones (cart has its own checkout bar)
 
 const TEAL = "#009688";
 

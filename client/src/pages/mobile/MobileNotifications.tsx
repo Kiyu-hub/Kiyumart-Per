@@ -573,24 +573,35 @@ export function MobileNotifications({
           <div style={{ marginTop: 6, fontSize: 14, color: c.soft }}>We'll notify you about orders, messages and more.</div>
         </div>
       ) : (
-        <div style={{ padding: '0 24px' }}>
-          {displayed.map((n, i) => {
-            const I = plainIcon(n.type);
-            return (
-              <button key={n.id} data-testid="notification-row" onClick={() => open(n)} style={{ width: '100%', display: 'flex', gap: 14, alignItems: 'flex-start', padding: '14px 0', border: 0, borderBottom: i === displayed.length - 1 ? 'none' : `1px solid ${c.line}`, background: 'transparent', textAlign: 'left', cursor: 'pointer', color: c.ink, fontFamily: F }}>
-                <I size={22} strokeWidth={1.75} color={c.ink} aria-hidden="true" style={{ flexShrink: 0, marginTop: 1 }} />
-                <span style={{ flex: 1, minWidth: 0 }}>
-                  <span style={{ display: 'block', fontSize: 15, fontWeight: n.isRead ? 500 : 700 }}>{n.title}</span>
-                  {n.message && <span style={{ display: 'block', fontSize: 14, color: c.soft, marginTop: 2, lineHeight: 1.4 }}>{n.message}</span>}
-                  <span style={{ display: 'block', fontSize: 12, color: c.faint, marginTop: 4 }}>{timeAgo(n.createdAt)}</span>
-                </span>
-                {n.isRead
-                  ? <span style={{ width: 8, flexShrink: 0 }} />
-                  : <span aria-label="Unread" style={{ width: 8, height: 8, borderRadius: 4, background: SUB_TEAL, flexShrink: 0, marginTop: 8 }} />}
-              </button>
-            );
-          })}
-        </div>
+        <>
+          {groupByDate(displayed).map((g) => (
+            <div key={g.label}>
+              <div style={{ padding: '14px 20px 6px', fontSize: 13, fontWeight: 600, color: c.faint }}>{g.label}</div>
+              {g.items.map((n, i) => {
+                const I = plainIcon(n.type);
+                const m: any = n.metadata || {};
+                const pic = m.productImage || m.image || m.imageUrl || null;
+                // Unread rows are coloured (owner, 6 Dec 2026).
+                const unreadBg = isDark ? '#10302C' : '#EEF6F5';
+                return (
+                  <button key={n.id} data-testid="notification-row" onClick={() => open(n)} style={{ width: '100%', display: 'flex', gap: 14, alignItems: 'flex-start', padding: '14px 20px', border: 0, borderBottom: i === g.items.length - 1 ? 'none' : `1px solid ${c.line}`, background: n.isRead ? 'transparent' : unreadBg, textAlign: 'left', cursor: 'pointer', color: c.ink, fontFamily: F }}>
+                    {pic
+                      ? <img src={pic} alt="" style={{ width: 46, height: 46, borderRadius: 12, objectFit: 'cover', flexShrink: 0 }} />
+                      : <span style={{ width: 46, height: 46, display: 'grid', placeItems: 'center', flexShrink: 0 }}><I size={24} strokeWidth={1.75} color={c.ink} aria-hidden="true" /></span>}
+                    <span style={{ flex: 1, minWidth: 0 }}>
+                      <span style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                        <span style={{ fontSize: 15, fontWeight: n.isRead ? 500 : 700 }}>{n.title}</span>
+                        <span style={{ fontSize: 12, whiteSpace: 'nowrap', color: n.isRead ? c.faint : SUB_TEAL, fontWeight: n.isRead ? 400 : 700 }}>{timeAgo(n.createdAt)}</span>
+                      </span>
+                      {n.message && <span style={{ display: 'block', fontSize: 13.5, color: n.isRead ? c.soft : c.ink, marginTop: 3, lineHeight: 1.45 }}>{n.message}</span>}
+                    </span>
+                    {!n.isRead && <span aria-label="Unread" style={{ width: 9, height: 9, borderRadius: 5, background: SUB_TEAL, flexShrink: 0, marginTop: 6 }} />}
+                  </button>
+                );
+              })}
+            </div>
+          ))}
+        </>
       )}
 
       {selectedNotif && (

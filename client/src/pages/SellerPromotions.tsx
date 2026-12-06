@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useMobileDevice } from "@/hooks/useMobileDevice";
+import { MobileSellerShell, SectionLabel, StatusBadge, PrimaryButton, Spinner, Ico, MTEAL, sellerPalette, type BadgeTone } from "@/components/mobile/MobileSellerShell";
 import { useLocation } from "wouter";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import DashboardLayout from "@/components/DashboardLayout";
@@ -150,6 +152,7 @@ export default function SellerPromotions() {
   const [retryingId, setRetryingId] = useState<string | null>(null);
   const [pendingConfirmationIds, setPendingConfirmationIds] = useState<Set<string>>(new Set());
   const [lastReceipt, setLastReceipt] = useState<PaymentReceipt | null>(null);
+  const { isMobile } = useMobileDevice();
   const pollRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const autoVerifiedRef = useRef<Set<string>>(new Set());
 
@@ -574,6 +577,128 @@ export default function SellerPromotions() {
 
   const activeCount = applications.filter((a) => getEffectiveStatus(a) === "active").length;
   const pendingCount = applications.filter((a) => ["pending_payment", "payment_confirmed"].includes(getEffectiveStatus(a))).length;
+
+  // ── Phone layout (approved design, 6 Dec 2026): durations and prices come from the super admin ──
+  if (isMobile) {
+    const p = sellerPalette();
+    const unitWord = (d: PromotionPricing["durationType"], n: number) => `${formatDurationUnit(d)}${n === 1 ? "" : "s"}`;
+    const statusTone = (st: SellerPromotionApplication["status"]): BadgeTone =>
+      st === "active" || st === "approved" ? "ok" : st === "rejected" ? "no" : st === "pending_payment" ? "act" : st === "payment_confirmed" ? "info" : "wait";
+    const seg = (items: [string, string][], value: string, onChange: (v: string) => void) => (
+      <div style={{ display: "flex", gap: 8, marginTop: 6 }}>
+        {items.map(([v, l]) => {
+          const on = v === value;
+          return (
+            <button key={v} type="button" onClick={() => onChange(v)} aria-pressed={on}
+              style={{ flex: 1, height: 44, borderRadius: 12, border: `1px solid ${on ? MTEAL : p.border}`, background: on ? MTEAL : p.bg, color: on ? "#fff" : p.ink, font: `${on ? 700 : 600} 14px inherit`, fontFamily: "inherit", cursor: "pointer" }}>{l}</button>
+          );
+        })}
+      </div>
+    );
+    const fieldLabel = (t: string, extra?: string) => <div style={{ fontSize: 14, fontWeight: 600, marginTop: 16 }}>{t}{extra && <span style={{ fontWeight: 400, color: p.soft }}> {extra}</span>}</div>;
+    const sorted = [...applications].sort((a, b) => new Date((b as any).createdAt || 0).getTime() - new Date((a as any).createdAt || 0).getTime());
+    return (
+      <MobileSellerShell title="Promotions" testId="m-seller-promotions">
+        <div style={{ padding: "4px 24px 0", fontSize: 14, color: p.soft, lineHeight: 1.5 }}>Pay once to boost your shop or a product. Our team reviews and switches it on.</div>
+
+        {sorted.length > 0 && (
+          <>
+            <SectionLabel>Your promotions</SectionLabel>
+            <div style={{ padding: "0 24px" }}>
+              {sorted.map((app, i) => {
+                const st = getEffectiveStatus(app);
+                const cfg = STATUS_CONFIG[st];
+                const confirming = pendingConfirmationIds.has(app.id);
+                const canDelete = ["pending_payment", "expired", "rejected"].includes(app.status);
+                const meta = [
+                  `${app.duration} ${unitWord(app.durationType, app.duration)}`,
+                  (st === "active" || st === "approved") && app.endAt ? timeRemaining(app.endAt) : "",
+                  `GH₵${formatMoney(Number(app.totalPrice))}${["pending_payment"].includes(app.status) ? "" : " paid"}`,
+                ].filter(Boolean).join(" · ");
+                return (
+                  <div key={app.id} data-testid={`card-seller-promotion-${app.id}`} style={{ display: "flex", gap: 14, alignItems: "flex-start", padding: "14px 0", borderBottom: i === sorted.length - 1 ? "none" : `1px solid ${p.line}`, outline: app.id === applicationIdFromUrl ? `2px solid ${MTEAL}` : "none", outlineOffset: 4, borderRadius: 8 }}>
+                    <Ico d={Megaphone} />
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+                        <span style={{ fontSize: 15, fontWeight: 700 }}>{(app as any).displaySection === "banner" ? "Spotlight banner" : "Featured section"}</span>
+                        <StatusBadge tone={statusTone(st)}>{confirming ? "Confirming…" : cfg.label}</StatusBadge>
+                      </div>
+                      <div style={{ fontSize: 13, color: p.soft, marginTop: 3 }}>{app.type === "store" ? "Shop" : "Product"} · {app.targetName}</div>
+                      <div style={{ fontSize: 12, color: p.faint, marginTop: 2 }}>{meta}</div>
+                      {(app as any).adminNote && <div style={{ fontSize: 12.5, color: p.soft, marginTop: 4 }}>{(app as any).adminNote}</div>}
+                      {(app.status === "pending_payment" && !confirming) || canDelete ? (
+                        <div style={{ display: "flex", gap: 16, marginTop: 8 }}>
+                          {app.status === "pending_payment" && !confirming && (
+                            <button type="button" disabled={retryingId === app.id} onClick={() => handleRetryPayment(app.id)}
+                              style={{ border: "none", background: "transparent", padding: 0, color: MTEAL, font: "700 14px inherit", fontFamily: "inherit", cursor: "pointer" }}>{retryingId === app.id ? "Opening…" : "Pay now"}</button>
+                          )}
+                          {canDelete && (
+                            <button type="button" disabled={deleteMutation.isPending}
+                              onClick={() => { if (window.confirm(app.status === "pending_payment" ? "Cancel this unpaid promotion?" : "Remove this promotion from your history?")) deleteMutation.mutate(app.id); }}
+                              style={{ border: "none", background: "transparent", padding: 0, color: "#B3261E", font: "600 14px inherit", fontFamily: "inherit", cursor: "pointer" }}>{app.status === "pending_payment" ? "Cancel" : "Remove"}</button>
+                          )}
+                        </div>
+                      ) : null}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </>
+        )}
+
+        <SectionLabel>New promotion</SectionLabel>
+        <div style={{ margin: "0 16px", border: `1px solid ${p.line}`, borderRadius: 20, padding: 16 }}>
+          <div style={{ fontSize: 14, fontWeight: 600 }}>What to promote</div>
+          {seg([["product", "A product"], ["store", "My shop"]], type, (v) => setType(v as "store" | "product"))}
+          {type === "product" && (
+            myProducts.length === 0
+              ? <div style={{ fontSize: 13, color: p.soft, marginTop: 8 }}>Add a product first to promote it.</div>
+              : <select value={selectedProductId} onChange={(e) => setSelectedProductId(e.target.value)} data-testid="m-promo-product"
+                  style={{ display: "block", width: "100%", height: 46, marginTop: 8, border: `1px solid ${p.border}`, borderRadius: 12, padding: "0 12px", fontSize: 16, color: p.ink, background: p.bg, fontFamily: "inherit" }}>
+                  {myProducts.map((pr) => <option key={pr.id} value={String(pr.id)}>{pr.name}</option>)}
+                </select>
+          )}
+          {type === "store" && <div style={{ fontSize: 13, color: p.soft, marginTop: 8 }}>{myStore?.name || "Your shop"}</div>}
+
+          {fieldLabel("Where it shows")}
+          {seg([["homepage", "Featured section"], ["banner", "Spotlight banner"]], displaySection, (v) => setDisplaySection(v as "homepage" | "banner"))}
+
+          {fieldLabel("How long", "· prices set by KiyuMart")}
+          {pricingLoading ? <Spinner /> : durationOptions.length === 0 ? (
+            <div style={{ fontSize: 13, color: p.soft, marginTop: 8 }}>No promotion prices are available for this yet.</div>
+          ) : durationOptions.map((opt) => {
+            const on = String(opt.id) === selectedDurationId;
+            const total = Number(opt.price) * Number(opt.duration);
+            return (
+              <button key={opt.id} type="button" onClick={() => setSelectedDurationId(String(opt.id))} aria-pressed={on} data-testid={`m-promo-duration-${opt.id}`}
+                style={{ width: "100%", display: "flex", alignItems: "center", gap: 12, padding: "12px 14px", marginTop: 8, border: on ? `2px solid ${MTEAL}` : `1px solid ${p.border}`, borderRadius: 14, background: p.bg, color: p.ink, textAlign: "left", fontFamily: "inherit", cursor: "pointer" }}>
+                <span style={{ width: 20, height: 20, borderRadius: 10, border: `2px solid ${on ? MTEAL : p.border}`, display: "grid", placeItems: "center", flexShrink: 0 }}>{on && <span style={{ width: 10, height: 10, borderRadius: 5, background: MTEAL }} />}</span>
+                <span style={{ flex: 1 }}>
+                  <span style={{ display: "block", fontSize: 15, fontWeight: on ? 700 : 600 }}>{opt.duration} {unitWord(opt.durationType, opt.duration)}</span>
+                  <span style={{ display: "block", fontSize: 12, color: p.soft, marginTop: 2 }}>GH₵{formatMoney(Number(opt.price))} a {formatDurationUnit(opt.durationType)}</span>
+                </span>
+                <span style={{ fontSize: 15, fontWeight: 700 }}>GH₵{formatMoney(total)}</span>
+              </button>
+            );
+          })}
+
+          {fieldLabel("Note to the team", "(optional)")}
+          <input value={sellerNote} onChange={(e) => setSellerNote(e.target.value)} placeholder="Anything we should know"
+            style={{ display: "block", width: "100%", boxSizing: "border-box", height: 46, marginTop: 6, border: `1px solid ${p.border}`, borderRadius: 12, padding: "0 12px", fontSize: 16, color: p.ink, background: p.bg, fontFamily: "inherit" }} />
+
+          {targetHasOpenApplication && <div style={{ fontSize: 13, color: "#B25E00", marginTop: 12 }}>This already has a promotion in progress.</div>}
+          <div style={{ display: "flex", justifyContent: "space-between", marginTop: 18, fontSize: 16, fontWeight: 700 }}><span>Total to pay</span><span>GH₵{formatMoney(totalPrice)}</span></div>
+          <div style={{ marginTop: 14 }}>
+            <PrimaryButton testId="m-promo-pay" disabled={paying || !selectedDuration || !selectedTargetId || targetHasOpenApplication} onClick={handlePromote}>
+              {paying ? "Opening payment…" : `Pay GH₵${formatMoney(totalPrice)}`}
+            </PrimaryButton>
+          </div>
+        </div>
+        {applicationsLoading && <Spinner />}
+      </MobileSellerShell>
+    );
+  }
 
   return (
     <DashboardLayout role="seller">
