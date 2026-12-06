@@ -15,29 +15,26 @@ import { WebRTCCallDialog } from "@/components/WebRTCCallDialog";
 import { usePlatformSettings } from "@/hooks/usePlatformSettings";
 
 // ─── ICE / STUN / TURN configuration ─────────────────────────────────────────
-const RTC_CONFIG: RTCConfiguration = {
-  iceServers: [
-    { urls: "stun:stun.l.google.com:19302" },
-    { urls: "stun:stun1.l.google.com:19302" },
-    { urls: "stun:stun2.l.google.com:19302" },
-    // Free TURN relay — handles symmetric NAT without any account
-    {
-      urls: "turn:openrelay.metered.ca:80",
-      username: "openrelayproject",
-      credential: "openrelayproject",
-    },
-    {
-      urls: "turn:openrelay.metered.ca:443",
-      username: "openrelayproject",
-      credential: "openrelayproject",
-    },
-    {
-      urls: "turn:openrelay.metered.ca:443?transport=tcp",
-      username: "openrelayproject",
-      credential: "openrelayproject",
-    },
-  ],
-};
+// Phones on mobile data usually need a relay (TURN) server to reach each other.
+// The server hands out relay logins from its own key (GET /api/calls/ice-servers),
+// so no secret lives in the app. Google STUN is the fallback when none is set up.
+const FALLBACK_ICE: RTCIceServer[] = [
+  { urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302", "stun:stun2.l.google.com:19302"] },
+];
+const RTC_CONFIG: RTCConfiguration = { iceServers: FALLBACK_ICE };
+let iceLoadedAt = 0;
+async function loadIceServers(): Promise<void> {
+  if (Date.now() - iceLoadedAt < 30 * 60_000) return;
+  try {
+    const res = await fetch("/api/calls/ice-servers", { credentials: "include" });
+    if (!res.ok) return;
+    const data = await res.json();
+    if (Array.isArray(data?.iceServers) && data.iceServers.length > 0) {
+      RTC_CONFIG.iceServers = data.iceServers;
+      iceLoadedAt = Date.now();
+    }
+  } catch { /* keep the fallback */ }
+}
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -500,7 +497,7 @@ export function JitsiCallProvider({ children }: { children: ReactNode }) {
       setIsStarting(true);
       try {
         // 1. Acquire media first so permission prompt appears before API call
-        const stream = await getLocalMedia(callType);
+        const [stream] = await Promise.all([getLocalMedia(callType), loadIceServers()]);
 
         // 2. Notify server → server emits jitsi_call_incoming to target as ring
         const res = await apiRequest("POST", "/api/calls/start", { targetUserId, callType, orderId });
@@ -562,7 +559,7 @@ export function JitsiCallProvider({ children }: { children: ReactNode }) {
     // Group call branch — different signaling flow.
     if (inc.isGroup && inc.groupCallId) {
       try {
-        await getLocalMedia(inc.callType);
+        await Promise.all([getLocalMedia(inc.callType), loadIceServers()]);
         // Seed the group state so the dialog renders immediately.
         setGroupCall({
           callId: inc.groupCallId,
@@ -591,7 +588,7 @@ export function JitsiCallProvider({ children }: { children: ReactNode }) {
     }
 
     try {
-      const stream = await getLocalMedia(inc.callType);
+      const [stream] = await Promise.all([getLocalMedia(inc.callType), loadIceServers()]);
 
       const peer = createPeer(inc.callerId);
       peerRef.current = peer;
@@ -651,6 +648,7 @@ export function JitsiCallProvider({ children }: { children: ReactNode }) {
     stopRingtone();
     setIncomingCall(null);
     pendingOfferRef.current = null;
+    iceCandidateQueueRef.current = [];
     toast({ title: "Call declined" });
   }, [incomingCall, socket, stopRingtone, toast]);
 
@@ -736,7 +734,7 @@ export function JitsiCallProvider({ children }: { children: ReactNode }) {
 
       setIsStarting(true);
       try {
-        await getLocalMedia(callType);
+        await Promise.all([getLocalMedia(callType), loadIceServers()]);
         socket.emit("group_call_start", { participantIds: unique, callType });
         inCallRef.current = true;
         await startOutgoingRingback();
@@ -781,6 +779,7 @@ export function JitsiCallProvider({ children }: { children: ReactNode }) {
       roomName?: string;
     }) => {
       if (inCallRef.current) return;
+      if (pendingOfferRef.current && pendingOfferRef.current.callerId !== data.callerId) iceCandidateQueueRef.current = [];
       pendingOfferRef.current = { offer: data.offer, callerId: data.callerId, callType: data.callType };
 
       // If ring hasn't arrived yet, create the incoming call entry now
@@ -822,7 +821,12 @@ export function JitsiCallProvider({ children }: { children: ReactNode }) {
     // ICE candidate from remote
     const handleIceCandidate = async (data: { candidate: RTCIceCandidateInit }) => {
       const peer = peerRef.current;
-      if (!peer) return;
+      // Still ringing (no connection yet): keep the caller's connection details
+      // so they can be used the moment the call is answered.
+      if (!peer) {
+        if (pendingOfferRef.current) iceCandidateQueueRef.current.push(data.candidate);
+        return;
+      }
       if (peer.remoteDescription) {
         try { await peer.addIceCandidate(data.candidate); } catch { /* no-op */ }
       } else {

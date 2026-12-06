@@ -60,6 +60,7 @@ import {
 } from "@shared/schema";
 import { eq, or, isNotNull, isNull, and, desc, sql, inArray, asc, lte, gte, ne } from "drizzle-orm";
 import { canAccessOrderReceipt, isReceiptStaff, receiptPayloadFor } from "./receiptPrivacy";
+import { getIceServers } from "./iceServers";
 import { 
   hashPassword, 
   comparePassword, 
@@ -16347,6 +16348,17 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // ============ Jitsi Meet Video Call Endpoints ============
   
   // Start a call with another user
+  // Relay servers for calls (signed-in users only; the provider key stays on the server).
+  app.get("/api/calls/ice-servers", requireAuth, async (_req: AuthRequest, res) => {
+    try {
+      const { iceServers, relay } = await getIceServers();
+      res.setHeader("Cache-Control", "private, no-store");
+      res.json({ iceServers, relay });
+    } catch (error: any) {
+      sendApiError(res, error);
+    }
+  });
+
   app.post("/api/calls/start", requireAuth, requireRole("admin", "super_admin"), async (req: AuthRequest, res) => {
     try {
       const { targetUserId, callType, orderId } = req.body;

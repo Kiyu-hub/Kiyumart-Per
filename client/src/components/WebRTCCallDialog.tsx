@@ -103,6 +103,17 @@ export function WebRTCCallDialog({
 
   const isPrivileged = user?.role === "admin" || user?.role === "super_admin";
 
+  // Attach the stream whenever a video box appears (it can mount after the
+  // stream exists, e.g. when the call screen opens or the camera is turned back on).
+  const setLocalVideo = useCallback((el: HTMLVideoElement | null) => {
+    (localVideoRef as React.MutableRefObject<HTMLVideoElement | null>).current = el;
+    if (el && localStream && el.srcObject !== localStream) el.srcObject = localStream;
+  }, [localStream]);
+  const setRemoteVideo = useCallback((el: HTMLVideoElement | null) => {
+    (remoteVideoRef as React.MutableRefObject<HTMLVideoElement | null>).current = el;
+    if (el && remoteStream && el.srcObject !== remoteStream) el.srcObject = remoteStream;
+  }, [remoteStream]);
+
   // Wire video elements to their streams.
   useEffect(() => {
     if (localVideoRef.current && localStream) {
@@ -291,7 +302,7 @@ export function WebRTCCallDialog({
           <ParticipantsGrid participants={remoteParticipants} callType={callType} />
         ) : callType === "video" && remoteStream && !isConnecting ? (
           <video
-            ref={remoteVideoRef}
+            ref={setRemoteVideo}
             autoPlay
             playsInline
             className="absolute inset-0 w-full h-full object-cover"
@@ -331,7 +342,7 @@ export function WebRTCCallDialog({
             data-testid="call-self-tile"
           >
             <video
-              ref={localVideoRef}
+              ref={setLocalVideo}
               autoPlay
               playsInline
               muted
