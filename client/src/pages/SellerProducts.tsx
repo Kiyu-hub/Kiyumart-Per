@@ -26,6 +26,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { apiRequest, fetchApiJson, queryClient } from "@/lib/queryClient";
 import MediaUploadInput from "@/components/MediaUploadInput";
+import ProductVideoField from "@/components/ProductVideoField";
 import ProductGallery from "@/components/ProductGallery";
 import { CategorySelect } from "@/components/CategorySelect";
 import { PageLoadingState } from "@/components/ui/loading-state";
@@ -1747,19 +1748,10 @@ function ProductFormDialog({ product, mode, controlledOpen, onControlledOpenChan
                 name="videoUrl"
                 render={({ field }) => (
                   <FormItem>
-                    <MediaUploadInput
-                      id="product-video"
-                      label={store?.storeType === "clothing" ? "Product Video" : "Product Video (Optional)"}
+                    <ProductVideoField
                       value={field.value || ""}
                       onChange={field.onChange}
-                      accept="video"
-                      placeholder="https://... or upload from computer"
                       required={store?.storeType === "clothing"}
-                      description={
-                        store?.storeType === "clothing"
-                          ? "Upload a product video or paste a direct video link or a supported TikTok, YouTube, Instagram, Facebook, or Vimeo link. Longer videos are optimized automatically."
-                          : "Optional — add a product video to showcase your product. Paste a direct link or a TikTok, YouTube, Instagram, Facebook, or Vimeo link."
-                      }
                     />
                     <FormMessage />
                   </FormItem>

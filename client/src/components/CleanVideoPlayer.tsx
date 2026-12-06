@@ -8,6 +8,8 @@ interface ResolvedVideoSource {
   playbackUrl: string;
   posterUrl?: string | null;
   provider?: string;
+  /** The full link after short share links (vm.tiktok.com etc.) are expanded. */
+  resolvedUrl?: string;
 }
 
 interface CleanVideoPlayerProps {
@@ -72,7 +74,12 @@ export default function CleanVideoPlayer({
     staleTime: 5 * 60 * 1000,
   });
 
-  const playbackUrl = directVideoUrl || resolvedSource?.playbackUrl || "";
+  // Short share links: once expanded, play in the site's own player (TikTok and
+  // Instagram block their raw video files outside their apps).
+  const resolvedEmbedUrl = !platformEmbedUrl ? getPlatformEmbedUrl(resolvedSource?.resolvedUrl) : null;
+  const embedUrl = platformEmbedUrl || resolvedEmbedUrl;
+  const playbackUrl = directVideoUrl || (resolvedEmbedUrl ? "" : resolvedSource?.playbackUrl) || "";
+  const tallEmbed = provider === "tiktok" || provider === "instagram";
   const posterUrl = resolvedSource?.posterUrl || null;
 
   useEffect(() => {
@@ -128,15 +135,17 @@ export default function CleanVideoPlayer({
 
   const playerState = useMemo(() => {
     if (!normalizedUrl) return "empty";
-    if (platformEmbedUrl) return "embed";
+    if (embedUrl) return "embed";
     if (playbackUrl) return "ready";
     if (needsApiResolve && isResolving) return "loading";
     if (resolveError || loadFailed) return "error";
     return "unsupported";
-  }, [normalizedUrl, platformEmbedUrl, playbackUrl, needsApiResolve, isResolving, resolveError, loadFailed]);
+  }, [normalizedUrl, embedUrl, playbackUrl, needsApiResolve, isResolving, resolveError, loadFailed]);
 
   const aspectClass =
-    layout === "landscape"
+    embedUrl && tallEmbed
+      ? "aspect-[9/16] max-w-[360px] mx-auto"
+      : layout === "landscape"
       ? "aspect-video"
       : isPortraitMedia
         ? "aspect-[9/16] max-w-[420px] mx-auto"
@@ -160,9 +169,9 @@ export default function CleanVideoPlayer({
           </div>
         )}
 
-        {playerState === "embed" && platformEmbedUrl && (
+        {playerState === "embed" && embedUrl && (
           <iframe
-            src={platformEmbedUrl}
+            src={embedUrl}
             title={title}
             className="absolute inset-0 w-full h-full border-0"
             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"

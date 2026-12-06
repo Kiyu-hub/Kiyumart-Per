@@ -12,6 +12,7 @@ import { useAuth } from "@/lib/auth";
 import { useToast } from "@/hooks/use-toast";
 import DashboardLayout from "@/components/DashboardLayout";
 import MediaUploadInput from "@/components/MediaUploadInput";
+import ProductVideoField from "@/components/ProductVideoField";
 import { CategorySelect } from "@/components/CategorySelect";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -389,19 +390,8 @@ export default function AdminProductEdit() {
             </Card>
 
             <Card>
-              <CardHeader>
-                <CardTitle>Product Video (Optional)</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <MediaUploadInput
-                  id="product-video"
-                  label="Add Product Video"
-                  value={videoUrl}
-                  onChange={setVideoUrl}
-                  accept="video"
-                  placeholder="https://example.com/video.mp4"
-                  description="Upload a product video (max 30MB, 30 seconds)"
-                />
+              <CardContent className="pt-6">
+                <ProductVideoField value={videoUrl} onChange={setVideoUrl} required />
               </CardContent>
             </Card>
 

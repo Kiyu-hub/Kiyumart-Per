@@ -14,6 +14,7 @@
  * Saves through the same endpoints as the desktop form: POST /api/products,
  * then one POST /api/products/:id/variants per colour + size with stock.
  */
+import ProductVideoField from "@/components/ProductVideoField";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -223,6 +224,7 @@ export default function MobileAddProductWizard({ open, onClose, store, userId }:
   const [newColour, setNewColour] = useState("");
   const [stock, setStock] = useState<Record<string, string>>({}); // `${colourId}|${size}` → qty
   const [singlePhotos, setSinglePhotos] = useState<string[]>([]);
+  const [video, setVideo] = useState("");
   const [singleQty, setSingleQty] = useState("1");
   const [uploadingFor, setUploadingFor] = useState<string | null>(null);
   const [studioPhotos, setStudioPhotos] = useState(true);
@@ -246,7 +248,7 @@ export default function MobileAddProductWizard({ open, onClose, store, userId }:
     setStep(1); setSaving(false); setError(null);
     setName(""); setCategoryId(""); setDescription(""); setSpecific({}); setDelivery("2-3 days");
     setPrice(""); setWasPrice(""); setHasOptions(!isBeauty); setSizes([]); setCustomSize(""); setColours([]); setNewColour("");
-    setStock({}); setSinglePhotos([]); setSingleQty("1");
+    setStock({}); setSinglePhotos([]); setSingleQty("1"); setVideo("");
     setGuideOverride(null); setUnit("cm"); setActiveSize(""); setMeasures({}); setWithBody(false); setBodyMeasures({});
     setShoeChart({}); setShoeFit("true");
     setRequestOpen(false); setRequestName(""); setRequestState({ busy: false, message: null });
@@ -457,7 +459,7 @@ export default function MobileAddProductWizard({ open, onClose, store, userId }:
         categoryId,
         stock: totalStock,
         images: allPhotos.slice(0, 8),
-        video: null,
+        video: video.trim() || null,
         deliveryDuration: delivery || null,
         sellerId: userId,
         storeId: store?.id || null,
@@ -728,6 +730,11 @@ export default function MobileAddProductWizard({ open, onClose, store, userId }:
                   <div className="text-xs text-muted-foreground">Goes down by itself when an order is paid.</div>
                 </div>
               </>
+            )}
+            {storeType !== "food_beverages" && storeType !== "restaurant" && (
+              <div className="border-t border-border pt-4">
+                <ProductVideoField value={video} onChange={setVideo} testId="product-video" />
+              </div>
             )}
           </div>
         )}

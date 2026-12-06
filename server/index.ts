@@ -204,8 +204,10 @@ app.use(helmet({
       fontSrc: ["'self'", "fonts.gstatic.com"],
       connectSrc: ["'self'", "https:", "wss:", "https://meet.jit.si", "wss://meet.jit.si"],
       workerSrc: ["'self'", "blob:"],
-      childSrc: ["'self'", "blob:", "https://meet.jit.si", "https://checkout.paystack.com", "https://*.paystack.com"],
-      frameSrc: ["'self'", "https://meet.jit.si", "https://checkout.paystack.com", "https://*.paystack.com"],
+      childSrc: ["'self'", "blob:", "https://meet.jit.si", "https://checkout.paystack.com", "https://*.paystack.com", "https://www.youtube.com", "https://www.youtube-nocookie.com", "https://player.vimeo.com", "https://www.tiktok.com", "https://www.instagram.com", "https://www.facebook.com"],
+      // Product videos: social players (TikTok, YouTube, Instagram, Facebook, Vimeo) and uploaded files.
+      frameSrc: ["'self'", "https://meet.jit.si", "https://checkout.paystack.com", "https://*.paystack.com", "https://www.youtube.com", "https://www.youtube-nocookie.com", "https://player.vimeo.com", "https://www.tiktok.com", "https://www.instagram.com", "https://www.facebook.com"],
+      mediaSrc: ["'self'", "https:", "blob:"],
     },
   } : false,
   hsts: process.env.NODE_ENV === 'production' ? {

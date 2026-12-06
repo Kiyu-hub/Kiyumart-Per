@@ -13,6 +13,8 @@ import { usePlatformSettings } from "@/hooks/usePlatformSettings";
 import { getStoreTypeProductFields, STORE_TYPES, type StoreType } from "@shared/storeTypes";
 import MeasurementGuideView, { isMeasurementGuide } from "@/components/MeasurementGuideView";
 import { swatchFor } from "@/lib/listing";
+import CleanVideoPlayer from "@/components/CleanVideoPlayer";
+import { createPortal } from "react-dom";
 import { resolveWearerGender, measurementPicture, suggestMeasureMode, MEASUREMENT_GUIDES, type MeasurementGuideId } from "@/lib/measurementGuides";
 
 const F = '-apple-system,"SF Pro Text","SF Pro",system-ui,sans-serif';
@@ -262,6 +264,7 @@ export default function MobileProductDetails() {
   // Editorial product experience. The original product page remains accessible
   // with ?productView=classic for side-by-side QA and instant rollback.
   const [editorialDetailsOpen, setEditorialDetailsOpen] = useState(false);
+  const [videoOpen, setVideoOpen] = useState(false);
   const [editorialSizeGuideOpen, setEditorialSizeGuideOpen] = useState(false);
   const [editorialPurchaseOpen, setEditorialPurchaseOpen] = useState(false);
   const editorialTouchStartY = useRef(0);
@@ -655,6 +658,13 @@ export default function MobileProductDetails() {
             </div>
           )}
           <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, padding: "105px 22px max(28px, env(safe-area-inset-bottom, 28px))", background: "linear-gradient(transparent, rgba(0,0,0,.72))", color: "white", zIndex: 3, pointerEvents: "none" }}>
+            {product.video && (
+              <button onClick={() => setVideoOpen(true)} data-testid="pdp-watch-video"
+                style={{ display: "inline-flex", alignItems: "center", gap: 8, height: 38, padding: "0 16px 0 12px", marginBottom: 14, border: 0, borderRadius: 19, background: "rgba(255,255,255,.95)", color: "#181818", fontSize: 14, fontWeight: 700, pointerEvents: "auto", cursor: "pointer" }}>
+                <svg width={18} height={18} viewBox="0 0 24 24" fill="#181818" aria-hidden="true"><path d="M8 5.5v13l11-6.5z" /></svg>
+                Watch the video
+              </button>
+            )}
             {galleryImages.length > 1 && <div aria-label={`Photo ${selectedImage + 1} of ${galleryImages.length}`} style={{ display: "flex", gap: 6, marginBottom: 14 }}>
               {galleryImages.map((_, i) => <span key={i} style={{ width: i === selectedImage ? 18 : 6, height: 6, borderRadius: 6, background: i === selectedImage ? "#fff" : "rgba(255,255,255,.5)", transition: "width .2s" }} />)}
             </div>}
@@ -667,6 +677,14 @@ export default function MobileProductDetails() {
             <button onClick={() => setEditorialPurchaseOpen(true)} style={{ display: "block", width: "100%", minHeight: 54, marginTop: 23, border: 0, borderRadius: 10, background: "#009688", color: "white", fontSize: 15, fontWeight: 800, pointerEvents: "auto", cursor: "pointer" }}>View details & choose options ↑</button>
           </div>
         </section>
+        {videoOpen && product.video && createPortal(
+          <div role="dialog" data-fullscreen="" aria-modal="true" aria-label="Product video" data-testid="pdp-video-viewer"
+            style={{ position: "fixed", inset: 0, zIndex: 70, background: "#000", display: "flex", flexDirection: "column", justifyContent: "center", padding: "max(64px, env(safe-area-inset-top, 64px)) 12px max(24px, env(safe-area-inset-bottom, 24px))" }}>
+            <button onClick={() => setVideoOpen(false)} aria-label="Close video" style={{ position: "absolute", top: "max(16px, env(safe-area-inset-top, 16px))", left: 16, width: 44, height: 44, border: 0, borderRadius: 22, background: "#fff", color: "#181818", fontSize: 24, cursor: "pointer" }}>×</button>
+            <CleanVideoPlayer videoUrl={product.video} title={`${product.name} video`} compact />
+          </div>,
+          document.body,
+        )}
         {editorialPurchaseOpen && <div onClick={() => setEditorialPurchaseOpen(false)} role="presentation" style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.48)", zIndex: 39 }} />}
         <section aria-label="Choose product options" style={{ background: paper, position: "fixed", left: 0, right: 0, bottom: 0, height: "min(78dvh, 760px)", overflowY: "auto", zIndex: 40, transform: editorialPurchaseOpen ? "translateY(0)" : "translateY(105%)", visibility: editorialPurchaseOpen ? "visible" : "hidden", transition: "transform .28s ease, visibility .28s", borderRadius: "24px 24px 0 0", padding: "20px 20px calc(100px + env(safe-area-inset-bottom, 0px))", boxShadow: "0 -8px 35px rgba(0,0,0,.12)" }}>
           <div style={{ width: 38, height: 4, background: edge, borderRadius: 10, margin: "0 auto 12px" }} />
@@ -1021,6 +1039,14 @@ export default function MobileProductDetails() {
               </div>
             </div>
           )}
+        </div>
+      )}
+
+      {/* Video */}
+      {product.video && (
+        <div data-testid="pdp-video" style={{ margin: "10px 12px 0", background: card, borderRadius: 12, padding: 14, border: `1px solid ${bdr}` }}>
+          <div style={{ fontSize: 13, fontWeight: 700, color: txt, marginBottom: 10 }}>Video</div>
+          <CleanVideoPlayer videoUrl={product.video} title={`${product.name} video`} compact />
         </div>
       )}
 

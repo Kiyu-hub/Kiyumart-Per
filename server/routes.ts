@@ -61,6 +61,7 @@ import {
 import { eq, or, isNotNull, isNull, and, desc, sql, inArray, asc, lte, gte, ne } from "drizzle-orm";
 import { canAccessOrderReceipt, isReceiptStaff, receiptPayloadFor } from "./receiptPrivacy";
 import { getIceServers } from "./iceServers";
+import { cleanVideoUrl, expandVideoLink, isShortVideoLink, parseVideoLink } from "./videoLinks";
 import { 
   hashPassword, 
   comparePassword, 
@@ -2699,6 +2700,23 @@ export async function registerRoutes(app: Express): Promise<Server> {
     return "";
   };
 
+  // Sellers/admins paste a social video link: check it and expand short share links.
+  app.get("/api/video-link/check", requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const link = parseVideoLink(String(req.query?.url || ""));
+      if (!link) {
+        return res.status(400).json({ error: "Paste a link from TikTok, YouTube, Instagram, Facebook or Vimeo." });
+      }
+      let url = link.url;
+      if (isShortVideoLink(url)) {
+        try { url = await expandVideoLink(url); } catch { /* keep the short link; it still plays */ }
+      }
+      res.json({ url: cleanVideoUrl(url), provider: link.provider });
+    } catch (error: any) {
+      sendApiError(res, error);
+    }
+  });
+
   app.get("/api/video-source", async (req, res) => {
     try {
       const rawUrl = String(req.query?.url || "").trim();
@@ -2706,45 +2724,29 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(400).json({ error: "Video URL is required" });
       }
 
-      let parsed: URL;
-      try {
-        parsed = new URL(rawUrl);
-      } catch {
-        return res.status(400).json({ error: "Invalid video URL" });
-      }
-
-      if (!["http:", "https:"].includes(parsed.protocol)) {
-        return res.status(400).json({ error: "Only HTTP and HTTPS video links are supported" });
-      }
-
-      const host = parsed.hostname.toLowerCase();
-      const provider =
-        host.includes("tiktok.com")
-          ? "tiktok"
-          : host.includes("youtube.com") || host.includes("youtu.be")
-            ? "youtube"
-            : host.includes("vimeo.com")
-              ? "vimeo"
-              : host.includes("instagram.com")
-                ? "instagram"
-                : host.includes("facebook.com") || host.includes("fb.watch")
-                  ? "facebook"
-              : isDirectVideoUrl(rawUrl)
-                ? "direct"
-                : "unknown";
-
       if (isDirectVideoUrl(rawUrl)) {
+        let direct: URL;
+        try { direct = new URL(rawUrl); } catch { return res.status(400).json({ error: "Invalid video URL" }); }
+        if (!["http:", "https:"].includes(direct.protocol)) return res.status(400).json({ error: "Only HTTP and HTTPS video links are supported" });
         return res.json({ playbackUrl: rawUrl, provider: "direct", posterUrl: null });
       }
 
-      const response = await fetch(rawUrl, {
+      // Only the social video sites are ever fetched (every redirect hop checked).
+      const link = parseVideoLink(rawUrl);
+      if (!link) {
+        return res.status(400).json({ error: "Use a TikTok, YouTube, Instagram, Facebook or Vimeo link, or upload the video." });
+      }
+      const pageUrl = await expandVideoLink(link.url);
+      const provider = link.provider;
+
+      const response = await fetch(pageUrl.toString(), {
         headers: {
           "user-agent":
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Safari/537.36",
           accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
           "accept-language": "en-US,en;q=0.9",
         },
-        redirect: "follow",
+        redirect: "manual",
         signal: AbortSignal.timeout(10000),
       });
 
@@ -2780,6 +2782,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         playbackUrl,
         posterUrl: posterUrl || null,
         provider,
+        resolvedUrl: cleanVideoUrl(pageUrl),
       });
     } catch (error: any) {
       console.error("Video source resolve error:", error);

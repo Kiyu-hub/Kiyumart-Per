@@ -2,6 +2,7 @@
  * Add / edit product on phones (approved design, 6 Dec 2026). Same rules as
  * desktop: 5 photos and a video are required; admins pick the seller.
  */
+import ProductVideoField from "@/components/ProductVideoField";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { MobileSellerShell, Pills, PrimaryButton, SectionLabel, Ico, MI, sellerPalette } from "@/components/mobile/MobileSellerShell";
@@ -70,15 +71,9 @@ export function PhoneProductForm({ title, form, images, setImages, video, setVid
         )}
       </div>
       <div style={{ padding: "6px 24px 0", fontSize: 12.5, color: images.length < 5 ? "#B25E00" : p.faint }}>{images.length < 5 ? `Add ${5 - images.length} more photo${5 - images.length === 1 ? "" : "s"}. Five are needed.` : "All five photos added."}</div>
-      <FormRow label="Video" hint={video ? "Video added." : "A short video is needed."}>
-        <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
-          <label style={{ flex: 1, height: 44, borderRadius: 22, border: `1px solid ${p.line}`, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 14.5, fontWeight: 600, cursor: "pointer" }}>
-            {busy === "video" ? "Uploading…" : video ? "Change video" : "Upload video"}
-            <input type="file" accept="video/*" style={{ display: "none" }} disabled={!!busy} onChange={(e) => void up("video", e.target.files?.[0])} />
-          </label>
-          {video && <SmallButton tone="danger" onClick={() => setVideo("")}>Remove</SmallButton>}
-        </div>
-      </FormRow>
+      <div style={{ padding: "18px 24px 0" }}>
+        <ProductVideoField value={video} onChange={setVideo} required testId="m-product-video" />
+      </div>
       {upErr && <div style={{ padding: "6px 24px 0", fontSize: 12.5, color: "#B3261E" }}>{upErr}</div>}
 
       {sellers && (<>

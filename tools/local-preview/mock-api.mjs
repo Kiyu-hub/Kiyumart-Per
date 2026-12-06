@@ -324,6 +324,10 @@ const variantsFor = (id) => id === "p1" ? [
   { id: "v2", productId: "p1", color: "Navy", size: "S,M", stock: 3, images: [img("Navy_blue_embroidered_modest_dress_aa08f435.png")] },
 ] : id === "p8" ? [ { id: "v8", productId: "p8", color: "Black", size: "M,L", stock: 6, images: [img("Leather_jacket_product_photo_999cea00.png")] } ] : [];
 app.get("/api/products/:id/variants", (q, r) => send(r, variantsFor(q.params.id)));
+// Video link check (mirrors the server: allowed sites only, short links expanded).
+app.get("/api/video-link/check", (q, r) => { const u = String(q.query.url || ""); const m = u.match(/https?:\/\/\S+/); const link = m ? m[0] : u; if (!/(tiktok\.com|youtube\.com|youtu\.be|instagram\.com|facebook\.com|fb\.watch|vimeo\.com)/.test(link)) return r.status(400).json({ error: "Paste a link from TikTok, YouTube, Instagram, Facebook or Vimeo." }); send(r, { url: link.includes("vm.tiktok.com") ? "https://www.tiktok.com/@amira/video/7312345678901234567" : link.split("?si=")[0], provider: "x" }); });
+// Product video samples: p1 a YouTube link, p2 a TikTok link (MOCK_VIDEO=1).
+if (process.env.MOCK_VIDEO === "1") { products[0].video = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"; products[1].video = "https://www.tiktok.com/@amira/video/7312345678901234567"; }
 app.get("/api/products/:id", (q, r) => { const p = products.find((x) => x.id === q.params.id); p ? send(r, p) : r.status(404).json({ error: "Not found" }); });
 app.get("/api/homepage/featured-products", (_q, r) => send(r, visibleProducts().slice(0, 8)));
 app.get("/api/homepage/new-arrivals", (_q, r) => send(r, [...visibleProducts()].reverse().slice(0, 8)));

@@ -33,6 +33,7 @@ export const getPlatformEmbedUrl = (value?: string | null): string | null => {
     const patterns = [
       /(?:youtube\.com\/watch\?v=|youtu\.be\/|youtube\.com\/embed\/)([a-zA-Z0-9_-]{11})/,
       /youtube\.com\/shorts\/([a-zA-Z0-9_-]{11})/,
+      /youtube\.com\/live\/([a-zA-Z0-9_-]{11})/,
     ];
     for (const pattern of patterns) {
       const match = raw.match(pattern);
@@ -61,7 +62,7 @@ export const getPlatformEmbedUrl = (value?: string | null): string | null => {
   }
 
   if (provider === "instagram") {
-    const match = raw.match(/instagram\.com\/(?:p|reel|tv)\/([A-Za-z0-9_-]+)/);
+    const match = raw.match(/instagram\.com\/(?:[A-Za-z0-9_.]+\/)?(?:p|reels?|tv)\/([A-Za-z0-9_-]+)/);
     if (match?.[1]) {
       return `https://www.instagram.com/p/${match[1]}/embed/`;
     }
