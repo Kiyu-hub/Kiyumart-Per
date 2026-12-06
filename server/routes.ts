@@ -691,6 +691,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
     "http://127.0.0.1:5000",
     "http://127.0.0.1:5001",
     "http://127.0.0.1:5173",
+    "https://kiyumart.com",
+    "https://www.kiyumart.com",
     "https://kiyumart.netlify.app",
     "https://kiyumart1.netlify.app",
     "https://kiyumartofficial.netlify.app",
@@ -3300,7 +3302,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         try {
           const ps = await storage.getPlatformSettings().catch(() => null);
           const pName = ps?.platformName || "KiyuMart";
-          const frontendUrl = process.env.FRONTEND_URL || "";
+          const frontendUrl = await getValidFrontendUrl();
           const dashLink = targetRole === "seller" ? `${frontendUrl}/seller` : `${frontendUrl}/rider`;
           const emailSubject = `${pName}: Your ${approvedRoleLabel} Application is Approved!`;
           const emailText = [
@@ -13736,8 +13738,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
           checkAndCompleteReferral(updated.buyerId, io).catch(() => {});
         }
 
-        // If verified by a pickup agent, send them a completion DB notification
+        // If verified by a pickup agent, count it on their shift and notify them
         if (actorRole === "pickup_agent") {
+          const shift = agentShifts.get(actorId);
+          if (shift) shift.verificationsThisShift += 1;
           try {
             await storage.createNotification({
               userId: actorId,
@@ -13863,6 +13867,63 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (!updated) return res.status(404).json({ error: "Order not found" });
       await emitOrderStatusUpdateToStakeholders(updated, "completed");
       if (updated.buyerId) checkAndCompleteReferral(updated.buyerId, io).catch(() => {});
+      const items = await storage.getOrderItems(updated.id).catch(() => [] as any[]);
+      return res.json({ success: true, order: { id: updated.id, orderNumber: updated.orderNumber, createdAt: updated.createdAt, total: updated.total, items: (items || []).map((it: any) => ({ productName: it.productName, quantity: it.quantity })) } });
+    } catch (error: any) {
+      return res.status((error as any)?.code || 400).json({ error: error.message });
+    }
+  });
+
+  // Pickup agents: the code finds the order among the ready pickup orders at
+  // the agent's own station and completes it (same idea as the seller/staff
+  // pages). Wrong codes are limited to slow guessing.
+  const agentPickupMisses = new Map<string, { count: number; at: number }>();
+  app.post("/api/pickup-agent/pickup/verify", requireAuth, requireRole("pickup_agent"), requireRoleFeature("orders.view"), async (req: AuthRequest, res) => {
+    try {
+      const actorId = req.user!.id;
+      const qrCode = String(req.body?.qrCode || "").trim();
+      const otp = normalizeOtp(req.body?.otp);
+      if (!qrCode && !otp) return res.status(400).json({ error: "Scan the buyer's QR code or type their 6-digit pickup code." });
+      const now = Date.now();
+      const miss = agentPickupMisses.get(actorId);
+      if (miss && now - miss.at < 10 * 60_000 && miss.count >= 10) {
+        return res.status(429).json({ error: "Too many wrong codes. Please wait a few minutes and try again." });
+      }
+      const agent = await storage.getUser(actorId);
+      const agentZoneId = String(agent?.deliveryZoneId || "").trim();
+      if (!agentZoneId) return res.status(403).json({ error: "You are not assigned to a pickup station yet. Ask an admin to assign you." });
+      const { orders: ordersTable } = await import("@shared/schema");
+      const { eq, and, or } = await import("drizzle-orm");
+      const conds: any[] = [];
+      if (qrCode) conds.push(eq(ordersTable.qrCode as any, qrCode));
+      if (otp) conds.push(eq(ordersTable.pickupOtp as any, otp));
+      const found = await db.select().from(ordersTable)
+        .where(and(eq(ordersTable.deliveryMethod as any, "pickup"), eq(ordersTable.deliveryZoneId as any, agentZoneId), conds.length > 1 ? or(...conds) : conds[0]))
+        .limit(10);
+      const matches = found.filter((o: any) =>
+        canonicalizeOrderStatus(o.status) === "ready" && ["completed", "paid"].includes(String(o.paymentStatus || "").toLowerCase()));
+      if (matches.length === 0) {
+        const fresh = !miss || now - miss.at >= 10 * 60_000;
+        agentPickupMisses.set(actorId, fresh ? { count: 1, at: now } : { count: miss!.count + 1, at: miss!.at });
+        console.warn(`[AGENT_PICKUP_VERIFY_DENIED] agent=${actorId} reason=no_match`);
+        return res.status(404).json({ error: "No order ready for pickup at your station matches this code." });
+      }
+      if (matches.length > 1) return res.status(409).json({ error: "This code matches more than one order. Please scan the buyer's QR code instead." });
+      agentPickupMisses.delete(actorId);
+      const order: any = matches[0];
+      const isQrValid = Boolean(qrCode && order.qrCode === qrCode);
+      const isOtpValid = Boolean(otp && normalizeOtp(order.pickupOtp) === otp);
+      const updated = await storage.applyOrderStatusTransition(order.id, "completed", actorId, "pickup_agent", `verification:seller_to_buyer:${resolveVerificationMethod(isQrValid, isOtpValid)}`);
+      if (!updated) return res.status(404).json({ error: "Order not found" });
+      await emitOrderStatusUpdateToStakeholders(updated, "completed");
+      if (updated.buyerId) checkAndCompleteReferral(updated.buyerId, io).catch(() => {});
+      const shift = agentShifts.get(actorId);
+      if (shift) shift.verificationsThisShift += 1;
+      storage.createNotification({
+        userId: actorId, type: "order", title: "Pickup Verified",
+        message: `You successfully verified order #${updated.orderNumber}. The order is now marked as completed.`,
+        metadata: { orderId: updated.id, orderNumber: updated.orderNumber, link: "/pickup-agent/verify" } as any,
+      }).catch(() => {});
       const items = await storage.getOrderItems(updated.id).catch(() => [] as any[]);
       return res.json({ success: true, order: { id: updated.id, orderNumber: updated.orderNumber, createdAt: updated.createdAt, total: updated.total, items: (items || []).map((it: any) => ({ productName: it.productName, quantity: it.quantity })) } });
     } catch (error: any) {
@@ -17391,7 +17452,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.json({
         token: cartLink.token,
         mode,
-        url: `${process.env.FRONTEND_URL || ""}/cart/${cartLink.token}`,
+        url: `${await getValidFrontendUrl()}/cart/${cartLink.token}`,
         totalAmount: cartLink.totalAmount,
         expiresAt: cartLink.expiresAt,
         items: resolvedItems,
@@ -19572,9 +19633,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // Prefer DB-configured frontendUrl (if set) then resolver
       const settingsForCallback = await storage.getPlatformSettings();
       const dbFrontend = (settingsForCallback as any).frontendUrl || '';
-      const { getFrontendUrlSync } = await import('./frontendUrlResolver');
+      const { getFrontendUrlSync, officialFrontendUrl } = await import('./frontendUrlResolver');
       const resolverHost = getFrontendUrlSync(`${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
-      const frontendHost = (dbFrontend || resolverHost).replace(/\/$/, '');
+      // Old saved Netlify addresses become https://kiyumart.com (official domain).
+      const frontendHost = officialFrontendUrl(dbFrontend || resolverHost);
       const callbackBase = frontendHost || `${req.protocol}://${req.get('host')}`;
       if (!callbackBase || callbackBase.startsWith('/')) {
         return res.status(503).json({

@@ -3,6 +3,8 @@ import { useLocation } from "wouter";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useAuth } from "@/lib/auth";
 import { apiRequest, queryClient } from "@/lib/queryClient";
+import { useMobileDevice } from "@/hooks/useMobileDevice";
+import { MobileSellerShell, EmptyState, Spinner, PrimaryButton, MI, sellerPalette } from "@/components/mobile/MobileSellerShell";
 import DashboardLayout from "@/components/DashboardLayout";
 import { PageLoadingState } from "@/components/ui/loading-state";
 import { useToast } from "@/hooks/use-toast";
@@ -23,6 +25,7 @@ export default function PickupAgentShift() {
   const { user, isAuthenticated, isLoading: authLoading } = useAuth();
   const [, navigate] = useLocation();
   const { toast } = useToast();
+  const { isMobile } = useMobileDevice();
 
   useEffect(() => {
     if (!authLoading && (!isAuthenticated || user?.role !== "pickup_agent")) {
@@ -82,6 +85,36 @@ export default function PickupAgentShift() {
 
   if (authLoading || !isAuthenticated || user?.role !== "pickup_agent") {
     return <PageLoadingState title="Loading shift management" description="Checking your shift permissions." />;
+  }
+
+  // Phone (approved design, 6 Dec 2026): status, time on shift, start / end.
+  if (isMobile) {
+    const p = sellerPalette();
+    const since = shift?.startedAt ? new Date(shift.startedAt) : null;
+    const mins = since ? Math.max(0, Math.floor((Date.now() - since.getTime()) / 60000)) : 0;
+    return (
+      <MobileSellerShell title="Shift" testId="m-pickup-shift">
+        {!hasShiftFeature ? (
+          <EmptyState icon={MI.clock} title="Shift tracking is not switched on" text="Your platform manager switches this on. Contact support if it should be on for you." />
+        ) : isLoading ? <Spinner /> : (<>
+          <div style={{ margin: "8px 24px 0", padding: 20, border: `1px solid ${p.line}`, borderRadius: 18, textAlign: "center" }}>
+            <div style={{ fontSize: 13.5, fontWeight: 700, color: shift?.onShift ? "#1E7D34" : p.soft }}>{shift?.onShift ? "You are on shift" : "You are not on shift"}</div>
+            {shift?.onShift && since && (<>
+              <div style={{ fontSize: 34, fontWeight: 800, marginTop: 6 }}>{Math.floor(mins / 60)} h {String(mins % 60).padStart(2, "0")} m</div>
+              <div style={{ fontSize: 13, color: p.soft, marginTop: 4 }}>
+                Started {since.toLocaleTimeString("en-GB", { hour: "numeric", minute: "2-digit", hour12: true })} · {shift.verificationsThisShift} pickup{shift.verificationsThisShift === 1 ? "" : "s"} verified
+              </div>
+            </>)}
+          </div>
+          <div style={{ padding: "18px 24px 0" }}>
+            {shift?.onShift
+              ? <PrimaryButton outline onClick={() => endMutation.mutate()} disabled={endMutation.isPending} testId="m-shift-end">{endMutation.isPending ? "Ending…" : "End shift"}</PrimaryButton>
+              : <PrimaryButton onClick={() => startMutation.mutate()} disabled={startMutation.isPending} testId="m-shift-start">{startMutation.isPending ? "Starting…" : "Start shift"}</PrimaryButton>}
+          </div>
+          <div style={{ padding: "14px 24px 0", fontSize: 13, color: p.soft, lineHeight: 1.5 }}>Start a shift when you begin work so the pickups you verify are counted for that shift.</div>
+        </>)}
+      </MobileSellerShell>
+    );
   }
 
   if (!hasShiftFeature) {

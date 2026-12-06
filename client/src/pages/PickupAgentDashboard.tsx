@@ -12,6 +12,9 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import PickupVerificationScanner from "@/components/PickupVerificationScanner";
 import { Camera, Keyboard, Loader2, MapPin, PackageCheck, ShieldCheck, Ticket, TrendingUp, Clock, BarChart3 } from "lucide-react";
+import { useMobileDevice } from "@/hooks/useMobileDevice";
+import { MobileSellerShell, SectionLabel, StatusBadge, EmptyState, Spinner, PrimaryButton, Ico, MI, sellerPalette } from "@/components/mobile/MobileSellerShell";
+import { StatRow, ListRow, Sheet, SmallButton, shortDate, ghs } from "@/components/mobile/AdminPhone";
 
 interface AgentStats {
   totalVerifications: number;
@@ -47,6 +50,8 @@ export default function PickupAgentDashboard() {
   const [otpByOrder, setOtpByOrder] = useState<Record<string, string>>({});
   const [qrByOrder, setQrByOrder] = useState<Record<string, string>>({});
   const [scanModeByOrder, setScanModeByOrder] = useState<Record<string, "manual" | "camera">>({});
+  const [phoneOrder, setPhoneOrder] = useState<PickupAgentOrder | null>(null);
+  const { isMobile } = useMobileDevice();
 
   useEffect(() => {
     if (!authLoading && (!isAuthenticated || user?.role !== "pickup_agent")) {
@@ -116,6 +121,70 @@ export default function PickupAgentDashboard() {
     if (highlightedOrderId && b.id === highlightedOrderId) return 1;
     return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
   });
+
+  // Phone (approved design, 6 Dec 2026): station + shift, numbers, Verify, order queue.
+  if (isMobile) {
+    const p = sellerPalette();
+    const st = (o: PickupAgentOrder) => {
+      const v = String(o.status || "").toLowerCase();
+      if (v === "ready") return { t: "Ready to collect", tone: "act" as const };
+      if (v === "completed") return { t: "Collected", tone: "ok" as const };
+      if (v === "cancelled") return { t: "Cancelled", tone: "no" as const };
+      return { t: "Being prepared", tone: "wait" as const };
+    };
+    const onShift = !!stats?.shift?.onShift;
+    return (
+      <MobileSellerShell title="Dashboard" testId="m-pickup-dashboard">
+        <div style={{ margin: "4px 24px 0", padding: "14px 16px", border: `1px solid ${p.line}`, borderRadius: 16, display: "flex", gap: 12, alignItems: "center" }}>
+          <Ico d={MapPin} size={22} />
+          <span style={{ flex: 1, minWidth: 0 }}>
+            <span style={{ display: "block", fontSize: 15, fontWeight: 700 }}>{stats?.zoneName || primaryZone}</span>
+            {hasShiftFeature && <span style={{ display: "block", fontSize: 13, marginTop: 2, fontWeight: 600, color: onShift ? "#1E7D34" : p.soft }}>
+              {onShift ? `On shift${stats?.shift?.startedAt ? ` since ${new Date(stats.shift.startedAt).toLocaleTimeString("en-GB", { hour: "numeric", minute: "2-digit", hour12: true })}` : ""}` : "Off shift"}
+            </span>}
+          </span>
+          {hasShiftFeature && <SmallButton onClick={() => navigate("/pickup-agent/shift")}>Shift</SmallButton>}
+        </div>
+        <StatRow items={[{ value: readyOrders.length, label: "Ready to verify" }, { value: stats?.verificationsToday ?? 0, label: "Verified today" }, { value: stats?.totalVerifications ?? 0, label: "All time" }]} />
+        <div style={{ padding: "16px 24px 0" }}>
+          <PrimaryButton onClick={() => navigate("/pickup-agent/verify")} testId="m-pickup-verify">Verify a pickup</PrimaryButton>
+        </div>
+        <SectionLabel>Pickup order queue · {openOrders.length} open</SectionLabel>
+        {isLoading ? <Spinner /> : sortedOrders.length === 0 ? <EmptyState icon={MI.package} title="No pickup orders yet" text="Orders sent to your station show here." /> : (
+          <div style={{ padding: "0 24px" }}>
+            {sortedOrders.map((o, i) => {
+              const s2 = st(o);
+              return (
+                <ListRow key={o.id} last={i === sortedOrders.length - 1} onClick={() => setPhoneOrder(o)} testId={`m-pickup-order-${o.id}`}
+                  title={<span style={{ fontSize: 14 }}>{displayOrderNumber(o as any)}</span>}
+                  sub={<>{o.buyerName || "Buyer"} · {o.storeName || "Store"}<br />{o.itemCount} item{o.itemCount === 1 ? "" : "s"} · {shortDate(o.createdAt)}</>}
+                  right={<StatusBadge tone={s2.tone}>{s2.t}</StatusBadge>} />
+              );
+            })}
+          </div>
+        )}
+        <Sheet open={!!phoneOrder} onClose={() => setPhoneOrder(null)} title={phoneOrder ? displayOrderNumber(phoneOrder as any) : ""}>
+          {phoneOrder && (<>
+            <div style={{ fontSize: 14, fontWeight: 700, color: st(phoneOrder).tone === "act" ? "#00796B" : p.soft }}>{st(phoneOrder).t}</div>
+            {[
+              ["Buyer", `${phoneOrder.buyerName || "Customer"}${phoneOrder.buyerPhone ? ` · ${phoneOrder.buyerPhone}` : ""}`],
+              ["Store", `${phoneOrder.storeName || "Store not available"}${phoneOrder.sellerPhone ? ` · ${phoneOrder.sellerPhone}` : ""}`],
+              ["Items", phoneOrder.items.map((it) => `${it.quantity}× ${it.productName}`).join(", ") || `${phoneOrder.itemCount} items`],
+              ["Total", ghs(phoneOrder.total)],
+              ["Pickup station", phoneOrder.zoneName || primaryZone],
+            ].map(([k, v]) => (
+              <div key={k} style={{ padding: "11px 0", borderBottom: `1px solid ${p.line}` }}>
+                <div style={{ fontSize: 12.5, color: p.soft }}>{k}</div><div style={{ fontSize: 15, marginTop: 2 }}>{v}</div>
+              </div>
+            ))}
+            {String(phoneOrder.status).toLowerCase() === "ready" && (
+              <div style={{ marginTop: 14 }}><PrimaryButton onClick={() => { setPhoneOrder(null); navigate("/pickup-agent/verify"); }}>Verify this pickup</PrimaryButton></div>
+            )}
+          </>)}
+        </Sheet>
+      </MobileSellerShell>
+    );
+  }
 
   return (
     <DashboardLayout role="pickup_agent">

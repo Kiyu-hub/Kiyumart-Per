@@ -4512,7 +4512,7 @@ export default function AdminSettings() {
                         {/* Frontend URL */}
                         <div className="space-y-2">
                           <Label htmlFor="frontendUrl-hosting">Frontend URL (Netlify)</Label>
-                          <Input id="frontendUrl-hosting" {...form.register("frontendUrl")} placeholder="https://your-site.netlify.app" className="font-mono text-sm" />
+                          <Input id="frontendUrl-hosting" {...form.register("frontendUrl")} placeholder="https://kiyumart.com" className="font-mono text-sm" />
                           <p className="text-xs text-muted-foreground">Used for Paystack payment redirect callbacks and CORS. Must match your Netlify domain exactly.</p>
                         </div>
 

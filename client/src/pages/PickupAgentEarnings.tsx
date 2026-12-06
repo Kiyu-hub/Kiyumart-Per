@@ -8,6 +8,9 @@ import { PageLoadingState } from "@/components/ui/loading-state";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { CheckCircle2, Loader2, MapPin, PackageCheck, TrendingUp } from "lucide-react";
+import { useMobileDevice } from "@/hooks/useMobileDevice";
+import { MobileSellerShell, SectionLabel, Spinner, Ico, MI, sellerPalette } from "@/components/mobile/MobileSellerShell";
+import { StatRow, ListRow } from "@/components/mobile/AdminPhone";
 
 interface AgentStats {
   totalVerifications: number;
@@ -21,6 +24,7 @@ interface AgentStats {
 export default function PickupAgentEarnings() {
   const { user, isAuthenticated, isLoading: authLoading } = useAuth();
   const [, navigate] = useLocation();
+  const { isMobile } = useMobileDevice();
 
   useEffect(() => {
     if (!authLoading && (!isAuthenticated || user?.role !== "pickup_agent")) {
@@ -42,6 +46,26 @@ export default function PickupAgentEarnings() {
 
   if (authLoading || !isAuthenticated || user?.role !== "pickup_agent") {
     return <PageLoadingState title="Loading performance stats" description="Fetching your verification activity." />;
+  }
+
+  // Phone (approved design, 6 Dec 2026): the same numbers as desktop.
+  if (isMobile) {
+    const p = sellerPalette();
+    const sh = stats?.shift;
+    return (
+      <MobileSellerShell title="Performance" testId="m-pickup-performance">
+        {isLoading ? <Spinner /> : (<>
+          <StatRow items={[{ value: stats?.verificationsToday ?? 0, label: "Today" }, { value: stats?.verificationsThisMonth ?? 0, label: "This month" }, { value: stats?.totalVerifications ?? 0, label: "All time" }]} />
+          <SectionLabel>Station</SectionLabel>
+          <div style={{ padding: "0 24px" }}>
+            <ListRow lead={<Ico d={MapPin} size={22} />} title={stats?.zoneName || "No pickup station assigned yet"} right={<span style={{ fontSize: 13, color: p.soft }}>{stats?.pendingOrders ?? 0} waiting</span>} />
+            <ListRow last lead={<Ico d={MI.clock} size={22} />} title="Current shift"
+              right={<span style={{ fontSize: 13, color: sh?.onShift ? "#1E7D34" : p.soft, fontWeight: 600 }}>{sh?.onShift ? `On shift · ${sh.verificationsThisShift} verified` : "Off shift"}</span>} />
+          </div>
+          <div style={{ padding: "14px 24px 0", fontSize: 13, color: p.soft, lineHeight: 1.5 }}>Counts are the pickups you verified at your station. "Waiting" is orders at the station not collected yet.</div>
+        </>)}
+      </MobileSellerShell>
+    );
   }
 
   return (

@@ -345,7 +345,7 @@ export async function processPaystackChargeSuccess(eventData: any, storage: any,
         const { sendEmail } = await import('./email');
         const platformSettings = await storage.getPlatformSettings().catch(() => null);
         const platformName = platformSettings?.platformName || 'KiyuMart';
-        const frontendUrl = process.env.FRONTEND_URL || '';
+        const frontendUrl = await (await import('./frontendUrlResolver')).getValidFrontendUrl();
 
         if (buyer?.email) {
           const orderList = orders.map((o: any) => `• Order #${o.orderNumber}`).join('\n');

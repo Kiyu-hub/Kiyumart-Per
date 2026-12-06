@@ -1,22 +1,22 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
-    <loc>https://kiyumartofficial.netlify.app/</loc>
+    <loc>https://kiyumart.com/</loc>
     <changefreq>daily</changefreq>
     <priority>1.0</priority>
   </url>
   <url>
-    <loc>https://kiyumartofficial.netlify.app/auth</loc>
+    <loc>https://kiyumart.com/auth</loc>
     <changefreq>monthly</changefreq>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://kiyumartofficial.netlify.app/become-seller</loc>
+    <loc>https://kiyumart.com/become-seller</loc>
     <changefreq>monthly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://kiyumartofficial.netlify.app/become-rider</loc>
+    <loc>https://kiyumart.com/become-rider</loc>
     <changefreq>monthly</changefreq>
     <priority>0.7</priority>
   </url>

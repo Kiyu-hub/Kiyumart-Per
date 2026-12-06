@@ -5,6 +5,7 @@ import { sql } from "drizzle-orm";
 import { sendEmail } from "../email";
 import { getIo } from "../socketManager";
 import { sendReferralReminders } from "../services/referralService";
+import { getValidFrontendUrl } from "../frontendUrlResolver";
 
 const POLL_INTERVAL = 30 * 60 * 1000; // 30 minutes — fine-grained enough for interview reminders
 const REFERRAL_INTERVAL = 15 * 60 * 60 * 1000; // 15 hours
@@ -122,6 +123,7 @@ async function sendPaymentReminders() {
         // Optional email
         const [buyer] = await db.select({ email: users.email, name: users.name }).from(users).where(eq(users.id, order.buyerId)).limit(1);
         if (buyer?.email) {
+          const siteUrl = await getValidFrontendUrl();
           const subject = `${platformName}: Complete your payment for order #${order.orderNumber}`;
           const text = `Hi ${buyer.name || "there"},\n\nYour order #${order.orderNumber} (GHS ${order.total}) is still waiting for payment.\n\nPlease complete your payment to avoid cancellation.\n\n— ${platformName}`;
           const html = `
@@ -131,7 +133,7 @@ async function sendPaymentReminders() {
               <p>Your order <strong>#${order.orderNumber}</strong> (GHS ${order.total}) is waiting for payment.</p>
               <p>Please complete your payment soon to avoid automatic cancellation.</p>
               <p style="margin:24px 0;">
-                <a href="${process.env.FRONTEND_URL || ""}/checkout" style="background:#10b981;color:#fff;text-decoration:none;padding:12px 18px;border-radius:8px;display:inline-block;">Complete Payment</a>
+                <a href="${siteUrl}/checkout" style="background:#10b981;color:#fff;text-decoration:none;padding:12px 18px;border-radius:8px;display:inline-block;">Complete Payment</a>
               </p>
               <p style="font-size:13px;color:#64748b;">— ${platformName}</p>
             </div>`.trim();

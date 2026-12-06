@@ -1,5 +1,6 @@
 /**
- * Phone menu for admins and the super admin (approved design, 6 Dec 2026).
+ * Phone menu for admins, the super admin, support agents and pickup agents
+ * (approved designs, 6 Dec 2026).
  * Items, permission gates, rider-mode rules and badges come from the desktop
  * sidebar (useDashboardMenu), grouped for the phone.
  */
@@ -12,7 +13,8 @@ import { SellerIcon, SELLER_TEAL } from "@/components/mobile/MobileSellerDrawer"
 
 const F = '-apple-system,"SF Pro Text","SF Pro",system-ui,"Segoe UI",Roboto,sans-serif';
 
-const GROUPS: { title: string; ids: string[] }[] = [
+type Group = { title: string; ids: string[] };
+const ADMIN_GROUPS: Group[] = [
   { title: "", ids: ["dashboard"] },
   { title: "Marketplace", ids: ["orders", "products", "categories", "media-library", "promotions", "pickup-verify", "pickup-stations", "zones", "delivery-tracking", "manual-rider-assignment"] },
   { title: "People", ids: ["sellers", "applications", "users", "riders", "permissions"] },
@@ -21,6 +23,20 @@ const GROUPS: { title: string; ids: string[] }[] = [
   { title: "Insights & system", ids: ["analytics", "platform-analytics", "system-activities", "sentry", "platform-health", "settings"] },
   { title: "My shopping", ids: ["my-cart", "my-purchases", "my-wishlist"] },
 ];
+// Support agents and pickup agents use the same phone menu (approved 6 Dec 2026).
+const AGENT_GROUPS: Group[] = [
+  { title: "", ids: ["dashboard"] },
+  { title: "Support", ids: ["tickets", "messages", "direct-messages", "staff-chat", "customers"] },
+  { title: "Report", ids: ["report-case", "suggestions"] },
+  { title: "Account", ids: ["notifications", "settings"] },
+  { title: "My shopping", ids: ["my-cart", "my-purchases", "my-wishlist"] },
+];
+const PICKUP_GROUPS: Group[] = [
+  { title: "", ids: ["dashboard", "verify", "earnings", "shift"] },
+  { title: "Account", ids: ["notifications", "support", "report-case", "suggestions", "settings"] },
+];
+const GROUPS_FOR: Record<string, Group[]> = { admin: ADMIN_GROUPS, super_admin: ADMIN_GROUPS, agent: AGENT_GROUPS, pickup_agent: PICKUP_GROUPS };
+const ROLE_LABEL: Record<string, string> = { super_admin: "Super admin", admin: "Admin", agent: "Support agent", pickup_agent: "Pickup agent", rider: "Rider" };
 
 function palette(dark: boolean) {
   return dark
@@ -46,14 +62,16 @@ export function MobileAdminDrawer({ open, onClose, role }: { open: boolean; onCl
 
   const byId = new Map(visibleItems.map((it) => [it.id, it]));
   const placed = new Set<string>();
+  const GROUPS = GROUPS_FOR[normalizedRole] || [{ title: "", ids: visibleItems.map((it) => it.id) }];
   const groups = GROUPS.map((g) => ({ title: g.title, items: g.ids.map((id) => byId.get(id)).filter(Boolean) as typeof visibleItems }))
     .map((g) => { g.items.forEach((it) => placed.add(it.id)); return g; });
   // Anything new on desktop that is not grouped yet still shows, at the end.
   const rest = visibleItems.filter((it) => !placed.has(it.id));
   if (rest.length) groups.push({ title: "More", items: rest });
 
-  const name = currentUser?.name || "Admin";
-  const roleLabel = normalizedRole === "super_admin" ? "Super admin" : "Admin";
+  const roleLabel = ROLE_LABEL[normalizedRole] || "Staff";
+  const name = currentUser?.name || roleLabel;
+  const showShop = normalizedRole !== "pickup_agent";
   const go = (to: string) => { onClose(); if (to !== location) navigate(to); };
 
   const row = (key: string, label: string, icon: any, active: boolean, onClick: () => void, badge?: string | null) => (
@@ -70,7 +88,7 @@ export function MobileAdminDrawer({ open, onClose, role }: { open: boolean; onCl
     <>
       <div onClick={onClose} aria-hidden="true"
         style={{ position: "fixed", inset: 0, zIndex: 10000, background: "rgba(0,0,0,.42)", opacity: open ? 1 : 0, pointerEvents: open ? "auto" : "none", transition: "opacity .22s ease" }} />
-      <nav aria-label="Admin menu" aria-hidden={!open} data-testid="mobile-admin-drawer"
+      <nav aria-label="Menu" aria-hidden={!open} data-testid="mobile-admin-drawer"
         style={{ position: "fixed", top: 0, bottom: 0, left: 0, zIndex: 10001, width: "min(320px, 86vw)", background: p.bg, color: p.ink, fontFamily: F,
           transform: open ? "translateX(0)" : "translateX(-102%)", transition: "transform .26s cubic-bezier(.25,.46,.45,.94)",
           boxShadow: open ? "0 0 40px rgba(0,0,0,.18)" : "none", display: "flex", flexDirection: "column", visibility: open ? "visible" : "hidden" }}>
@@ -91,7 +109,7 @@ export function MobileAdminDrawer({ open, onClose, role }: { open: boolean; onCl
           {groups.filter((g) => g.items.length).map((g, gi) => (
             <div key={g.title || gi} style={{ paddingTop: g.title ? 12 : 2 }}>
               {g.title && <div style={{ fontSize: 12, fontWeight: 600, color: p.faint, padding: "0 20px 4px", letterSpacing: 0.2 }}>{g.title}</div>}
-              {gi === 0 && row("shop", "Shop", Store, false, () => go("/"))}
+              {gi === 0 && showShop && row("shop", "Shop", Store, false, () => go("/"))}
               {g.items.map((it) => row(it.id, it.label, it.icon, it.id === activeId, () => go(dashboardPathFor(normalizedRole, it.id)), badgeFor(it)))}
             </div>
           ))}

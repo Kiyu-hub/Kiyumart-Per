@@ -16,6 +16,10 @@ import {
   Users, MessageSquare, AlertTriangle, BarChart3, Flag,
 } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
+import { useMobileDevice } from "@/hooks/useMobileDevice";
+import { unreadCountQuery } from "@/lib/unreadCount";
+import { MobileSellerShell, SectionLabel, StatusBadge, EmptyState, Spinner, PrimaryButton, MI, sellerPalette } from "@/components/mobile/MobileSellerShell";
+import { StatRow, ListRow, Initial, Sheet, TextArea, TextInput, SmallButton, shortDate } from "@/components/mobile/AdminPhone";
 
 type Conversation = {
   id: string;
@@ -104,11 +108,10 @@ export default function AgentDashboard() {
     refetchInterval: 15000,
   });
 
-  const { data: unreadNotificationData } = useQuery<{ count: number }>({
-    queryKey: ["/api/notifications/unread-count"],
-    enabled: isAuthenticated && user?.role === "agent",
-    refetchInterval: 30000,
-  });
+  // Shared unread-count query: always a number (a raw {count} object here once crashed other screens).
+  const { data: unreadCount = 0 } = useQuery({ ...unreadCountQuery(user?.id, isAuthenticated && user?.role === "agent"), refetchInterval: 30000 });
+  const unreadNotificationData = { count: unreadCount };
+  const { isMobile } = useMobileDevice();
 
   const myConversations = useMemo(
     () => allConversations.filter((c) => c.agentId === user?.id || c.agentId === null),
@@ -147,6 +150,57 @@ export default function AgentDashboard() {
       <div className="min-h-screen flex items-center justify-center">
         <Loader2 className="h-8 w-8 animate-spin text-primary" />
       </div>
+    );
+  }
+
+  // Phone (approved design, 6 Dec 2026): numbers, urgent tickets, latest tickets, report a case.
+  if (isMobile) {
+    const p = sellerPalette();
+    const urgent = myConversations.filter(isUrgent);
+    const tone = (c: Conversation) => (isUrgent(c) ? "no" : c.status === "resolved" ? "ok" : c.status === "assigned" ? "act" : "wait") as "no" | "ok" | "act" | "wait";
+    const label = (c: Conversation) => (isUrgent(c) ? "Urgent" : c.status === "resolved" ? "Resolved" : c.agentId ? "Assigned" : "Waiting");
+    const row = (c: Conversation, i: number, arr: Conversation[]) => (
+      <ListRow key={c.id} last={i === arr.length - 1} onClick={() => navigate(`/agent/tickets?conversationId=${c.id}`)}
+        lead={<Initial name={c.customerName} />} title={c.customerName || c.customerEmail}
+        sub={<><span style={{ display: "block", color: p.ink }}>{c.subject}</span>{shortDate(c.updatedAt)}</>}
+        right={<StatusBadge tone={tone(c)}>{label(c)}</StatusBadge>} />
+    );
+    return (
+      <MobileSellerShell title="Dashboard" testId="m-agent-dashboard">
+        <div style={{ padding: "4px 24px 0" }}>
+          <div style={{ fontSize: 22, fontWeight: 700 }}>Welcome back, {String(user?.name || "").split(" ")[0] || "there"}</div>
+          <div style={{ fontSize: 14, color: p.soft, marginTop: 2 }}>
+            {metrics.myOpenCount} active ticket{metrics.myOpenCount === 1 ? "" : "s"}{metrics.urgentCount > 0 ? ` · ${metrics.urgentCount} need${metrics.urgentCount === 1 ? "s" : ""} attention` : ""}
+          </div>
+        </div>
+        <StatRow items={[{ value: metrics.myOpenCount, label: "My active" }, { value: metrics.myResolvedCount, label: "Resolved" }, { value: metrics.unassigned, label: "Waiting" }]} />
+        <StatRow items={[{ value: `${metrics.avgResponseMins < 1 ? "<1" : metrics.avgResponseMins.toFixed(1)} min`, label: "Avg. reply" }, { value: `${metrics.resolutionRate.toFixed(0)}%`, label: "Resolved rate" }, { value: unreadNotificationData.count, label: "Unread" }]} />
+        <div style={{ display: "flex", gap: 8, padding: "14px 24px 0", flexWrap: "wrap" }}>
+          <SmallButton tone="teal" onClick={() => navigate("/agent/tickets")}>My Tickets</SmallButton>
+          <SmallButton onClick={() => navigate("/agent/customers")}>Customers</SmallButton>
+          <SmallButton tone="danger" onClick={() => setShowReportModal(true)}>Report a case</SmallButton>
+        </div>
+        {urgent.length > 0 && (<>
+          <SectionLabel>Urgent · not answered for over 30 minutes</SectionLabel>
+          <div style={{ padding: "0 24px" }}>{urgent.slice(0, 5).map(row)}</div>
+        </>)}
+        <SectionLabel>Latest tickets · yours and waiting</SectionLabel>
+        {convLoading ? <Spinner /> : recentTickets.length === 0
+          ? <EmptyState icon={MI.message} title="No tickets yet" text="New tickets from buyers and sellers show here." />
+          : <div style={{ padding: "0 24px" }}>{recentTickets.map(row)}</div>}
+        <Sheet open={showReportModal} onClose={() => setShowReportModal(false)} title="Report a case">
+          <div style={{ fontSize: 14, color: p.soft, lineHeight: 1.45 }}>Sent to the admin team.</div>
+          <TextInput label="Case title" value={reportTitle} onChange={setReportTitle} placeholder="Brief title of the issue" />
+          <div style={{ fontSize: 13, color: p.soft, margin: "12px 0 6px" }}>Details</div>
+          <TextArea value={reportDetails} onChange={setReportDetails} placeholder="Describe the issue, who is affected, and any context" />
+          <div style={{ marginTop: 14 }}>
+            <PrimaryButton onClick={() => reportCaseMutation.mutate({ title: reportTitle.trim(), details: reportDetails.trim() })}
+              disabled={!reportTitle.trim() || !reportDetails.trim() || reportCaseMutation.isPending}>
+              {reportCaseMutation.isPending ? "Sending…" : "Send report"}
+            </PrimaryButton>
+          </div>
+        </Sheet>
+      </MobileSellerShell>
     );
   }
 

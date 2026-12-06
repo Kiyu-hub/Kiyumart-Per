@@ -124,6 +124,10 @@ const allowedOrigins = [
 // (comma-separated, e.g. a custom domain).
 const productionOrigins = new Set(
   [
+    // Official domain (6 Dec 2026). The Netlify addresses below stay allowed
+    // for visitors on old links until they are retired.
+    'https://kiyumart.com',
+    'https://www.kiyumart.com',
     'https://kiyumartofficial.netlify.app',
     'https://kiyumart1.netlify.app',
     'https://kiyumart.netlify.app',

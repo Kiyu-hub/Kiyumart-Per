@@ -68,8 +68,10 @@ export function MobileSellerShell({ title, back, right, children, testId, bottom
   useSellerProfileGuard(location);
   const [menuOpen, setMenuOpen] = useState(false);
   const { user } = useAuth();
-  // The same phone shell serves admin pages; admins get the admin menu.
-  const isAdminViewer = user?.role === "admin" || user?.role === "super_admin";
+  // The same phone shell serves staff pages; admins and agents get their own menu.
+  const staffRole = ["admin", "super_admin", "agent", "pickup_agent"].includes(String(user?.role)) ? String(user?.role) : "";
+  const isAdminViewer = !!staffRole;
+  const staffHome = staffRole === "agent" ? "/agent" : staffRole === "pickup_agent" ? "/pickup-agent" : "/admin";
   const p = sellerPalette();
   const btn: CSSProperties = { width: 44, height: 44, border: "none", background: "transparent", color: p.ink, display: "grid", placeItems: "center", cursor: "pointer", flexShrink: 0 };
   return (
@@ -77,7 +79,7 @@ export function MobileSellerShell({ title, back, right, children, testId, bottom
       <header style={{ position: "sticky", top: 0, zIndex: 30, background: p.bg, display: "flex", alignItems: "center", height: 56, padding: "max(6px, env(safe-area-inset-top, 0px)) 8px 0", boxSizing: "content-box" }}>
         {back ? (
           <button type="button" aria-label="Back" style={btn} data-testid="m-seller-back"
-            onClick={() => goBack(typeof back === "string" ? back : isAdminViewer ? "/admin" : "/seller")}>
+            onClick={() => goBack(typeof back === "string" ? back : isAdminViewer ? staffHome : "/seller")}>
             <Ico d={MI.back} size={24} w={2} />
           </button>
         ) : (

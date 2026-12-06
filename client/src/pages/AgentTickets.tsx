@@ -12,6 +12,10 @@ import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Loader2, Ticket, MessageCircle, Send, ArrowLeft, Search, Clock, AlertTriangle, CheckCircle2, User } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
+import { useMobileDevice } from "@/hooks/useMobileDevice";
+import MessageAttachmentContent from "@/components/MessageAttachmentContent";
+import { MobileSellerShell, Pills, StatusBadge, EmptyState, Spinner, MI, sellerPalette } from "@/components/mobile/MobileSellerShell";
+import { PhoneSearch, ListRow, Initial, SmallButton, PhoneChat, ChatBubble, ChatComposer, shortDate, Muted } from "@/components/mobile/AdminPhone";
 
 interface Conversation {
   id: string;
@@ -56,6 +60,7 @@ export default function AgentTickets() {
   const { toast } = useToast();
   const socket = useSocket();
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const { isMobile } = useMobileDevice();
 
   const urlParams = new URLSearchParams(window.location.search);
   const conversationIdParam = urlParams.get("conversationId");
@@ -187,6 +192,67 @@ export default function AgentTickets() {
       <div className="min-h-screen flex items-center justify-center">
         <Loader2 className="h-8 w-8 animate-spin text-primary" />
       </div>
+    );
+  }
+
+
+  // Phone (approved design, 6 Dec 2026): ticket list, then a full-screen chat.
+  if (isMobile) {
+    const statusTone = (st: Conversation["status"]) => (st === "resolved" ? "ok" : st === "assigned" ? "act" : "wait") as "ok" | "act" | "wait";
+    const statusText = (st: Conversation["status"]) => (st === "resolved" ? "Resolved" : st === "assigned" ? "Assigned" : "Open");
+    if (selectedConv) {
+      const canAssign = selectedConv.agentId !== user?.id && selectedConv.status !== "resolved";
+      const canResolve = selectedConv.status !== "resolved";
+      return (
+        <PhoneChat testId="m-agent-ticket" scrollKey={`${selectedConv.id}:${messages.length}`}
+          title={selectedConv.customerName || selectedConv.customerEmail || "Customer"}
+          sub={<>{selectedConv.subject} · {selectedConv.agentId === user?.id ? "Assigned to you" : statusText(selectedConv.status)}</>}
+          onBack={() => { setSelectedId(null); if (conversationIdParam) navigate("/agent/tickets"); }}
+          right={<span style={{ display: "flex", gap: 6, paddingRight: 4 }}>
+            {canAssign && <SmallButton tone="outline" onClick={() => assignMutation.mutate(selectedConv.id)} disabled={assignMutation.isPending}>Assign to me</SmallButton>}
+            {canResolve && <SmallButton tone="teal" onClick={() => resolveMutation.mutate(selectedConv.id)} disabled={resolveMutation.isPending}>Resolve</SmallButton>}
+          </span>}
+          banner={<div style={{ margin: "10px 16px 0", padding: "10px 14px", border: `1px solid ${sellerPalette().line}`, borderRadius: 14, fontSize: 13, color: sellerPalette().soft, lineHeight: 1.5 }}>
+            {selectedConv.customerEmail}<br />Started {shortDate(selectedConv.createdAt)}{selectedConv.firstResponseAt ? "" : " · Not answered yet"}
+          </div>}
+          footer={selectedConv.status !== "resolved"
+            ? <ChatComposer value={message} onChange={setMessage} onSend={handleSend} sending={replyMutation.isPending} placeholder="Type a reply…" />
+            : <div style={{ textAlign: "center", fontSize: 13, color: sellerPalette().soft, padding: "6px 0" }}>This ticket is resolved.</div>}>
+          {messagesLoading ? <Spinner /> : messages.length === 0
+            ? <Muted>No messages yet.</Muted>
+            : messages.map((msg) => {
+              const isCustomer = msg.senderId === selectedConv.customerId;
+              return (
+                <ChatBubble key={msg.id} mine={!isCustomer} name={isCustomer ? selectedConv.customerName : (msg.senderName || "Support")} when={shortDate(msg.createdAt)}>
+                  <MessageAttachmentContent message={msg.message} className="whitespace-pre-wrap" />
+                </ChatBubble>
+              );
+            })}
+        </PhoneChat>
+      );
+    }
+    const count = (st: Conversation["status"]) => conversations.filter((c) => c.status === st).length;
+    return (
+      <MobileSellerShell title="My Tickets" testId="m-agent-tickets">
+        <Pills items={[
+          { value: "all", label: "All", count: conversations.length },
+          { value: "open", label: "Open", count: count("open") },
+          { value: "assigned", label: "Assigned", count: count("assigned") },
+          { value: "resolved", label: "Resolved", count: count("resolved") },
+        ]} value={filter} onChange={(v) => setFilter(v as typeof filter)} />
+        <PhoneSearch value={search} onChange={setSearch} placeholder="Search tickets" />
+        {convLoading ? <Spinner /> : filteredConversations.length === 0 ? <EmptyState icon={MI.message} title="No tickets found" text="Tickets from buyers and sellers show here." /> : (
+          <div style={{ padding: "4px 24px 0" }}>
+            {filteredConversations.map((c, i) => (
+              <ListRow key={c.id} last={i === filteredConversations.length - 1} onClick={() => setSelectedId(c.id)} testId={`m-ticket-${c.id}`}
+                lead={<Initial name={c.customerName} />}
+                title={<>{c.customerName || c.customerEmail}{c.unreadCount ? <span style={{ display: "inline-block", width: 9, height: 9, borderRadius: 5, background: "#00796B", marginLeft: 6 }} /> : null}</>}
+                sub={<><span style={{ display: "block", color: sellerPalette().ink }}>{c.subject}</span>{c.lastMessage ? `${c.lastMessage.slice(0, 60)} · ` : ""}{shortDate(c.updatedAt)}</>}
+                right={<StatusBadge tone={isUrgent(c) ? "no" : statusTone(c.status)}>{isUrgent(c) ? "Urgent" : statusText(c.status)}</StatusBadge>} />
+            ))}
+          </div>
+        )}
+      </MobileSellerShell>
     );
   }
 

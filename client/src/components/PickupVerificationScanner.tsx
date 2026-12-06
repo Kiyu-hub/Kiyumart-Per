@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { Html5Qrcode } from "html5-qrcode";
+import type { Html5Qrcode } from "html5-qrcode";
+import { afterLayout, cameraErrorMessage, createQrScanner, startQrCamera, stopQrCamera } from "@/lib/qrCamera";
 import { useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
@@ -66,49 +67,30 @@ export default function PickupVerificationScanner({
   });
 
   const stopScanner = async () => {
-    try {
-      if (scannerRef.current && scanningRef.current) await scannerRef.current.stop();
-    } catch {
-      // camera already stopped
-    } finally {
-      scanningRef.current = false;
-      setIsScanning(false);
-    }
+    scanningRef.current = false;
+    setIsScanning(false);
+    await stopQrCamera(scannerRef.current);
   };
 
   const startScanner = async () => {
     setStarting(true);
     setResult(null);
     setErrorMessage("");
+    // Show the camera box first: the scanner can't start inside a hidden box.
+    scanningRef.current = true;
+    setIsScanning(true);
     try {
-      if (!scannerRef.current) scannerRef.current = new Html5Qrcode(scannerId);
-      await scannerRef.current.start(
-        { facingMode: "environment" },
-        {
-          fps: 10,
-          // Square scan box sized to the screen, so it fits small phones.
-          qrbox: (w: number, h: number) => {
-            const size = Math.max(160, Math.floor(Math.min(w, h) * 0.72));
-            return { width: size, height: size };
-          },
-          aspectRatio: 1,
-        },
-        async (decodedText) => {
-          await stopScanner();
-          verify.mutate({ qrCode: decodedText.trim() });
-        },
-        () => {
-          // keep scanning
-        },
-      );
-      scanningRef.current = true;
-      setIsScanning(true);
-    } catch {
-      toast({
-        title: "Camera unavailable",
-        description: "Allow camera access, or type the buyer's 6-digit pickup code instead.",
-        variant: "destructive",
+      await afterLayout();
+      if (!scannerRef.current) scannerRef.current = createQrScanner(scannerId);
+      await startQrCamera(scannerRef.current, async (decodedText) => {
+        if (!scanningRef.current) return;
+        await stopScanner();
+        verify.mutate({ qrCode: decodedText });
       });
+    } catch (err) {
+      scanningRef.current = false;
+      setIsScanning(false);
+      toast({ title: "Camera unavailable", description: cameraErrorMessage(err), variant: "destructive" });
     } finally {
       setStarting(false);
     }
@@ -132,7 +114,8 @@ export default function PickupVerificationScanner({
 
   useEffect(() => {
     return () => {
-      if (scannerRef.current && scanningRef.current) scannerRef.current.stop().catch(() => {});
+      scanningRef.current = false;
+      void stopQrCamera(scannerRef.current);
     };
   }, []);
 

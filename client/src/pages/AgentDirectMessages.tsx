@@ -21,6 +21,9 @@ import MessageAttachmentContent from "@/components/MessageAttachmentContent";
 import { buildChatAttachmentMessage } from "@/lib/chatAttachments";
 import UserAvatar from "@/components/UserAvatar";
 import { usePlatformSettings } from "@/hooks/usePlatformSettings";
+import { useMobileDevice } from "@/hooks/useMobileDevice";
+import { MobileSellerShell, Pills, EmptyState, Spinner, MI } from "@/components/mobile/MobileSellerShell";
+import { PhoneSearch, ListRow, Thumb, Initial, PhoneChat, ChatBubble, ChatComposer, shortDate, Muted } from "@/components/mobile/AdminPhone";
 
 interface Contact {
   id: string;
@@ -120,6 +123,9 @@ export default function AgentDirectMessages() {
   const [message, setMessage] = useState("");
   const [uploadingAudio, setUploadingAudio] = useState(false);
   const [isPeerTyping, setIsPeerTyping] = useState(false);
+  const [phoneTab, setPhoneTab] = useState<"sellers" | "riders">("sellers");
+  const [phoneSearch, setPhoneSearch] = useState("");
+  const { isMobile } = useMobileDevice();
   const [, navigate] = useLocation();
   const { user, isAuthenticated, isLoading: authLoading } = useAuth();
   const { toast } = useToast();
@@ -288,7 +294,10 @@ export default function AgentDirectMessages() {
     }
   };
 
-  const selectedContact = allContacts.find((c) => c.id === selectedUserId) || null;
+  // "Message" on Customers can open someone who hasn't written yet: look in every contact.
+  const selectedContact = allContacts.find((c) => c.id === selectedUserId)
+    || [...(contactsData?.sellers || []), ...(showRidersTab ? contactsData?.riders || [] : [])].find((c) => c.id === selectedUserId)
+    || null;
   const deduped = Array.from(new Map(messages.map((m) => [m.id, m])).values());
 
   if (authLoading || !isAuthenticated || user?.role !== "agent") {
@@ -296,6 +305,54 @@ export default function AgentDirectMessages() {
       <div className="min-h-screen flex items-center justify-center">
         <Loader2 className="h-8 w-8 animate-spin text-primary" />
       </div>
+    );
+  }
+
+  // Phone (approved design, 6 Dec 2026): contact list, then a full-screen chat.
+  if (isMobile) {
+    if (selectedUserId && selectedContact) {
+      return (
+        <PhoneChat testId="m-agent-dm-chat" scrollKey={`${selectedUserId}:${deduped.length}:${isPeerTyping}`}
+          title={selectedContact.name} sub={isPeerTyping ? "typing…" : <span style={{ textTransform: "capitalize" }}>{selectedContact.role}</span>}
+          onBack={() => { setSelectedUserId(null); if (userIdParam) navigate("/agent/direct-messages"); }}
+          footer={<ChatComposer value={message} onChange={handleTyping} onSend={handleSend} sending={sendMutation.isPending || uploadingAudio}
+            whenEmpty={<VoiceRecorderControls onSendAudio={handleSendAudio} disabled={sendMutation.isPending || uploadingAudio} />} />}>
+          {messagesLoading ? <Spinner /> : deduped.length === 0 ? <Muted>No messages yet. Start the conversation.</Muted> : deduped.map((msg) => {
+            const mine = msg.senderId === user?.id;
+            return (
+              <ChatBubble key={msg.id} mine={mine} when={shortDate(msg.createdAt)}
+                ticks={mine ? <MessageStatusTicks status={msg.status || "sent"} deliveredAt={msg.deliveredAt} readAt={msg.readAt} isRead={msg.isRead} variant="primary" /> : undefined}>
+                <MessageAttachmentContent message={msg.message} className="whitespace-pre-wrap" />
+              </ChatBubble>
+            );
+          })}
+          {isPeerTyping && <div style={{ padding: "4px 14px" }}><TypingIndicator /></div>}
+        </PhoneChat>
+      );
+    }
+    const tab = showRidersTab ? phoneTab : "sellers";
+    const base = tab === "riders" ? riderContacts : sellerContacts;
+    const q = phoneSearch.trim().toLowerCase();
+    const list = q ? base.filter((c) => c.name.toLowerCase().includes(q) || c.email.toLowerCase().includes(q)) : base;
+    return (
+      <MobileSellerShell title="Direct Messages" testId="m-agent-dm">
+        {showRidersTab && (
+          <Pills items={[{ value: "sellers", label: "Sellers", count: sellerContacts.length }, { value: "riders", label: "Riders", count: riderContacts.length }]}
+            value={tab} onChange={(v) => setPhoneTab(v as "sellers" | "riders")} />
+        )}
+        <PhoneSearch value={phoneSearch} onChange={setPhoneSearch} placeholder="Search" />
+        {contactsLoading ? <Spinner /> : list.length === 0 ? (
+          <EmptyState icon={MI.message} title="No messages yet" text={tab === "riders" ? "No riders have sent messages yet." : "No sellers have sent messages yet."} />
+        ) : (
+          <div style={{ padding: "4px 24px 0" }}>
+            {list.map((c, i) => (
+              <ListRow key={c.id} last={i === list.length - 1} onClick={() => setSelectedUserId(c.id)} testId={`m-dm-${c.id}`}
+                lead={c.profileImage ? <Thumb src={c.profileImage} size={42} round /> : <Initial name={c.name} />}
+                title={c.name} sub={c.email} />
+            ))}
+          </div>
+        )}
+      </MobileSellerShell>
     );
   }
 

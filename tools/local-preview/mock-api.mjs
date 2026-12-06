@@ -224,6 +224,58 @@ if (process.env.MOCK_SELLER === "1") {
   settings.allowSellerDirectSupportMessages = true;
 }
 
+// MOCK_AGENT=1: a signed-in support agent. MOCK_PICKUP=1: a signed-in pickup agent. Test data only.
+if (process.env.MOCK_AGENT === "1") {
+  app.use(express.json());
+  const now = Date.now(), min = 60000;
+  const agent = { id: "g1", role: "agent", name: "Esi Mensah", email: "agent@example.test", isActive: true, isApproved: true, roleFeatures: {} };
+  app.get("/api/auth/me", (_q, r) => send(r, { user: agent, ...agent }));
+  const convs = [
+    { id: "t1", customerId: "c1", customerName: "Kwame Asante", customerEmail: "kwame@example.test", customerRole: "buyer", agentId: "g1", agentName: "Esi Mensah", status: "assigned", subject: "Order not delivered", lastMessage: "It has been 5 days and I have no update", unreadCount: 1, firstResponseAt: null, createdAt: new Date(now - 90 * min).toISOString(), updatedAt: new Date(now - 10 * min).toISOString(), routingMode: "all_support", routingUserIds: [] },
+    { id: "t2", customerId: "c2", customerName: "Abena Kyei", customerEmail: "abena@example.test", customerRole: "buyer", agentId: null, agentName: null, status: "open", subject: "Refund question", lastMessage: "Can I return the abaya if it does not fit?", firstResponseAt: null, createdAt: new Date(now - 20 * min).toISOString(), updatedAt: new Date(now - 20 * min).toISOString(), routingMode: "all_support", routingUserIds: [] },
+    { id: "t3", customerId: "c3", customerName: "Amira Modest Wear", customerEmail: "amira@example.test", customerRole: "seller", agentId: "g1", agentName: "Esi Mensah", status: "resolved", subject: "Payout not received", lastMessage: "Thank you, it arrived", firstResponseAt: new Date(now - 3000 * min).toISOString(), createdAt: new Date(now - 3100 * min).toISOString(), updatedAt: new Date(now - 2000 * min).toISOString(), routingMode: "all_support", routingUserIds: [] },
+  ];
+  const msgs = { t1: [
+    { id: "m1", senderId: "c1", senderName: "Kwame Asante", message: "It has been 5 days and I have no update on my order.", createdAt: new Date(now - 90 * min).toISOString(), isRead: true },
+    { id: "m2", senderId: "g1", senderName: "Esi Mensah", message: "Sorry about that, Kwame. I am checking with the seller now.", createdAt: new Date(now - 80 * min).toISOString(), isRead: true },
+  ] };
+  app.get("/api/support/conversations", (_q, r) => send(r, convs));
+  app.get("/api/support/conversations/:id/messages", (q, r) => send(r, msgs[q.params.id] || []));
+  app.post("/api/support/conversations/:id/messages", (q, r) => { (msgs[q.params.id] ||= []).push({ id: "m" + Date.now(), senderId: "g1", senderName: "Esi Mensah", message: q.body.message, createdAt: new Date().toISOString(), isRead: false }); send(r, { ok: true }); });
+  app.post("/api/support/conversations/:id/assign", (q, r) => { const c = convs.find((x) => x.id === q.params.id); if (c) { c.agentId = "g1"; c.status = "assigned"; } send(r, c); });
+  app.post("/api/support/conversations/:id/resolve", (q, r) => { const c = convs.find((x) => x.id === q.params.id); if (c) c.status = "resolved"; send(r, c); });
+  app.get("/api/support/analytics", (_q, r) => send(r, { totals: { total: 3, open: 1, assigned: 1, resolved: 1 }, responseTime: { avgFirstResponseSeconds: 720 } }));
+  app.get("/api/support/staff", (_q, r) => send(r, []));
+  const contacts = { sellers: [
+    { id: "s1", name: "Amira Modest Wear", email: "amira@example.test", role: "seller", phone: "+233200000001", profileImage: null, isActive: true, hasMessaged: true },
+    { id: "s2", name: "Kente House", email: "kente@example.test", role: "seller", phone: null, profileImage: null, isActive: true, hasMessaged: false },
+  ], riders: [] };
+  app.get("/api/agent/contacts", (_q, r) => send(r, contacts));
+  app.get("/api/messages/:id", (_q, r) => send(r, [{ id: "d1", senderId: "s1", receiverId: "g1", message: "Hello, the photo upload works now. Thank you!", createdAt: new Date(now - 30 * min).toISOString(), isRead: true, status: "read" }]));
+  app.get("/api/notifications", (_q, r) => send(r, [{ id: "n1", userId: "g1", type: "message", title: "New support ticket", message: "Abena Kyei: Refund question", isRead: false, createdAt: new Date(now - 20 * min).toISOString(), metadata: { conversationId: "t2" } }]));
+  app.get("/api/notifications/unread-count", (_q, r) => send(r, { count: 1 }));
+}
+if (process.env.MOCK_PICKUP === "1") {
+  app.use(express.json());
+  const now = Date.now(), hr = 3600000;
+  const roleFeatures = process.env.MOCK_PICKUP_NOSHIFT ? { "shifts.manage": false } : { "shifts.manage": true };
+  const agent = { id: "k1", role: "pickup_agent", name: "Kojo Boateng", email: "pickup@example.test", isActive: true, isApproved: true, deliveryZoneId: "z1", roleFeatures };
+  app.get("/api/auth/me", (_q, r) => send(r, { user: agent, ...agent }));
+  const pOrders = [
+    { id: "po1", orderNumber: "ORD-1796492441599-X7K2", status: "ready", total: "640.00", createdAt: new Date(now - 5 * hr).toISOString(), storeName: "Amira Modest Wear", sellerName: "Amira", sellerPhone: "+233200000001", buyerName: "Ama Serwaa", buyerPhone: "+233240000002", zoneId: "z1", zoneName: "Accra Mall pickup station", itemCount: 1, items: [{ productName: "Burgundy velvet abaya", quantity: 1 }], qr: "QR-po1", otp: "123456" },
+    { id: "po2", orderNumber: "ORD-1796492441540-K2LS", status: "packaged", total: "260.00", createdAt: new Date(now - 2 * hr).toISOString(), storeName: "Kente House", sellerName: "Kofi", sellerPhone: null, buyerName: "Kwesi Ofori", buyerPhone: null, zoneId: "z1", zoneName: "Accra Mall pickup station", itemCount: 2, items: [{ productName: "Kente stole", quantity: 2 }] },
+    { id: "po3", orderNumber: "ORD-1796492441502-R8VN", status: "completed", total: "180.00", createdAt: new Date(now - 1 * hr).toISOString(), storeName: "Nana's Boutique", buyerName: "Akua Darko", zoneId: "z1", zoneName: "Accra Mall pickup station", itemCount: 1, items: [{ productName: "Chiffon hijab", quantity: 1 }] },
+  ];
+  let shift = { onShift: true, startedAt: new Date(now - 4.2 * hr).toISOString(), verificationsThisShift: 9 };
+  app.get("/api/pickup-agent/orders", (_q, r) => send(r, pOrders.map(({ qr, otp, ...o }) => o)));
+  app.get("/api/pickup-agent/stats", (_q, r) => send(r, { totalVerifications: 412, verificationsToday: 9, verificationsThisMonth: 187, pendingOrders: 2, zoneName: "Accra Mall pickup station", shift }));
+  app.get("/api/pickup-agent/shift", (_q, r) => send(r, shift));
+  app.post("/api/pickup-agent/shift/start", (_q, r) => { shift = { onShift: true, startedAt: new Date().toISOString(), verificationsThisShift: 0 }; send(r, shift); });
+  app.post("/api/pickup-agent/shift/end", (_q, r) => { const summary = { ...shift, endedAt: new Date().toISOString() }; shift = { onShift: false, startedAt: null, verificationsThisShift: 0 }; send(r, { onShift: false, summary }); });
+  app.post("/api/pickup-agent/pickup/verify", (q, r) => { const o = pOrders.find((x) => x.status === "ready" && ((q.body.qrCode && q.body.qrCode === x.qr) || (q.body.otp && q.body.otp === x.otp))); if (!o) return r.status(404).json({ error: "No order ready for pickup at your station matches this code." }); o.status = "completed"; send(r, { success: true, order: { id: o.id, orderNumber: o.orderNumber, total: o.total, items: o.items } }); });
+  app.get("/api/notifications/unread-count", (_q, r) => send(r, { count: 1 }));
+}
+
 app.get("/api/health", (_q, r) => send(r, { status: "ok", database: "mock" }));
 app.get("/api/maintenance/status", (_q, r) => send(r, { isMaintenanceMode: false, isAutoMaintenance: false, maintenanceMessage: null, maintenanceScheduledEnd: null }));
 app.get(["/api/public/platform-settings", "/api/platform-settings", "/api/settings"], (_q, r) => send(r, settings));

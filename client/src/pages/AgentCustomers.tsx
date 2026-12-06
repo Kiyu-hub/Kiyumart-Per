@@ -12,6 +12,9 @@ import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Loader2, Search, MessageSquare, Store, Truck } from "lucide-react";
 import { usePlatformSettings } from "@/hooks/usePlatformSettings";
+import { useMobileDevice } from "@/hooks/useMobileDevice";
+import { MobileSellerShell, Pills, EmptyState, Spinner, MI } from "@/components/mobile/MobileSellerShell";
+import { StatRow, PhoneSearch, ListRow, Thumb, Initial, SmallButton } from "@/components/mobile/AdminPhone";
 
 interface Contact {
   id: string;
@@ -81,6 +84,8 @@ function ContactCard({ contact, onMessage }: { contact: Contact; onMessage: (id:
 
 export default function AgentCustomers() {
   const [searchQuery, setSearchQuery] = useState("");
+  const [phoneTab, setPhoneTab] = useState<"sellers" | "riders">("sellers");
+  const { isMobile } = useMobileDevice();
   const [, navigate] = useLocation();
   const { user, isAuthenticated, isLoading: authLoading } = useAuth();
   const { isExternalRiderSystemEnabled, hasResolvedSettings } = usePlatformSettings();
@@ -125,6 +130,41 @@ export default function AgentCustomers() {
       <div className="min-h-screen bg-background flex items-center justify-center">
         <Loader2 className="h-8 w-8 animate-spin text-primary" />
       </div>
+    );
+  }
+
+  // Phone (approved design, 6 Dec 2026): numbers, Sellers / Riders tabs, contact list with Message.
+  if (isMobile) {
+    const tab = showRiders ? phoneTab : "sellers";
+    const list = tab === "riders" ? filteredRiders : filteredSellers;
+    const messaged = (contactsData?.sellers.filter((c) => c.hasMessaged).length ?? 0) + (showRiders ? contactsData?.riders.filter((c) => c.hasMessaged).length ?? 0 : 0);
+    return (
+      <MobileSellerShell title="Customers" testId="m-agent-customers">
+        <StatRow items={[
+          { value: contactsData?.sellers.length ?? 0, label: "Active sellers" },
+          ...(showRiders ? [{ value: contactsData?.riders.length ?? 0, label: "Active riders" }] : []),
+          { value: messaged, label: "Messaged" },
+        ]} />
+        {showRiders && (
+          <Pills items={[{ value: "sellers", label: "Sellers", count: filteredSellers.length }, { value: "riders", label: "Riders", count: filteredRiders.length }]}
+            value={tab} onChange={(v) => setPhoneTab(v as "sellers" | "riders")} />
+        )}
+        <PhoneSearch value={searchQuery} onChange={setSearchQuery} placeholder="Search by name, email or phone" />
+        {isLoading ? <Spinner /> : list.length === 0 ? (
+          <EmptyState icon={MI.store} title={tab === "riders" ? "No riders found" : "No sellers found"}
+            text={searchQuery ? "Try a different search term." : tab === "riders" ? "No active riders on the platform yet." : "No active sellers on the platform yet."} />
+        ) : (
+          <div style={{ padding: "4px 24px 0" }}>
+            {list.map((c, i) => (
+              <ListRow key={c.id} last={i === list.length - 1} testId={`m-contact-${c.id}`}
+                lead={c.profileImage ? <Thumb src={c.profileImage} size={42} round /> : <Initial name={c.name} />}
+                title={<>{c.name}{c.hasMessaged ? <span style={{ fontSize: 12, fontWeight: 600, color: "#00796B", marginLeft: 6 }}>Messaged</span> : null}</>}
+                sub={<>{c.email}{c.phone ? <><br />{c.phone}</> : null}</>}
+                right={<SmallButton onClick={() => handleMessage(c.id)}>Message</SmallButton>} />
+            ))}
+          </div>
+        )}
+      </MobileSellerShell>
     );
   }
 

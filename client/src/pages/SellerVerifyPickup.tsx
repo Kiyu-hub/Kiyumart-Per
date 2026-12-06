@@ -7,16 +7,18 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useLocation } from "wouter";
-import { Html5Qrcode } from "html5-qrcode";
+import type { Html5Qrcode } from "html5-qrcode";
+import { afterLayout, cameraErrorMessage, createQrScanner, startQrCamera, stopQrCamera } from "@/lib/qrCamera";
 import { Camera, CameraOff, CheckCircle2, PackageCheck, QrCode, XCircle } from "lucide-react";
 import DashboardLayout from "@/components/DashboardLayout";
 import { useMobileDevice } from "@/hooks/useMobileDevice";
 import { useAuth } from "@/lib/auth";
 import { fetchApiJson, queryClient } from "@/lib/queryClient";
 import { displayOrderNumber } from "@/lib/orderNumber";
+import { StatRow } from "@/components/mobile/AdminPhone";
 import { MobileSellerShell, SectionLabel, StatusBadge, Spinner, Ico, MTEAL, MF, sellerPalette, shortWhen } from "@/components/mobile/MobileSellerShell";
 
-type WaitingOrder = { id: string; orderNumber: string; createdAt?: string; status: string; paymentStatus?: string; deliveryMethod?: string; deliveryZoneId?: string | null; total?: string; buyerName?: string };
+type WaitingOrder = { id: string; orderNumber: string; createdAt?: string; status: string; paymentStatus?: string; deliveryMethod?: string; deliveryZoneId?: string | null; total?: string; buyerName?: string | null; storeName?: string | null };
 type Verified = { id: string; orderNumber: string; createdAt?: string; total?: string; items: { productName: string; quantity: number }[] };
 
 const SCANNER_ID = "seller-verify-pickup-reader";
@@ -35,8 +37,11 @@ export default function SellerVerifyPickup() {
   return <VerifyPickupView staff={false} />;
 }
 
-/** Shared page: sellers (their own shop pickups) and staff on phones (every ready pickup). */
-export function VerifyPickupView({ staff }: { staff: boolean }) {
+/**
+ * Shared page: sellers (their own shop pickups), staff on phones (every ready
+ * pickup) and pickup agents (ready pickups at their own station).
+ */
+export function VerifyPickupView({ staff = false, agent = false }: { staff?: boolean; agent?: boolean }) {
   const { isMobile } = useMobileDevice();
   const { user } = useAuth();
   const [, navigate] = useLocation();
@@ -51,45 +56,49 @@ export function VerifyPickupView({ staff }: { staff: boolean }) {
   const [cameraError, setCameraError] = useState("");
 
   const { data: orders = [], isLoading } = useQuery<WaitingOrder[]>({
-    queryKey: ["/api/orders", staff ? "staff-verify-pickup" : "seller-verify-pickup", user?.id],
-    queryFn: () => fetchApiJson<WaitingOrder[]>(`/api/orders?context=${staff ? "admin" : "seller"}&includeItems=false`),
+    queryKey: agent ? ["/api/pickup-agent/orders"] : ["/api/orders", staff ? "staff-verify-pickup" : "seller-verify-pickup", user?.id],
+    queryFn: () => fetchApiJson<WaitingOrder[]>(agent ? "/api/pickup-agent/orders" : `/api/orders?context=${staff ? "admin" : "seller"}&includeItems=false`),
     enabled: !!user?.id,
     refetchInterval: 15_000,
   });
-  const waiting = (Array.isArray(orders) ? orders : []).filter((o) =>
+  const waiting = (Array.isArray(orders) ? orders : []).filter((o) => agent ? String(o.status || "").toLowerCase() === "ready" :
     o.deliveryMethod === "pickup" && (staff || !String(o.deliveryZoneId || "").trim()) &&
     ["paid", "completed"].includes(String(o.paymentStatus || "").toLowerCase()) &&
     (staff ? ["ready"] : ["packaged", "ready"]).includes(String(o.status || "").toLowerCase()));
 
   const verify = useMutation({
-    mutationFn: (payload: { qrCode?: string; otp?: string }) => postVerify(staff ? "/api/staff/pickup/verify" : "/api/seller/pickup/verify", payload),
+    mutationFn: (payload: { qrCode?: string; otp?: string }) => postVerify(agent ? "/api/pickup-agent/pickup/verify" : staff ? "/api/staff/pickup/verify" : "/api/seller/pickup/verify", payload),
     onSuccess: (order) => {
       setDone(order); setError(""); setCode("");
       queryClient.invalidateQueries({ queryKey: ["/api/orders"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/pickup-agent/orders"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/pickup-agent/stats"] });
     },
     onError: (e: any) => { setError(String(e?.message || "We couldn't verify this pickup.")); },
   });
 
   const stopScanner = async () => {
-    try { if (scannerRef.current && scanningRef.current) await scannerRef.current.stop(); } catch { /* already stopped */ }
     scanningRef.current = false; setScanning(false);
+    await stopQrCamera(scannerRef.current);
   };
   const startScanner = async () => {
     setStarting(true); setError(""); setDone(null); setCameraError("");
+    // Show the camera box first: the scanner can't start inside a hidden box.
+    setScanning(true); scanningRef.current = true;
     try {
-      if (!scannerRef.current) scannerRef.current = new Html5Qrcode(SCANNER_ID);
-      await scannerRef.current.start(
-        { facingMode: "environment" },
-        { fps: 10, aspectRatio: 1, qrbox: (w: number, h: number) => { const s = Math.max(160, Math.floor(Math.min(w, h) * 0.72)); return { width: s, height: s }; } },
-        async (text) => { await stopScanner(); verify.mutate({ qrCode: text.trim() }); },
-        () => { /* keep scanning */ },
-      );
-      scanningRef.current = true; setScanning(true);
-    } catch {
-      setCameraError("Camera not available. Allow camera access, or type the buyer's 6-digit code below.");
+      await afterLayout();
+      if (!scannerRef.current) scannerRef.current = createQrScanner(SCANNER_ID);
+      await startQrCamera(scannerRef.current, async (text) => {
+        if (!scanningRef.current) return;
+        await stopScanner();
+        verify.mutate({ qrCode: text });
+      });
+    } catch (err) {
+      scanningRef.current = false; setScanning(false);
+      setCameraError(cameraErrorMessage(err));
     } finally { setStarting(false); }
   };
-  useEffect(() => () => { if (scannerRef.current && scanningRef.current) scannerRef.current.stop().catch(() => {}); }, []);
+  useEffect(() => () => { scanningRef.current = false; void stopQrCamera(scannerRef.current); }, []);
 
   // Typing all 6 digits verifies automatically.
   const onCode = (v: string) => {
@@ -104,6 +113,16 @@ export function VerifyPickupView({ staff }: { staff: boolean }) {
         Scan the QR code on the buyer's Track order page, or type their 6-digit pickup code. The order is found and completed automatically.
       </div>
 
+      {agent && (() => {
+        const all = Array.isArray(orders) ? orders : [];
+        const done = all.filter((o) => String(o.status || "").toLowerCase() === "completed");
+        const today = new Date().toDateString();
+        return <div style={{ paddingTop: 10 }}><StatRow items={[
+          { value: waiting.length, label: "Waiting" },
+          { value: done.filter((o) => o.createdAt && new Date(o.createdAt).toDateString() === today).length, label: "Done today" },
+          { value: done.length, label: "All done" },
+        ]} /></div>;
+      })()}
       <div style={{ margin: "16px 20px 0", border: `1px solid ${p.line}`, borderRadius: 16, padding: 16 }}>
         <div id={SCANNER_ID} style={{ display: scanning ? "block" : "none", width: "100%", aspectRatio: "1 / 1", borderRadius: 14, overflow: "hidden", background: "#000", marginBottom: 12 }} />
 
@@ -130,7 +149,7 @@ export function VerifyPickupView({ staff }: { staff: boolean }) {
             ) : (
               <button type="button" onClick={stopScanner}
                 style={{ width: "100%", height: 52, borderRadius: 26, border: `1px solid ${p.line}`, background: "transparent", color: p.ink, font: `600 15px ${MF}`, display: "flex", alignItems: "center", justifyContent: "center", gap: 8, cursor: "pointer" }}>
-                <Ico d={CameraOff} size={20} /> Stop camera
+                <Ico d={CameraOff} size={20} /> {starting ? "Opening camera…" : "Stop camera"}
               </button>
             )}
             {cameraError && <div style={{ fontSize: 13, color: "#B25E00", marginTop: 8 }}>{cameraError}</div>}
@@ -157,17 +176,17 @@ export function VerifyPickupView({ staff }: { staff: boolean }) {
       <SectionLabel>Waiting for pickup{waiting.length ? ` · ${waiting.length}` : ""}</SectionLabel>
       {isLoading ? <Spinner /> : waiting.length === 0 ? (
         <div style={{ padding: "6px 24px 24px", fontSize: 14, color: p.soft, display: "flex", gap: 10, alignItems: "center" }}>
-          <Ico d={PackageCheck} size={20} color={p.faint} /> No packed pickup orders right now.
+          <Ico d={PackageCheck} size={20} color={p.faint} /> {agent ? "No orders ready for pickup at your station." : "No packed pickup orders right now."}
         </div>
       ) : (
         <div style={{ padding: "0 24px 24px" }}>
           {waiting.map((o, i) => (
-            <button key={o.id} type="button" onClick={() => navigate(staff ? `/admin/orders/${o.id}/action` : `/seller/orders/${o.id}`)}
-              style={{ width: "100%", display: "flex", alignItems: "center", gap: 12, padding: "12px 0", border: "none", borderBottom: i === waiting.length - 1 ? "none" : `1px solid ${p.line}`, background: "transparent", color: p.ink, textAlign: "left", fontFamily: MF, cursor: "pointer" }}>
+            <button key={o.id} type="button" disabled={agent} onClick={() => { if (!agent) navigate(staff ? `/admin/orders/${o.id}/action` : `/seller/orders/${o.id}`); }}
+              style={{ width: "100%", display: "flex", alignItems: "center", gap: 12, padding: "12px 0", border: "none", borderBottom: i === waiting.length - 1 ? "none" : `1px solid ${p.line}`, background: "transparent", color: p.ink, textAlign: "left", fontFamily: MF, cursor: agent ? "default" : "pointer" }}>
               <Ico d={QrCode} size={20} color={p.soft} />
               <span style={{ flex: 1, minWidth: 0 }}>
                 <span style={{ display: "block", fontSize: 14, fontWeight: 700, wordBreak: "break-all" }}>{displayOrderNumber(o as any)}</span>
-                <span style={{ display: "block", fontSize: 13, color: p.soft, marginTop: 2 }}>{o.createdAt ? shortWhen(o.createdAt) : ""} · {money(o.total)}</span>
+                <span style={{ display: "block", fontSize: 13, color: p.soft, marginTop: 2 }}>{agent ? `${o.buyerName || "Buyer"}${o.storeName ? ` · ${o.storeName}` : ""}` : `${o.createdAt ? shortWhen(o.createdAt) : ""} · ${money(o.total)}`}</span>
               </span>
               <StatusBadge tone="ok">Ready to collect</StatusBadge>
             </button>
@@ -177,7 +196,7 @@ export function VerifyPickupView({ staff }: { staff: boolean }) {
     </div>
   );
 
-  if (isMobile || staff) return <MobileSellerShell title="Verify pickup" testId="m-verify-pickup">{body}</MobileSellerShell>;
+  if (isMobile || staff || agent) return <MobileSellerShell title="Verify pickup" testId="m-verify-pickup">{body}</MobileSellerShell>;
   return (
     <DashboardLayout role="seller">
       <div className="p-4 md:p-6 lg:p-8">

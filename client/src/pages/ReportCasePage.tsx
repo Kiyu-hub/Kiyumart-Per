@@ -12,6 +12,9 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Flag, CheckCircle, Clock } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
+import { useMobileDevice } from "@/hooks/useMobileDevice";
+import { MobileSellerShell, Pills, PrimaryButton, sellerPalette } from "@/components/mobile/MobileSellerShell";
+import { TextArea, TextInput } from "@/components/mobile/AdminPhone";
 
 interface ReportedCase {
   id: string;
@@ -44,6 +47,7 @@ export default function ReportCasePage() {
   const [subject, setSubject] = useState("");
   const [description, setDescription] = useState("");
   const [priority, setPriority] = useState("medium");
+  const { isMobile } = useMobileDevice();
 
   const submitMutation = useMutation({
     mutationFn: () =>
@@ -71,6 +75,32 @@ export default function ReportCasePage() {
 
   if (!user || !["agent", "pickup_agent"].includes(user.role)) {
     return <DashboardLayout role={(user?.role as any) || "agent"}><div className="p-8 text-muted-foreground">Access denied.</div></DashboardLayout>;
+  }
+
+  // Phone (approved design, 6 Dec 2026): the same form, phone layout.
+  if (isMobile) {
+    const p = sellerPalette();
+    return (
+      <MobileSellerShell title="Report a Case" testId="m-report-case">
+        <div style={{ padding: "2px 24px 0", fontSize: 14, color: p.soft, lineHeight: 1.45 }}>Private — only admins and super admins can see this.</div>
+        <div style={{ padding: "0 24px" }}>
+          <TextInput label="Subject" value={subject} onChange={(v) => setSubject(v.slice(0, 200))} placeholder="Brief description of the issue" />
+        </div>
+        <div style={{ padding: "16px 24px 0", fontSize: 13, color: p.soft }}>Priority</div>
+        <Pills items={[{ value: "low", label: "Low" }, { value: "medium", label: "Medium" }, { value: "high", label: "High" }, { value: "critical", label: "Critical" }]}
+          value={priority} onChange={setPriority} />
+        <div style={{ padding: "6px 24px 0", fontSize: 12.5, color: p.faint }}>
+          {{ low: "Minor issue", medium: "Needs attention", high: "Urgent", critical: "Immediate action needed" }[priority as "low"]}
+        </div>
+        <div style={{ padding: "16px 24px 0" }}>
+          <div style={{ fontSize: 13, color: p.soft, marginBottom: 6 }}>Description</div>
+          <TextArea value={description} onChange={setDescription} rows={6} placeholder="Give full details of the case" />
+        </div>
+        <div style={{ padding: "18px 24px 0" }}>
+          <PrimaryButton onClick={handleSubmit} disabled={submitMutation.isPending} testId="m-report-send">{submitMutation.isPending ? "Sending…" : "Send report"}</PrimaryButton>
+        </div>
+      </MobileSellerShell>
+    );
   }
 
   return (

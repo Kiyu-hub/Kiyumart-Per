@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import { useMobileDevice } from "@/hooks/useMobileDevice";
 import { MobileSupport } from "@/pages/mobile/MobileSupport";
 import { MobileSubpageHeader, useSubpageDark } from "@/components/mobile/MobileSubpage";
+import { MobileSellerShell, Pills, StatusBadge, EmptyState, Spinner, Ico, MI, sellerPalette } from "@/components/mobile/MobileSellerShell";
+import { ListRow, Thumb, Initial, SmallButton, Sheet, TextArea, PhoneChat, ChatBubble, ChatComposer, shortDate, Muted } from "@/components/mobile/AdminPhone";
 import { useLocation } from "wouter";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import DashboardLayout from "@/components/DashboardLayout";
@@ -133,6 +135,7 @@ export default function CustomerSupport() {
   const [showNewTicketForm, setShowNewTicketForm] = useState(false);
   const [appealDecisionMessage, setAppealDecisionMessage] = useState("");
   const [staffTicketFilter, setStaffTicketFilter] = useState<"open" | "assigned" | "resolved" | "all">("all");
+  const [phoneActionsOpen, setPhoneActionsOpen] = useState(false);
   const [routingMode, setRoutingMode] = useState<"all_support" | "all_agents" | "all_admins" | "specific_staff">("all_support");
   const [routingUserIds, setRoutingUserIds] = useState<string[]>([]);
   const [uploadingAttachment, setUploadingAttachment] = useState(false);
@@ -227,15 +230,15 @@ export default function CustomerSupport() {
 
   useEffect(() => {
     if (selectedConversation) return;
-    // Phone customers start on the tickets list (approved design), not inside a ticket.
-    if (isMobile && !isSupportStaff) return;
+    // Phones start on the tickets list (approved designs), not inside a ticket.
+    if (isMobile) return;
     const autoSelectableConversations = isSupportStaff
       ? conversations.filter((conversation) => conversation.status !== "resolved")
       : conversations;
     if (autoSelectableConversations.length > 0) {
       setSelectedConversation(autoSelectableConversations[0].id);
     }
-  }, [conversations, isSupportStaff, selectedConversation]);
+  }, [conversations, isSupportStaff, selectedConversation, isMobile]);
 
   useEffect(() => {
     if (isRestrictedOperationalUser) {
@@ -396,7 +399,8 @@ export default function CustomerSupport() {
       });
 
       if (selectedConversation === updatedConversation.id) {
-        setSelectedConversation(nextOpenConversationId);
+        // Phones go back to the list; desktop moves on to the next open ticket.
+        setSelectedConversation(isMobile ? null : nextOpenConversationId);
       }
 
       queryClient.invalidateQueries({ queryKey: ["/api/support/conversations"] });
@@ -1119,6 +1123,151 @@ export default function CustomerSupport() {
         onOpen={(id) => setSelectedConversation(id)}
         onCreate={(subject, msg) => createTicketMutation.mutate({ subject, message: msg })}
       />
+    );
+  }
+
+  // Phone, support staff (agents, admins): ticket list, then a full-screen chat
+  // with the same actions as desktop in an Actions sheet (approved 6 Dec 2026).
+  if (isMobile && isSupportStaff) {
+    const p = sellerPalette();
+    const tone = (st: string) => (st === "resolved" ? "ok" : st === "assigned" ? "act" : "wait") as "ok" | "act" | "wait";
+    const text = (st: string) => (st === "resolved" ? "Resolved" : st === "assigned" ? "Assigned" : "Open");
+    if (selectedConv) {
+      const st = normalizeSupportStatus(selectedConv.status);
+      const typing = (next: string) => {
+        setMessage(next);
+        if (!socket) return;
+        if (next.trim()) {
+          if (peerUserId) socket.emit("typing", { receiverId: peerUserId });
+          socket.emit("support_typing", { conversationId: selectedConv.id });
+          if (localTypingStopTimeoutRef.current) clearTimeout(localTypingStopTimeoutRef.current);
+          localTypingStopTimeoutRef.current = setTimeout(() => {
+            if (peerUserId) socket.emit("stop_typing", { receiverId: peerUserId });
+            socket.emit("support_stop_typing", { conversationId: selectedConv.id });
+          }, 1200);
+        } else {
+          if (peerUserId) socket.emit("stop_typing", { receiverId: peerUserId });
+          socket.emit("support_stop_typing", { conversationId: selectedConv.id });
+        }
+      };
+      const canWrite = st !== "resolved" && !isSelectedAppealConversation;
+      const assigned = getAssignedStaffNames(selectedConv);
+      const actionRow = (label: string, icon: any, onClick: () => void, opts: { danger?: boolean; disabled?: boolean } = {}) => (
+        <button type="button" onClick={onClick} disabled={opts.disabled}
+          style={{ width: "100%", display: "flex", alignItems: "center", gap: 14, height: 52, border: "none", borderBottom: `1px solid ${p.line}`, background: "transparent", color: opts.danger ? "#B3261E" : p.ink, fontSize: 15, fontWeight: 600, fontFamily: "inherit", cursor: "pointer", opacity: opts.disabled ? 0.5 : 1, textAlign: "left" }}>
+          <Ico d={icon} size={21} color={opts.danger ? "#B3261E" : p.ink} /> {label}
+        </button>
+      );
+      return (
+        <>
+          <PhoneChat testId="m-staff-support-chat" scrollKey={`${selectedConv.id}:${messages.length}`}
+            title={selectedConv.customerName || selectedConv.customerEmail || "Customer"}
+            sub={<>{selectedConv.subject} · {text(st)}</>}
+            onBack={() => setSelectedConversation(null)}
+            right={<span style={{ paddingRight: 4 }}><SmallButton onClick={() => setPhoneActionsOpen(true)}>Actions</SmallButton></span>}
+            banner={<div style={{ margin: "10px 16px 0", padding: "10px 14px", border: `1px solid ${p.line}`, borderRadius: 14, fontSize: 13, color: p.soft, lineHeight: 1.5 }}>
+              {selectedConv.customerRole ? <span style={{ textTransform: "capitalize" }}>{selectedConv.customerRole}</span> : "Customer"} · {selectedConv.customerEmail}<br />
+              Assigned: {assigned.length ? assigned.join(", ") : "Unassigned"}<br />
+              Last attended: {selectedConv.lastSupportResponderName ? sanitizeSupportDisplayName(selectedConv.lastSupportResponderName, "Support Team") : "No support response yet"}
+            </div>}
+            footer={canWrite ? (
+              <>
+                <input ref={attachmentInputRef} type="file" accept="image/*,video/*,audio/*" onChange={handleAttachmentPick} style={{ display: "none" }} />
+                <ChatComposer value={message} onChange={typing} onSend={handleSendMessage} sending={sendMessageMutation.isPending || uploadingAttachment}
+                  left={<button type="button" aria-label="Attach a photo, video or audio" onClick={() => attachmentInputRef.current?.click()} disabled={uploadingAttachment}
+                    style={{ width: 40, height: 44, border: "none", background: "transparent", color: p.soft, display: "grid", placeItems: "center", cursor: "pointer", flexShrink: 0 }}>
+                    {uploadingAttachment ? <Spinner /> : <Ico d={MI.paperclip} size={22} color={p.soft} />}
+                  </button>}
+                  whenEmpty={<VoiceRecorderControls onSendAudio={handleSendAudio} disabled={uploadingAttachment || sendMessageMutation.isPending} />} />
+              </>
+            ) : <div style={{ textAlign: "center", fontSize: 13, color: p.soft, padding: "6px 0" }}>{st === "resolved" ? "This ticket is resolved." : "Decide the appeal from Actions."}</div>}>
+            {messagesLoading ? <Spinner /> : messages.length === 0 ? <Muted>No messages yet</Muted>
+              : Array.from(new Map(messages.map((m) => [m.id, m])).values()).map((msg, idx, arr) => {
+                const mine = msg.senderId === user?.id;
+                const attachment = parseAttachmentMessage(msg.message);
+                const replied = arr.slice(idx + 1).some((n) => n.senderId !== msg.senderId);
+                return (
+                  <ChatBubble key={msg.id} mine={mine} name={msg.senderDisplayName || msg.senderName || "Unknown"} when={shortDate(msg.createdAt)}
+                    ticks={mine ? <MessageStatusTicks status={msg.isRead || replied ? "read" : "delivered"} variant="primary" /> : undefined}>
+                    {attachment ? (
+                      <>
+                        {attachment.kind === "image" && <img src={attachment.url} alt={attachment.name} style={{ maxWidth: "100%", maxHeight: 240, borderRadius: 10, display: "block" }} />}
+                        {attachment.kind === "video" && <video src={attachment.url} controls style={{ maxWidth: "100%", maxHeight: 260, borderRadius: 10 }} />}
+                        {attachment.kind === "audio" && <audio src={attachment.url} controls style={{ width: 230, maxWidth: "100%" }} />}
+                        <a href={attachment.url} target="_blank" rel="noreferrer" style={{ display: "block", fontSize: 12, color: "inherit", textDecoration: "underline", marginTop: 4 }}>{attachment.name}</a>
+                      </>
+                    ) : <span style={{ whiteSpace: "pre-wrap" }}>{msg.message}</span>}
+                  </ChatBubble>
+                );
+              })}
+          </PhoneChat>
+          <Sheet open={phoneActionsOpen} onClose={() => setPhoneActionsOpen(false)} title="Ticket actions">
+            {canInitiateCalls ? (<>
+              {actionRow("Voice call", MI.phone, () => { setPhoneActionsOpen(false); handleStartSupportCall("voice"); }, { disabled: !peerUserId || jitsiCall.isStarting || jitsiCall.inCall })}
+              {actionRow("Video call", MI.smartphone, () => { setPhoneActionsOpen(false); handleStartSupportCall("video"); }, { disabled: !peerUserId || jitsiCall.isStarting || jitsiCall.inCall })}
+            </>) : actionRow(requestCallMutation.isPending ? "Requesting…" : "Request a call", MI.phone, () => requestCallMutation.mutate("voice"), { disabled: requestCallMutation.isPending })}
+            {canCurrentUserResolve && !isSelectedAppealConversation && actionRow("Resolve ticket", MI.circlecheck, () => { resolveConversationMutation.mutate(selectedConv.id); setPhoneActionsOpen(false); }, { disabled: resolveConversationMutation.isPending })}
+            {isSuperAdmin && (
+              <div style={{ paddingTop: 14 }}>
+                <div style={{ fontSize: 13, fontWeight: 600, color: p.faint, marginBottom: 8 }}>Who handles this ticket</div>
+                <Pills items={[{ value: "all_support", label: "All support" }, { value: "all_agents", label: "All agents" }, { value: "all_admins", label: "All admins" }, { value: "specific_staff", label: "Specific staff" }]}
+                  value={routingMode} onChange={(v) => setRoutingMode(v as any)} />
+                {routingMode === "specific_staff" && (
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 10 }}>
+                    {selectableSupportStaff.length === 0 ? <span style={{ fontSize: 13, color: p.soft }}>No active agents or admins.</span>
+                      : selectableSupportStaff.map((staff) => {
+                        const on = routingUserIds.includes(staff.id);
+                        return (
+                          <button key={staff.id} type="button" onClick={() => toggleRoutingUser(staff.id)}
+                            style={{ height: 34, padding: "0 12px", borderRadius: 17, border: `1px solid ${on ? p.ink : p.line}`, background: on ? p.ink : "transparent", color: on ? p.bg : p.ink, fontSize: 13, fontFamily: "inherit", cursor: "pointer" }}>
+                            {staff.name} ({staff.role})
+                          </button>
+                        );
+                      })}
+                  </div>
+                )}
+                <div style={{ marginTop: 12 }}><SmallButton tone="teal" onClick={handleApplyRouting} disabled={updateRoutingMutation.isPending}>{updateRoutingMutation.isPending ? "Applying…" : "Apply"}</SmallButton></div>
+              </div>
+            )}
+            {canDecideAppeal && (
+              <div style={{ paddingTop: 16 }}>
+                <div style={{ fontSize: 15, fontWeight: 700 }}>Appeal decision</div>
+                <div style={{ fontSize: 13, color: p.soft, margin: "2px 0 8px" }}>Write your reply, then activate or reject the appeal.</div>
+                <TextArea value={appealDecisionMessage} onChange={setAppealDecisionMessage} rows={3} placeholder="Your decision message to the seller or rider" />
+                <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
+                  <SmallButton tone="teal" onClick={() => handleAppealDecision("activate")} disabled={appealDecisionMutation.isPending}>Activate account</SmallButton>
+                  <SmallButton tone="danger" onClick={() => handleAppealDecision("reject")} disabled={appealDecisionMutation.isPending}>Reject appeal</SmallButton>
+                </div>
+              </div>
+            )}
+          </Sheet>
+        </>
+      );
+    }
+    return (
+      <MobileSellerShell title="Support Tickets" testId="m-staff-support">
+        <div style={{ padding: "2px 24px 0", fontSize: 13, color: p.soft }}>{activeTicketCount} active · {resolvedTicketCount} resolved · {conversations.length} total</div>
+        <Pills items={[
+          { value: "all", label: "All", count: conversations.length },
+          { value: "open", label: "Open", count: conversations.filter((c) => normalizeSupportStatus(c.status) === "open").length },
+          { value: "assigned", label: "Assigned", count: conversations.filter((c) => normalizeSupportStatus(c.status) === "assigned").length },
+          { value: "resolved", label: "Resolved", count: resolvedTicketCount },
+        ]} value={staffTicketFilter} onChange={(v) => setStaffTicketFilter(v as any)} />
+        {conversationsLoading ? <Spinner /> : visibleConversations.length === 0 ? <EmptyState icon={MI.headphones} title="No tickets" text="Tickets from buyers, sellers and riders show here." /> : (
+          <div style={{ padding: "4px 24px 0" }}>
+            {[...visibleConversations].sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()).map((c, i, arr) => {
+              const st = normalizeSupportStatus(c.status);
+              return (
+                <ListRow key={c.id} last={i === arr.length - 1} onClick={() => setSelectedConversation(c.id)} testId={`m-staff-ticket-${c.id}`}
+                  lead={c.customerProfileImage ? <Thumb src={c.customerProfileImage} size={42} round /> : <Initial name={c.customerName || c.customerEmail} />}
+                  title={<>{c.customerName || c.customerEmail}{c.unreadCount ? <span style={{ display: "inline-block", width: 9, height: 9, borderRadius: 5, background: "#00796B", marginLeft: 6 }} /> : null}</>}
+                  sub={<><span style={{ display: "block", color: p.ink }}>{c.subject}</span>{c.lastMessage ? `${String(c.lastMessage).slice(0, 60)} · ` : ""}{shortDate(c.updatedAt)}</>}
+                  right={<StatusBadge tone={tone(st)}>{text(st)}</StatusBadge>} />
+              );
+            })}
+          </div>
+        )}
+      </MobileSellerShell>
     );
   }
 

@@ -5,7 +5,7 @@
 
 [build.environment]
   NODE_VERSION = "20"
-  FRONTEND_URL = "https://kiyumartofficial.netlify.app"
+  FRONTEND_URL = "https://kiyumart.com"
 
 # Keep code files from earlier deploys online for 14 days, so a visitor who still
 # has the previous version open never hits a missing file (no error screen, no

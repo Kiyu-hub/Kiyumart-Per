@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { Html5Qrcode } from "html5-qrcode";
+import type { Html5Qrcode } from "html5-qrcode";
+import { afterLayout, cameraErrorMessage, createQrScanner, startQrCamera, stopQrCamera } from "@/lib/qrCamera";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -67,50 +68,31 @@ export default function DeliveryQRScanner({
     },
   });
 
+  const scanningRef = useRef(false);
   const startScanner = async () => {
+    // Show the camera box first: the scanner can't start inside a hidden box.
+    scanningRef.current = true;
+    setIsScanning(true);
+    setScanResult(null);
+    setErrorMessage("");
     try {
-      const scannerId = "qr-reader";
-      
-      if (!scannerRef.current) {
-        scannerRef.current = new Html5Qrcode(scannerId);
-      }
-
-      await scannerRef.current.start(
-        { facingMode: "environment" },
-        {
-          fps: 10,
-          qrbox: { width: 250, height: 250 },
-        },
-        (decodedText) => {
-          handleScan(decodedText);
-        },
-        (errorMessage) => {
-          // QR code not found - this is normal during scanning
-        }
-      );
-
-      setIsScanning(true);
-      setScanResult(null);
-      setErrorMessage("");
-    } catch (err) {
-      console.error("Failed to start scanner:", err);
-      toast({
-        title: "Camera Error",
-        description: "Could not access camera. Please ensure camera permissions are enabled.",
-        variant: "destructive",
+      await afterLayout();
+      if (!scannerRef.current) scannerRef.current = createQrScanner("qr-reader");
+      await startQrCamera(scannerRef.current, (decodedText) => {
+        if (!scanningRef.current) return;
+        handleScan(decodedText);
       });
+    } catch (err) {
+      scanningRef.current = false;
+      setIsScanning(false);
+      toast({ title: "Camera Error", description: cameraErrorMessage(err), variant: "destructive" });
     }
   };
 
   const stopScanner = async () => {
-    try {
-      if (scannerRef.current && isScanning) {
-        await scannerRef.current.stop();
-        setIsScanning(false);
-      }
-    } catch (err) {
-      console.error("Failed to stop scanner:", err);
-    }
+    scanningRef.current = false;
+    setIsScanning(false);
+    await stopQrCamera(scannerRef.current);
   };
 
   const handleScan = async (scannedCode: string) => {
@@ -136,13 +118,10 @@ export default function DeliveryQRScanner({
   };
 
   // Cleanup on unmount
-  useEffect(() => {
-    return () => {
-      if (scannerRef.current && isScanning) {
-        scannerRef.current.stop().catch(console.error);
-      }
-    };
-  }, [isScanning]);
+  useEffect(() => () => {
+    scanningRef.current = false;
+    void stopQrCamera(scannerRef.current);
+  }, []);
 
   const resetScanner = () => {
     setScanResult(null);

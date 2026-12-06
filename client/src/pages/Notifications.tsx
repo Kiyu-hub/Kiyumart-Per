@@ -4,6 +4,7 @@ import { useLanguage } from "@/contexts/LanguageContext";
 import { useLocation } from "wouter";
 import { useMobileDevice } from "@/hooks/useMobileDevice";
 import { MobileNotifications } from "@/pages/mobile/MobileNotifications";
+import { NotificationsPhone, type PhoneNotice } from "@/components/mobile/NotificationsPhone";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
 import { Card, CardContent } from "@/components/ui/card";
@@ -291,6 +292,17 @@ export default function Notifications() {
   };
 
   const { isMobile } = useMobileDevice();
+  // Pickup agents get the staff phone layout (menu, same look as their other pages).
+  if (isMobile && user?.role === "pickup_agent") {
+    return (
+      <NotificationsPhone testId="m-pickup-notifications" notifications={notifications as PhoneNotice[]} isLoading={isLoading}
+        filters={[{ value: "orders", label: "Orders" }, { value: "other", label: "Other" }]}
+        kindOf={(n) => (n.metadata?.orderId || n.type === "order" ? "orders" : "other")}
+        onOpen={(n) => handleNotificationClick(n as any)}
+        onMarkAll={() => markAllAsReadMutation.mutate()}
+        onDelete={(id) => deleteNotificationMutation.mutate(id)} />
+    );
+  }
   if (isMobile) {
     return (
       <MobileNotifications

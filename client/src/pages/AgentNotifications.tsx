@@ -11,6 +11,8 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Loader2, Bell, Check, Trash2, ChevronLeft, Info, AlertCircle, CheckCircle } from "lucide-react";
+import { useMobileDevice } from "@/hooks/useMobileDevice";
+import { NotificationsPhone, type PhoneNotice } from "@/components/mobile/NotificationsPhone";
 
 interface Notification {
   id: string;
@@ -27,6 +29,7 @@ export default function AgentNotifications() {
   const [, navigate] = useLocation();
   const { user, isAuthenticated, isLoading: authLoading } = useAuth();
   const { toast } = useToast();
+  const { isMobile } = useMobileDevice();
 
   useEffect(() => {
     if (!authLoading && (!isAuthenticated || user?.role !== "agent")) {
@@ -111,6 +114,24 @@ export default function AgentNotifications() {
       <div className="min-h-screen bg-background flex items-center justify-center">
         <Loader2 className="h-8 w-8 animate-spin text-primary" data-testid="loader-agent-notifications" />
       </div>
+    );
+  }
+
+  // Phone: the same notifications page as everyone else (v2).
+  if (isMobile) {
+    const kindOf = (n: PhoneNotice) => {
+      const m = n.metadata || {};
+      if (m.conversationId || /ticket|support/i.test(`${n.type} ${n.title}`)) return "tickets";
+      if (m.senderId || n.type === "message") return "messages";
+      return "other";
+    };
+    return (
+      <NotificationsPhone testId="m-agent-notifications" notifications={notifications as PhoneNotice[]} isLoading={isLoading}
+        filters={[{ value: "tickets", label: "Tickets" }, { value: "messages", label: "Messages" }]}
+        kindOf={kindOf}
+        onOpen={(n) => handleNotificationClick(n as Notification)}
+        onMarkAll={() => markAllAsReadMutation.mutate()}
+        onDelete={(id) => deleteNotificationMutation.mutate(id)} />
     );
   }
 

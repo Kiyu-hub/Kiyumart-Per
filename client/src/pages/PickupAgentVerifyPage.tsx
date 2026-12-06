@@ -10,6 +10,8 @@ import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { CheckCircle2, Package, QrCode, KeyRound, User, Phone, ShoppingBag, Loader2, Search } from "lucide-react";
 import { apiRequest } from "@/lib/queryClient";
+import { useMobileDevice } from "@/hooks/useMobileDevice";
+import { VerifyPickupView } from "@/pages/SellerVerifyPickup";
 
 type PickupOrder = {
   id: string;
@@ -44,6 +46,7 @@ const statusColor = (s: string) => {
 export default function PickupAgentVerifyPage() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
+  const { isMobile } = useMobileDevice();
 
   const [selectedOrder, setSelectedOrder] = useState<PickupOrder | null>(null);
   const [qrCode, setQrCode] = useState("");
@@ -96,6 +99,10 @@ export default function PickupAgentVerifyPage() {
     }
     verifyMutation.mutate({ orderId: selectedOrder.id, qrCode, otp });
   };
+
+  // Phone (approved design, 6 Dec 2026): scan or type — the code finds the order at
+  // this station and completes it. Same screen sellers and admins use.
+  if (isMobile) return <VerifyPickupView agent />;
 
   return (
     <DashboardLayout role="pickup_agent">

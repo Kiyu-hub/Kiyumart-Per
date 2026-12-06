@@ -2,7 +2,7 @@
  * Small shared pieces for the phone admin pages (approved designs, 6 Dec 2026).
  * Same look as the seller phone pages: white, thin lines, teal for actions.
  */
-import { useEffect, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useRef, type CSSProperties, type ReactNode } from "react";
 import { Ico, MI, MTEAL, MF, sellerPalette } from "@/components/mobile/MobileSellerShell";
 
 export const ghs = (n?: number | string | null) =>
@@ -165,4 +165,78 @@ export function TextInput({ value, onChange, placeholder, type = "text", label }
 export function Muted({ children }: { children: ReactNode }) {
   const p = sellerPalette();
   return <div style={{ padding: "10px 24px 0", fontSize: 13, color: p.soft, lineHeight: 1.45 }}>{children}</div>;
+}
+
+/**
+ * Full-screen phone chat (support tickets, direct messages). Sits above the
+ * bottom bar so the message box is never covered.
+ */
+export function PhoneChat({ title, sub, onBack, right, banner, children, footer, testId, scrollKey }: {
+  title: ReactNode; sub?: ReactNode; onBack: () => void; right?: ReactNode; banner?: ReactNode;
+  children: ReactNode; footer?: ReactNode; testId?: string; scrollKey?: unknown;
+}) {
+  const p = sellerPalette();
+  const endRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { endRef.current?.scrollIntoView({ block: "end" }); }, [scrollKey]);
+  useEffect(() => {
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => { document.body.style.overflow = prev; };
+  }, []);
+  return (
+    <div data-testid={testId} style={{ position: "fixed", inset: 0, zIndex: 60, background: p.bg, color: p.ink, fontFamily: MF, display: "flex", flexDirection: "column" }}>
+      <header style={{ display: "flex", alignItems: "center", gap: 8, minHeight: 56, padding: "max(6px, env(safe-area-inset-top, 0px)) 8px 6px", borderBottom: `1px solid ${p.line}`, flexShrink: 0 }}>
+        <button type="button" aria-label="Back" onClick={onBack} data-testid="m-chat-back"
+          style={{ width: 44, height: 44, border: "none", background: "transparent", color: p.ink, display: "grid", placeItems: "center", cursor: "pointer", flexShrink: 0 }}>
+          <Ico d={MI.back} size={24} w={2} />
+        </button>
+        <span style={{ flex: 1, minWidth: 0 }}>
+          <span style={{ display: "block", fontSize: 16, fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{title}</span>
+          {sub && <span style={{ display: "block", fontSize: 12.5, color: p.soft, marginTop: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{sub}</span>}
+        </span>
+        {right}
+      </header>
+      {banner}
+      <div style={{ flex: 1, overflowY: "auto", overscrollBehavior: "contain", padding: "10px 0 12px" }}>
+        {children}
+        <div ref={endRef} />
+      </div>
+      {footer && <div style={{ flexShrink: 0, borderTop: `1px solid ${p.line}`, padding: "8px 10px calc(8px + env(safe-area-inset-bottom, 0px))", background: p.bg }}>{footer}</div>}
+    </div>
+  );
+}
+
+export function ChatBubble({ mine, name, when, ticks, children }: { mine: boolean; name?: string | null; when?: string; ticks?: ReactNode; children: ReactNode }) {
+  const p = sellerPalette();
+  return (
+    <div style={{ display: "flex", justifyContent: mine ? "flex-end" : "flex-start", padding: "3px 14px" }}>
+      <div style={{ maxWidth: "80%", background: mine ? MTEAL : p.chip, color: mine ? "#fff" : p.ink, borderRadius: mine ? "18px 18px 4px 18px" : "18px 18px 18px 4px", padding: "9px 13px", fontSize: 15, lineHeight: 1.4, wordBreak: "break-word" }}>
+        {!mine && name && <div style={{ fontSize: 12, fontWeight: 700, opacity: 0.75, marginBottom: 2 }}>{name}</div>}
+        {children}
+        <div style={{ display: "flex", gap: 4, alignItems: "center", justifyContent: "flex-end", fontSize: 11, opacity: 0.75, marginTop: 3 }}>{when}{ticks}</div>
+      </div>
+    </div>
+  );
+}
+
+/** Message box row for phone chats: optional attach button, text box, send (or the voice button when empty). */
+export function ChatComposer({ value, onChange, onSend, sending, placeholder = "Type a message…", left, whenEmpty, onBlur }: {
+  value: string; onChange: (v: string) => void; onSend: () => void; sending?: boolean; placeholder?: string; left?: ReactNode; whenEmpty?: ReactNode; onBlur?: () => void;
+}) {
+  const p = sellerPalette();
+  const has = value.trim().length > 0;
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+      {left}
+      <input value={value} onChange={(e) => onChange(e.target.value)} onBlur={onBlur} placeholder={placeholder} aria-label="Message" data-testid="m-chat-input"
+        onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); if (has) onSend(); } }}
+        style={{ flex: 1, minWidth: 0, height: 44, borderRadius: 22, border: "none", background: p.chip, padding: "0 16px", fontSize: 16, outline: "none", fontFamily: "inherit", color: p.ink }} />
+      {has || !whenEmpty ? (
+        <button type="button" onClick={onSend} disabled={!has || sending} aria-label="Send" data-testid="m-chat-send"
+          style={{ width: 44, height: 44, borderRadius: 22, border: "none", background: MTEAL, color: "#fff", display: "grid", placeItems: "center", cursor: "pointer", flexShrink: 0, opacity: has && !sending ? 1 : 0.5 }}>
+          <Ico d={MI.send} size={19} color="#fff" />
+        </button>
+      ) : whenEmpty}
+    </div>
+  );
 }

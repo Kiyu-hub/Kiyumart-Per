@@ -6,11 +6,26 @@
 import axios from 'axios';
 
 const DEFAULT_LOCAL_URL = 'http://localhost:5173';
-// Official live address until a custom domain is set up. Used in production when
-// neither Settings → Hosting nor the FRONTEND_URL environment variable is set.
-export const OFFICIAL_FRONTEND_URL = 'https://kiyumartofficial.netlify.app';
+// Official live address (owner bought kiyumart.com, 6 Dec 2026). Used in
+// production when neither Settings → Hosting nor FRONTEND_URL is set, and in
+// place of the retired Netlify addresses below wherever those are still saved.
+export const OFFICIAL_FRONTEND_URL = 'https://kiyumart.com';
+const RETIRED_FRONTEND_HOSTS = new Set([
+  'kiyumartofficial.netlify.app',
+  'kiyumart1.netlify.app',
+  'kiyumart.netlify.app',
+  'www.kiyumart.com',
+]);
+/** An old saved address (Netlify, www) becomes the official https://kiyumart.com. */
+export function officialFrontendUrl(url: string): string {
+  const normalized = String(url || '').trim().replace(/\/$/, '');
+  try {
+    if (RETIRED_FRONTEND_HOSTS.has(new URL(normalized).host.toLowerCase())) return OFFICIAL_FRONTEND_URL;
+  } catch { /* not a URL — leave as is */ }
+  return normalized;
+}
 const DEFAULT_URL = process.env.NODE_ENV === 'production' ? OFFICIAL_FRONTEND_URL : DEFAULT_LOCAL_URL;
-const ENV_FRONTEND_URL = process.env.FRONTEND_URL || '';
+const ENV_FRONTEND_URL = officialFrontendUrl(process.env.FRONTEND_URL || '');
 const URL_CACHE = {
   url: null as string | null,
   source: null as 'env' | 'db' | 'cache' | null,
@@ -64,7 +79,7 @@ export async function getValidFrontendUrl(): Promise<string> {
     const settings = await storage.getPlatformSettings();
     const dbUrl = (settings as any).frontendUrl || '';
     if (dbUrl) {
-      const normalized = dbUrl.replace(/\/$/, '');
+      const normalized = officialFrontendUrl(dbUrl);
       if (isBackendLikeUrl(normalized)) {
         console.warn(`[FRONTEND_URL] Ignoring DB-configured frontendUrl because it points to the backend: ${normalized}`);
       } else {

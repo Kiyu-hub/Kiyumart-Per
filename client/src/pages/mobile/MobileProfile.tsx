@@ -9,7 +9,7 @@ import { useToast } from "@/hooks/use-toast";
 import UserAvatar from "@/components/UserAvatar";
 import { usePlatformSettings } from "@/hooks/usePlatformSettings";
 import { MobileSubpageHeader } from "@/components/mobile/MobileSubpage";
-import { User as UserIcon, Lock, Settings as SettingsIcon, ShoppingBag, Heart, Bell, Gift, Lightbulb, Headphones, Download, LogOut, Camera, ChevronRight, type LucideIcon } from "lucide-react";
+import { User as UserIcon, Lock, Settings as SettingsIcon, ShoppingBag, Heart, Bell, Gift, Lightbulb, Headphones, LogOut, Camera, ChevronRight, type LucideIcon } from "lucide-react";
 
 const F = '-apple-system,"SF Pro Text","SF Pro",system-ui,sans-serif';
 
@@ -284,20 +284,6 @@ export function MobileProfile() {
     navigate('/auth');
   };
 
-  const downloadMyData = async () => {
-    haptic('medium');
-    try {
-      const res = await fetch('/api/profile/export', { credentials: 'include' });
-      if (!res.ok) throw new Error();
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a'); a.href = url; a.download = `kiyumart-data-${Date.now()}.json`;
-      document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
-      toast({ title: 'Data exported' });
-    } catch {
-      toast({ title: 'Export failed', variant: 'destructive' });
-    }
-  };
 
   const ROLE_LABEL: Record<string, string> = { seller: 'Seller', rider: 'Rider', admin: 'Admin', super_admin: 'Super Admin', pickup_agent: 'Pickup Agent', agent: 'Support Agent' };
 
@@ -416,8 +402,7 @@ export function MobileProfile() {
       <PlainGroup title="More" isDark={isDark}>
         <PlainRow icon={Gift} label="Referral" onClick={() => navigate('/referral')} isDark={isDark} />
         <PlainRow icon={Lightbulb} label="Suggestions" onClick={() => navigate('/suggestions')} isDark={isDark} />
-        <PlainRow icon={Headphones} label="Support" onClick={() => navigate('/support')} isDark={isDark} />
-        <PlainRow icon={Download} label="Download my data" onClick={downloadMyData} isDark={isDark} last />
+        <PlainRow icon={Headphones} label="Support" onClick={() => navigate('/support')} isDark={isDark} last />
       </PlainGroup>
 
       <div style={{ padding: '24px 24px 0' }}>
