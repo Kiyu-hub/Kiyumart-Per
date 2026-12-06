@@ -150,6 +150,7 @@ import { Loader2 } from "lucide-react";
 import { usePlatformSettings } from "@/hooks/usePlatformSettings";
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/lib/auth";
+import { isSellerPageOn, sellerPageIdForPath } from "@/lib/sellerPages";
 import PWAInstallPrompt from "@/components/PWAInstallPrompt";
 import PWAUpdateNotifier from "@/components/PWAUpdateNotifier";
 import SellerMomoGate from "@/components/SellerMomoGate";
@@ -531,6 +532,14 @@ function HomeRouter() {
   return isMultiVendor ? <MultiVendorHome /> : <Home />;
 }
 
+/** Sends a seller back to the dashboard when the super admin has switched the current page off. */
+function SellerPageGate() {
+  const [location] = useLocation();
+  const { user } = useAuth();
+  const blocked = !isSellerPageOn(user as any, sellerPageIdForPath(location));
+  return blocked ? <Redirect to="/seller" /> : null;
+}
+
 function Router() {
   // Apply branding colors from database settings
   useBranding();
@@ -538,6 +547,7 @@ function Router() {
   return (
     <>
       <RouteScrollManager />
+      <SellerPageGate />
       <React.Suspense fallback={<DelayedRouteFallback />}>
       <Switch>
         <Route path="/" component={HomeRouter} />

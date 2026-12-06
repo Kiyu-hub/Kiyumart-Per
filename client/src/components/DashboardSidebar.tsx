@@ -1,3 +1,4 @@
+import { isSellerPageOn, sellerPageIdForMenuItem } from "@/lib/sellerPages";
 import {
   LayoutDashboard,
   Package,
@@ -509,6 +510,10 @@ export default function DashboardSidebar({
         return false;
       }
 
+      // Seller: pages the super admin switched off (Permissions → Seller Pages)
+      if (normalizedRole === "seller" && !isSellerPageOn(currentUser as any, sellerPageIdForMenuItem(item.id))) {
+        return false;
+      }
       // Seller: messages vs support are mutually exclusive based on platform setting
       if (normalizedRole === "seller" && item.id === "messages") {
         return roleFeatures["messages.view"] !== false && allowSellerDirectSupportMessages;

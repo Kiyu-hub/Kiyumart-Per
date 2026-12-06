@@ -9,6 +9,7 @@ import { useLocation } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/lib/auth";
 import { usePlatformSettings } from "@/hooks/usePlatformSettings";
+import { isSellerPageOn, sellerPageIdForMenuItem } from "@/lib/sellerPages";
 import {
   LayoutDashboard, ShoppingBag, Package, Grid3x3, ImagePlus, Tag, Truck, Star, DollarSign, BarChart3, Settings, Bell,
   MessageSquare, MessagesSquare, Headphones, Lightbulb, Gift, ShoppingCart, Heart, Store, X, Menu, ChevronRight, type LucideIcon,
@@ -129,6 +130,12 @@ export function useSellerMenu(opts?: { pendingOrders?: number; needsPayoutSetup?
     { id: "my-purchases", label: "My Purchases", icon: i.bag, to: "/orders" },
     { id: "my-wishlist", label: "My Wishlist", icon: i.heart, to: "/wishlist" },
   ];
+
+  // Pages the super admin switched off for sellers (Permissions → Seller Pages).
+  const pageOn = (r: SellerMenuItem) => isSellerPageOn(user as any, sellerPageIdForMenuItem(r.id));
+  for (const list of [sell, money, shop, personal]) {
+    for (let k = list.length - 1; k >= 0; k--) if (!pageOn(list[k])) list.splice(k, 1);
+  }
 
   // Deactivated seller accounts only get Support (same as desktop).
   if ((user as any)?.role === "seller" && (user as any)?.isActive === false) {

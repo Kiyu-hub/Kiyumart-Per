@@ -1,4 +1,5 @@
 import { goBack } from "@/lib/navigation";
+import { SELLER_PAGE_OPTIONS, SELLER_PAGE_KEYS, sellerPageKey } from "@/lib/sellerPages";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation } from "wouter";
@@ -62,6 +63,7 @@ const FEATURE_MANIFEST: Record<string, { label: string; description: string; cat
   "orders.create": { label: "Create Orders", description: "Create checkout orders", category: "Operations" },
   "wishlist.manage": { label: "Manage Wishlist", description: "Add/remove wishlist items", category: "Operations" },
   "profile.manage": { label: "Manage Profile", description: "Update profile details and media", category: "Operations" },
+  ...Object.fromEntries(SELLER_PAGE_OPTIONS.map((o) => [sellerPageKey(o.id), { label: o.label, description: o.description, category: "Seller Pages" }])),
   "canManageUsers": { label: "Manage Users", description: "Manage user accounts and approvals", category: "Administrative Access" },
   "canManageProducts": { label: "Manage Products", description: "Manage product listings platform-wide", category: "Administrative Access" },
   "canManageOrders": { label: "Manage Orders", description: "Manage order lifecycle and issues", category: "Administrative Access" },
@@ -117,6 +119,7 @@ const DEFAULT_FEATURES: Record<string, Record<string, boolean>> = {
     "maps.view": true,
   },
   seller: {
+    ...Object.fromEntries(SELLER_PAGE_KEYS.map((k) => [k, true])),
     "orders.create": true,
     "products.create": true,
     "products.edit": true,
@@ -311,6 +314,7 @@ const sanitizeFeaturesForRole = (role: string, features: Record<string, boolean>
   for (const key of ROLE_DISALLOWED_FEATURES[role] || []) {
     delete sanitized[key];
   }
+  if (role !== "seller") for (const key of SELLER_PAGE_KEYS) delete sanitized[key];
   return sanitized;
 };
 
@@ -656,6 +660,7 @@ export default function SuperAdminPermissions() {
 
     for (const key of allKeys) {
       if ((ROLE_DISALLOWED_FEATURES[selectedRole] || []).includes(key)) continue;
+      if (selectedRole !== "seller" && key.startsWith("sellerPages.")) continue;
       const feature = mergedFeatureManifest[key];
       const haystack = `${key} ${feature.label} ${feature.description}`.toLowerCase();
       if (query && !haystack.includes(query)) continue;
@@ -672,7 +677,7 @@ export default function SuperAdminPermissions() {
     });
 
     return grouped;
-  }, [featureSearch, mergedFeatureManifest]);
+  }, [featureSearch, mergedFeatureManifest, selectedRole, showInternalRiderFeatures]);
 
   const totalFeatureCount = useMemo(
     () => Object.values(featuresByCategory).reduce((sum, list) => sum + list.length, 0),
