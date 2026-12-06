@@ -135,7 +135,14 @@ export function useSellerMenu(opts?: { pendingOrders?: number; needsPayoutSetup?
     return [{ title: "", items: [{ id: "support", label: "Support", icon: i.headphones, to: "/support" }] }];
   }
   return [
-    { title: "", items: [{ id: "dashboard", label: "Dashboard", icon: i.home, to: "/seller" }] },
+    {
+      title: "",
+      items: [
+        { id: "dashboard", label: "Dashboard", icon: i.home, to: "/seller" },
+        // Same as the desktop dashboard's "Shop" button: back to the marketplace.
+        { id: "shop", label: "Shop", icon: i.store, to: "/" },
+      ],
+    },
     { title: "Sell", items: sell },
     { title: "Money", items: money },
     { title: "Shop and support", items: shop },

@@ -1001,6 +1001,12 @@ function SellerDashboardContent() {
           lowStock={lowStock}
           tierNotice={justUpgraded ? null : getSellerTierNotice(tierInfo)}
           onUpgrade={handleUpgrade}
+          orders={safeOrders.filter((o) => o.sellerId === user.id).map((o: any) => ({
+            status: o.status, paymentStatus: o.paymentStatus, deliveryMethod: o.deliveryMethod,
+            subtotal: o.subtotal, total: o.total, couponDiscount: o.couponDiscount, createdAt: o.createdAt, deliveredAt: o.deliveredAt,
+          }))}
+          productCount={typeof (tierInfo as any)?.productCount === "number" ? (tierInfo as any).productCount : safeProducts.filter((pr) => pr.isActive).length}
+          productLimit={(tierInfo as any)?.sellerMonetizationEnabled && (tierInfo as any)?.sellerUpgradePlan !== "plan_b" && Number((tierInfo as any)?.effectiveLimit) > 0 ? Number((tierInfo as any).effectiveLimit) : null}
         />
         <SellerUpgradeModal
           open={showUpgradeModal}

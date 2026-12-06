@@ -65,6 +65,59 @@ export interface MobileSellerDashboardProps {
   lowStock: { name: string; left: number }[];
   tierNotice: TierNotice | null;
   onUpgrade: () => void;
+  /** Seller orders (light) for the range buttons and the sales trend. */
+  orders?: DashOrder[];
+  productCount?: number | null;
+  productLimit?: number | null;
+}
+
+export interface DashOrder {
+  status: string;
+  paymentStatus?: string | null;
+  deliveryMethod?: string | null;
+  subtotal?: number | string | null;
+  total?: number | string | null;
+  couponDiscount?: number | string | null;
+  createdAt?: string | null;
+  deliveredAt?: string | null;
+}
+
+type Range = "today" | "7d" | "30d" | "all";
+const num = (v: unknown) => Number(v || 0) || 0;
+const low = (v: unknown) => String(v || "").toLowerCase().trim();
+const isPaid = (o: DashOrder) => ["paid", "completed", "success"].includes(low(o.paymentStatus));
+const isDone = (o: DashOrder) => ["completed", "delivered"].includes(low(o.status));
+const revenueOf = (o: DashOrder) => Math.max(0, num(o.subtotal ?? o.total) - num(o.couponDiscount));
+function rangeStart(r: Range) {
+  if (r === "all") return 0;
+  const d = new Date(); d.setHours(0, 0, 0, 0);
+  if (r === "7d") d.setDate(d.getDate() - 6);
+  if (r === "30d") d.setDate(d.getDate() - 29);
+  return d.getTime();
+}
+/** Bars for the sales trend: daily for today / 7 days, 3-day steps for 30 days, monthly for all time. */
+function trendBars(orders: DashOrder[], r: Range) {
+  const done = orders.filter((o) => isPaid(o) && isDone(o));
+  const at = (o: DashOrder) => new Date(o.deliveredAt || o.createdAt || 0).getTime();
+  const out: { label: string; value: number }[] = [];
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  if (r === "all") {
+    for (let i = 5; i >= 0; i--) {
+      const s = new Date(today.getFullYear(), today.getMonth() - i, 1).getTime();
+      const e = new Date(today.getFullYear(), today.getMonth() - i + 1, 1).getTime();
+      out.push({ label: new Date(s).toLocaleDateString("en-GB", { month: "short" }), value: done.filter((o) => at(o) >= s && at(o) < e).reduce((a, o) => a + revenueOf(o), 0) });
+    }
+    return out;
+  }
+  const step = r === "30d" ? 3 : 1;
+  const count = r === "30d" ? 10 : 7;
+  for (let i = count - 1; i >= 0; i--) {
+    const e = today.getTime() + 86400000 - i * step * 86400000;
+    const s = e - step * 86400000;
+    const d = new Date(e - 1);
+    out.push({ label: step === 1 ? d.toLocaleDateString("en-GB", { weekday: "short" }) : `${d.getDate()}/${d.getMonth() + 1}`, value: done.filter((o) => at(o) >= s && at(o) < e).reduce((a, o) => a + revenueOf(o), 0) });
+  }
+  return out;
 }
 
 function palette(dark: boolean) {
@@ -81,13 +134,6 @@ function Icon({ d, size = 22, color = "currentColor", w = 1.8 }: { d: IconSource
 }
 
 
-const STATUS_LABEL: Record<string, string> = {
-  pending: "New", confirmed: "Confirmed", processing: "Processing", packaged: "Packed", ready: "Ready",
-};
-function statusLabel(s: string) {
-  const k = String(s || "").toLowerCase();
-  return STATUS_LABEL[k] || k.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
-}
 function nextStep(o: ActionOrder) {
   const s = String(o.status || "").toLowerCase();
   const pickup = String(o.deliveryMethod || "").toLowerCase() === "pickup";
@@ -119,13 +165,6 @@ export function MobileSellerDashboard(props: MobileSellerDashboardProps) {
   const page: CSSProperties = { minHeight: "100dvh", background: p.bg, color: p.ink, fontFamily: F, paddingBottom: "calc(110px + env(safe-area-inset-bottom, 0px))" };
   const card: CSSProperties = { border: `1px solid ${p.border}`, borderRadius: 16, background: p.card };
 
-  const roundBtn = (label: string, d: IconSource, to: string, badge?: number) => (
-    <button type="button" aria-label={badge ? `${label}, ${badge} unread` : label} onClick={() => navigate(to)}
-      style={{ position: "relative", width: 42, height: 42, borderRadius: 21, border: `1px solid ${p.border}`, background: p.card, color: p.ink, display: "grid", placeItems: "center", cursor: "pointer" }}>
-      <Icon d={d} size={20} />
-      {badge ? <span style={{ position: "absolute", top: -3, right: -3, minWidth: 18, height: 18, padding: "0 5px", borderRadius: 9, background: TEAL, color: "#fff", font: `700 11px ${F}`, display: "grid", placeItems: "center", boxSizing: "border-box" }}>{badge > 99 ? "99+" : badge}</span> : null}
-    </button>
-  );
 
   const Alert = ({ title, text, action, onAction, tone = "warn", testId }: { title: string; text: string; action?: string; onAction?: () => void; tone?: "warn" | "info"; testId?: string }) => (
     <div data-testid={testId} style={{ ...card, display: "flex", gap: 12, padding: 14, alignItems: "flex-start" }}>
@@ -155,111 +194,141 @@ export function MobileSellerDashboard(props: MobileSellerDashboardProps) {
     </button>
   );
 
-  const initial = (props.shopName || "S").trim().charAt(0).toUpperCase();
-  const statusText = props.storeMissing ? "Setting up your shop" : props.needsPayoutSetup ? "Live · payout not set up" : "Live";
+  const [range, setRange] = useState<Range>("30d");
+  const orders = props.orders || [];
+  const start = rangeStart(range);
+  const inRange = orders.filter((o) => new Date(o.deliveredAt || o.createdAt || 0).getTime() >= start);
+  const rangeLabel = range === "today" ? "today" : range === "7d" ? "last 7 days" : range === "30d" ? "last 30 days" : "all time";
+  const earnings = range === "all"
+    ? (props.netEarnings !== null ? props.netEarnings : m.totalRevenue)
+    : inRange.filter((o) => isPaid(o) && isDone(o)).reduce((a, o) => a + revenueOf(o), 0);
+  const doneInRange = inRange.filter((o) => isPaid(o) && isDone(o));
+  const doneDel = range === "all" ? m.completedDeliveryOrders : doneInRange.filter((o) => low(o.deliveryMethod) !== "pickup").length;
+  const donePick = range === "all" ? m.completedPickupOrders : doneInRange.filter((o) => low(o.deliveryMethod) === "pickup").length;
+  const bars = trendBars(orders, range);
+  const maxBar = Math.max(1, ...bars.map((b) => b.value));
+  const hasSales = bars.some((b) => b.value > 0);
+  const productsValue = props.productLimit ? `${props.productCount ?? 0} of ${props.productLimit}` : String(props.productCount ?? 0);
+  const productsSub = props.productLimit
+    ? `${props.planLabel || "Your plan"} · ${Math.max(0, props.productLimit - (props.productCount ?? 0))} slots left`
+    : props.planLabel || "Listed in your shop";
+  const iconBtn: CSSProperties = { position: "relative", width: 44, height: 44, border: "none", background: "transparent", color: p.ink, display: "grid", placeItems: "center", cursor: "pointer" };
+  const sectionLabel = (t: string) => <div style={{ padding: "24px 24px 6px", fontSize: 13, fontWeight: 600, color: p.faint }}>{t}</div>;
 
   return (
     <div style={page} data-testid="mobile-seller-dashboard">
-      {/* Header */}
-      <header style={{ display: "flex", alignItems: "center", gap: 10, padding: "max(14px, env(safe-area-inset-top, 0px)) 16px 0" }}>
-        <button type="button" aria-label="Open menu" aria-expanded={menuOpen} onClick={() => setMenuOpen(true)} data-testid="m-seller-menu"
-          style={{ width: 42, height: 42, borderRadius: 21, border: `1px solid ${p.border}`, background: p.card, color: p.ink, display: "grid", placeItems: "center", cursor: "pointer", flexShrink: 0 }}>
-          <Icon d={SELLER_ICONS.menu} size={20} w={2} />
+      {/* Header (approved Dashboard A, 6 Dec 2026): menu · Dashboard · + · bell */}
+      <header style={{ position: "sticky", top: 0, zIndex: 20, background: p.bg, display: "grid", gridTemplateColumns: "88px 1fr 88px", alignItems: "center", height: 56, padding: "max(6px, env(safe-area-inset-top, 0px)) 8px 0", boxSizing: "content-box" }}>
+        <button type="button" aria-label="Open menu" aria-expanded={menuOpen} onClick={() => setMenuOpen(true)} data-testid="m-seller-menu" style={iconBtn}>
+          <Icon d={SELLER_ICONS.menu} size={22} w={2} />
         </button>
-        {props.logo
-          ? <img src={props.logo} alt="" style={{ width: 42, height: 42, borderRadius: 21, objectFit: "cover", border: `1px solid ${p.border}`, flexShrink: 0 }} />
-          : <span aria-hidden="true" style={{ width: 42, height: 42, borderRadius: 21, background: TEAL, color: "#fff", display: "grid", placeItems: "center", font: `700 18px ${F}`, flexShrink: 0 }}>{initial}</span>}
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontSize: 12.5, color: p.soft }}>Seller dashboard</div>
-          <div style={{ fontSize: 17, fontWeight: 700, lineHeight: 1.2, overflow: "hidden", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical" } as CSSProperties}>{props.shopName || "My shop"}</div>
-          <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12.5, color: p.soft, marginTop: 1 }}>
-            <span style={{ width: 7, height: 7, borderRadius: 4, background: props.storeMissing || props.needsPayoutSetup ? "#E8A317" : "#1E9E5A" }} />
-            {statusText}{props.planLabel ? ` · ${props.planLabel}` : ""}
-          </div>
+        <h1 style={{ margin: 0, textAlign: "center", fontSize: 17, fontWeight: 700 }}>Dashboard</h1>
+        <div style={{ display: "flex", justifyContent: "flex-end" }}>
+          <button type="button" aria-label="Add product" onClick={() => navigate("/seller/products?action=add")} data-testid="m-seller-add-product" style={iconBtn}>
+            <Icon d={I.plus} size={24} w={2} />
+          </button>
+          <button type="button" aria-label={unread ? `Notifications, ${unread} unread` : "Notifications"} onClick={() => navigate("/seller/notifications")} style={iconBtn}>
+            <Icon d={I.bell} size={22} />
+            {unread ? <span style={{ position: "absolute", top: 4, right: 4, minWidth: 18, height: 18, padding: "0 5px", borderRadius: 9, background: TEAL, color: "#fff", font: `700 11px ${F}`, display: "grid", placeItems: "center", boxSizing: "border-box" }}>{unread > 99 ? "99+" : unread}</span> : null}
+          </button>
         </div>
-        {roundBtn("Notifications", I.bell, "/seller/notifications", unread)}
       </header>
 
       {/* Alerts (same conditions as desktop) */}
-      {(props.needsPayoutSetup || props.storeMissing || props.lowStock.length > 0 || props.tierNotice) && (
-        <div style={{ padding: "18px 16px 0", display: "flex", flexDirection: "column", gap: 10 }}>
+      {/* Plan info lives on the Products card; only plan warnings (near or at the limit) show here. */}
+      {(props.needsPayoutSetup || props.storeMissing || props.tierNotice?.tone === "warn") && (
+        <div style={{ padding: "8px 24px 0", display: "flex", flexDirection: "column", gap: 10 }}>
           {props.needsPayoutSetup && (
-            <Alert testId="m-alert-payout" title="Set up your payout account" text="Add mobile money or a bank account to receive payments from your sales."
+            <Alert testId="m-alert-payout" title="Set up your payout account" text="Add your Mobile Money number to receive your share of every sale."
               action="Set up payment" onAction={() => navigate("/seller/payment-setup")} />
           )}
           {props.storeMissing && (
             <Alert tone="info" title="Store setup in progress" text="Your seller account is approved and your shop is being created. This usually takes a few moments."
               action={props.refreshingStore ? "Refreshing…" : "Refresh"} onAction={props.onRefreshStore} />
           )}
-          {props.lowStock.length > 0 && (
-            <Alert testId="m-alert-stock" title={`${props.lowStock.length} product${props.lowStock.length === 1 ? "" : "s"} running low`}
-              text={props.lowStock.slice(0, 3).map((x) => `${x.name} (${x.left} left)`).join(", ") + (props.lowStock.length > 3 ? ` and ${props.lowStock.length - 3} more` : "")}
-              action="Manage products" onAction={() => navigate("/seller/products")} />
-          )}
-          {props.tierNotice && (
+          {props.tierNotice?.tone === "warn" && (
             <Alert tone={props.tierNotice.tone} title={props.tierNotice.title} text={props.tierNotice.text} action={props.tierNotice.action} onAction={props.onUpgrade} />
           )}
         </div>
       )}
 
-      {/* Quick actions */}
-      <div style={{ display: "flex", gap: 10, padding: "18px 16px 0" }}>
-        <button type="button" onClick={() => navigate("/seller/products?action=add")} data-testid="m-seller-add-product"
-          style={{ flex: 1, height: 48, borderRadius: 24, border: "none", background: TEAL, color: "#fff", font: `700 15px ${F}`, display: "flex", alignItems: "center", justifyContent: "center", gap: 6, cursor: "pointer" }}>
-          <Icon d={I.plus} size={18} w={2.4} /> Add product
-        </button>
-        <button type="button" onClick={() => navigate(props.storeId ? `/sellers/${props.storeId}` : "/seller/settings")}
-          style={{ flex: 1, height: 48, borderRadius: 24, border: `1.5px solid ${p.ink}`, background: p.bg, color: p.ink, font: `700 15px ${F}`, display: "flex", alignItems: "center", justifyContent: "center", gap: 8, cursor: "pointer" }}>
-          <Icon d={I.store} size={18} /> View my shop
-        </button>
+      {/* Range */}
+      <div role="tablist" style={{ display: "flex", gap: 8, padding: "10px 24px 2px", overflowX: "auto", scrollbarWidth: "none" } as CSSProperties}>
+        {([["today", "Today"], ["7d", "7 days"], ["30d", "30 days"], ["all", "All time"]] as [Range, string][]).map(([v, l]) => {
+          const on = v === range;
+          return (
+            <button key={v} type="button" role="tab" aria-selected={on} onClick={() => setRange(v)} data-testid={`m-dash-range-${v}`}
+              style={{ flexShrink: 0, height: 36, padding: "0 14px", borderRadius: 18, font: `${on ? 700 : 500} 14px ${F}`, cursor: "pointer", background: on ? p.ink : p.bg, color: on ? p.bg : p.ink, border: `1px solid ${on ? p.ink : "#D6D6D6"}` }}>{l}</button>
+          );
+        })}
       </div>
 
-      {/* The six desktop stat cards — equal size */}
-      <section aria-label="Overview" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, padding: "18px 16px 0" }}>
-        <Stat icon={DollarSign} label="My earnings" to="/seller/analytics"
-          value={props.formatPrice(props.netEarnings !== null ? props.netEarnings : m.totalRevenue)}
-          sub={props.netEarnings !== null ? `After platform fee · Gross ${props.formatPrice(m.totalRevenue)}` : "Gross sales"} />
+      {/* The desktop cards (+ Products) */}
+      <section aria-label="Overview" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, padding: "14px 24px 0" }}>
+        <Stat icon={DollarSign} label="My earnings" to="/seller/analytics" value={props.formatPrice(earnings)}
+          sub={range === "all" && props.netEarnings !== null ? `After platform fee · Gross ${props.formatPrice(m.totalRevenue)}` : `Gross sales, ${rangeLabel}`} />
         <Stat icon={ShoppingBag} label="Needs your action" value={String(m.pendingOrders)} sub="Paid orders to pack or send" to="/seller/orders" />
         <Stat icon={Truck} label="Pending fulfilment" value={String(pendingFul)} sub={`Deliveries ${m.pendingDeliveryOrders} · Pickups ${m.pendingPickupOrders}`} to="/seller/orders" />
-        <Stat icon={Package} label="Completed" value={String(m.completedDeliveryOrders + m.completedPickupOrders)} sub={`Deliveries ${m.completedDeliveryOrders} · Pickups ${m.completedPickupOrders}`} />
-        <Stat icon={Package} label="Total orders" value={String(m.sellerOrdersCount)}
-          sub={[`Active ${pendingFul}`, m.cancelledFulfillmentOrders ? `Cancelled ${m.cancelledFulfillmentOrders}` : "", m.awaitingPaymentOrders ? `Unpaid ${m.awaitingPaymentOrders}` : ""].filter(Boolean).join(" · ")} to="/seller/orders" />
+        <Stat icon={Package} label="Completed" value={String(doneDel + donePick)} sub={`Deliveries ${doneDel} · Pickups ${donePick}`} />
+        <Stat icon={Store} label="Products" value={productsValue} sub={productsSub} to="/seller/products" />
         <Stat icon={TrendingUp} label="Remaining stock" value={`${m.remainingStockUnits} item${m.remainingStockUnits === 1 ? "" : "s"}`} sub="Across your active products" to="/seller/products" />
       </section>
 
-      {/* Orders that need action */}
-      <section aria-label="Needs your action" style={{ padding: "24px 16px 0" }}>
-        <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", padding: "0 4px 8px" }}>
-          <span style={{ fontSize: 17, fontWeight: 700 }}>Needs your action</span>
-          <button type="button" onClick={() => navigate("/seller/orders")} style={{ border: "none", background: "transparent", color: TEAL, font: `600 14px ${F}`, cursor: "pointer" }}>All orders</button>
-        </div>
-        {props.ordersLoading && props.actionOrders.length === 0 ? (
-          <div style={{ ...card, padding: 18, fontSize: 14, color: p.soft }}>Checking your latest paid orders…</div>
-        ) : props.actionOrders.length === 0 ? (
-          <div style={{ ...card, padding: 18, textAlign: "center" }}>
-            <div style={{ fontSize: 15, fontWeight: 600 }}>You're all caught up</div>
-            <div style={{ fontSize: 13, color: p.soft, marginTop: 4 }}>No paid orders need packing or sending right now.</div>
-          </div>
+      {/* Sales trend */}
+      {sectionLabel("Sales trend")}
+      <div style={{ margin: "0 24px", padding: "16px 14px 12px", ...card }}>
+        {!hasSales ? (
+          <div style={{ fontSize: 14, color: p.soft, textAlign: "center", padding: "26px 0" }}>No completed sales in this range yet.</div>
         ) : (
-          <div style={{ ...card, overflow: "hidden" }}>
-            {props.actionOrders.map((o, i) => (
-              <button key={o.id} type="button" data-testid={`m-seller-order-${o.id}`}
-                onClick={() => navigate(`/seller/orders/${encodeURIComponent(o.id)}?context=seller${o.orderNumber ? `&orderNumber=${encodeURIComponent(o.orderNumber)}` : ""}`)}
-                style={{ width: "100%", display: "flex", alignItems: "center", gap: 12, padding: "12px 14px", border: "none", borderTop: i === 0 ? "none" : `1px solid ${p.line}`, background: "transparent", color: p.ink, fontFamily: F, cursor: "pointer", textAlign: "left" }}>
-                <span style={{ flex: 1, minWidth: 0 }}>
-                  <span style={{ display: "block", fontSize: 14, fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>#{displayOrderNumber(o)}</span>
-                  <span style={{ display: "block", fontSize: 12.5, color: p.soft, marginTop: 2 }}>
-                    {statusLabel(o.status)} · {String(o.deliveryMethod || "").toLowerCase() === "pickup" ? "Pickup" : "Delivery"}{when(o.createdAt) ? ` · ${when(o.createdAt)}` : ""}
-                  </span>
-                  <span style={{ display: "block", fontSize: 12.5, color: TEAL, fontWeight: 600, marginTop: 3 }}>{nextStep(o)}</span>
-                </span>
-                <span style={{ fontSize: 15, fontWeight: 700, flexShrink: 0 }}>{props.formatPrice(o.total)}</span>
-                <Icon d={I.chev} size={18} color={p.faint} w={2} />
-              </button>
+          <div style={{ display: "flex", alignItems: "flex-end", gap: 8, height: 124 }}>
+            {bars.map((b, i) => (
+              <div key={i} title={`${b.label}: ${props.formatPrice(b.value)}`} style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", alignItems: "center", gap: 6 }}>
+                <div style={{ width: "100%", maxWidth: 26, height: Math.max(4, Math.round((b.value / maxBar) * 96)), borderRadius: "6px 6px 2px 2px", background: i === bars.length - 1 ? TEAL : (dark ? "#1F3F3B" : "#CFE5E2") }} />
+                <span style={{ fontSize: 10.5, color: p.faint, whiteSpace: "nowrap" }}>{b.label}</span>
+              </div>
             ))}
           </div>
         )}
+      </div>
+
+      {/* Orders that need action */}
+      {sectionLabel("Needs your action")}
+      <section aria-label="Needs your action" style={{ padding: "0 24px" }}>
+        {props.ordersLoading && props.actionOrders.length === 0 ? (
+          <div style={{ fontSize: 14, color: p.soft, padding: "8px 0" }}>Checking your latest paid orders…</div>
+        ) : props.actionOrders.length === 0 ? (
+          <div style={{ fontSize: 14, color: p.soft, padding: "8px 0" }}>You're all caught up. No paid orders need packing or sending right now.</div>
+        ) : props.actionOrders.map((o, i) => (
+          <button key={o.id} type="button" data-testid={`m-seller-order-${o.id}`}
+            onClick={() => navigate(`/seller/orders/${encodeURIComponent(o.id)}`)}
+            style={{ width: "100%", display: "flex", alignItems: "center", gap: 12, padding: "12px 0", border: "none", borderBottom: i === props.actionOrders.length - 1 ? "none" : `1px solid ${p.line}`, background: "transparent", color: p.ink, fontFamily: F, cursor: "pointer", textAlign: "left" }}>
+            <span style={{ flex: 1, minWidth: 0 }}>
+              <span style={{ display: "block", fontSize: 14, fontWeight: 700, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>#{displayOrderNumber(o)}</span>
+              <span style={{ display: "block", fontSize: 13, color: p.soft, marginTop: 2 }}>
+                {low(o.deliveryMethod) === "pickup" ? "Pick up at the shop" : "Delivery"}{when(o.createdAt) ? ` · ${when(o.createdAt)}` : ""}
+              </span>
+              <span style={{ display: "block", fontSize: 13, color: "#B25E00", fontWeight: 700, marginTop: 3 }}>{nextStep(o)}</span>
+            </span>
+            <span style={{ fontSize: 15, fontWeight: 700, flexShrink: 0 }}>{props.formatPrice(o.total)}</span>
+          </button>
+        ))}
       </section>
+
+      {/* Low stock */}
+      {props.lowStock.length > 0 && (
+        <>
+          {sectionLabel("Low stock")}
+          <div style={{ padding: "0 24px" }}>
+            {props.lowStock.slice(0, 5).map((x, i, arr) => (
+              <button key={x.name + i} type="button" onClick={() => navigate("/seller/products")}
+                style={{ width: "100%", display: "flex", justifyContent: "space-between", gap: 12, padding: "11px 0", border: "none", borderBottom: i === arr.length - 1 ? "none" : `1px solid ${p.line}`, background: "transparent", color: p.ink, font: `400 15px ${F}`, textAlign: "left", cursor: "pointer" }}>
+                <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{x.name}</span>
+                <span style={{ color: x.left <= 0 ? "#B3261E" : "#B25E00", fontWeight: 700, flexShrink: 0 }}>{x.left <= 0 ? "Out of stock" : `${x.left} left`}</span>
+              </button>
+            ))}
+          </div>
+        </>
+      )}
 
       <MobileSellerDrawer open={menuOpen} onClose={() => setMenuOpen(false)} pendingOrders={m.pendingOrders} needsPayoutSetup={props.needsPayoutSetup} />
     </div>
