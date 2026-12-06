@@ -4,7 +4,7 @@
  * description and type (from the store record), plus the seller's photo and contact
  * details. Saving uses the same PATCH /api/profile, which keeps the store record in sync.
  */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import { Camera, Pencil, Settings, Store as StoreIcon } from "lucide-react";
@@ -16,7 +16,7 @@ import { MobileSellerShell, SectionLabel, NavRow, PrimaryButton, Spinner, Ico, M
 import { isValidEmail, isValidPersonName } from "@/lib/signupChecks";
 
 type Me = { id: string; name: string; email: string; phone?: string; businessAddress?: string; profileImage?: string; storeName?: string; storeDescription?: string; storeBanner?: string; storeType?: string };
-type MyStore = { id: string; name?: string; description?: string; banner?: string; logo?: string; storeType?: string; brandingConfig?: { coverImage?: string; logoOverride?: string } | null };
+type MyStore = { id: string; name?: string; description?: string; banner?: string; logo?: string; storeType?: string; brandingConfig?: { coverImage?: string; logoOverride?: string; coverPosition?: string; tagline?: string; primaryColor?: string } | null };
 
 type Field = "storeName" | "storeType" | "storeDescription" | "businessAddress" | "name" | "email" | "phone";
 
@@ -107,7 +107,10 @@ export default function MobileStoreProfile() {
 
   const types = getSelectableStoreTypes(current.storeType || null);
   const typeLabel = (t: string) => (STORE_TYPE_CONFIG as any)[t]?.label || t || "Not set";
-  const photo = me?.profileImage || store?.brandingConfig?.logoOverride || store?.logo || "";
+  // Same order the buyer phone shop page uses (SellerStorePage → MobileStoreAtelier).
+  const photo = store?.brandingConfig?.logoOverride || store?.logo || me?.profileImage || "";
+  const coverPosition = store?.brandingConfig?.coverPosition || "center";
+  const tagline = store?.brandingConfig?.tagline || "";
   const input = (field: Field, opts: { type?: string; multiline?: boolean } = {}) => {
     const common = { autoFocus: true, value: draft[field], onChange: (e: any) => setDraft((x) => ({ ...x, [field]: e.target.value })),
       style: { display: "block", width: "100%", boxSizing: "border-box" as const, marginTop: 6, border: `1px solid ${MTEAL}`, borderRadius: 12, padding: "10px 12px", fontSize: 16, color: p.ink, background: p.bg, fontFamily: MF } };
@@ -147,25 +150,30 @@ export default function MobileStoreProfile() {
         <>
           <input ref={bannerRef} type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void uploadBanner(f); }} />
           <input ref={photoRef} type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void uploadPhoto(f); }} />
-          <div style={{ margin: "4px 20px 0", position: "relative" }}>
-            <div style={{ aspectRatio: "4 / 1", borderRadius: 14, overflow: "hidden", background: draft.storeBanner ? p.chip : `linear-gradient(135deg, ${MTEAL}, #4DB6AC)` }}>
-              {draft.storeBanner && <img src={draft.storeBanner} alt="Store banner" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />}
-            </div>
+          {/* Same picture, crop and layout as the buyer phone shop page (MobileStoreAtelier hero). */}
+          <div data-testid="m-store-profile-hero" style={{ margin: "4px 20px 0", position: "relative", height: "min(74dvh, 620px)", minHeight: 480, borderRadius: 16, overflow: "hidden",
+            background: draft.storeBanner ? "#222" : `linear-gradient(150deg, ${store?.brandingConfig?.primaryColor || MTEAL}, #00332e)` }}>
+            {draft.storeBanner && <img src={draft.storeBanner} alt="Store banner" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", objectPosition: coverPosition }} />}
+            <div aria-hidden="true" style={{ position: "absolute", inset: 0, background: "linear-gradient(180deg,rgba(0,0,0,.3),rgba(0,0,0,.05) 25%,rgba(0,0,0,.1) 45%,rgba(0,0,0,.78))" }} />
             <button type="button" onClick={() => bannerRef.current?.click()} disabled={uploading === "banner"} data-testid="m-store-profile-banner"
-              style={{ position: "absolute", right: 8, top: 8, height: 30, padding: "0 10px", borderRadius: 15, border: "none", background: "#fff", color: "#1A1A1A", display: "flex", alignItems: "center", gap: 6, font: `600 12px ${MF}`, boxShadow: "0 1px 4px rgba(0,0,0,.15)", cursor: "pointer" }}>
-              <Ico d={Camera} size={14} color="#1A1A1A" /> {uploading === "banner" ? "Uploading…" : "Banner"}
+              style={{ position: "absolute", right: 12, top: 12, height: 34, padding: "0 12px", borderRadius: 17, border: "none", background: "rgba(255,255,255,.95)", color: "#1A1A1A", display: "flex", alignItems: "center", gap: 6, font: `600 13px ${MF}`, cursor: "pointer" }}>
+              <Ico d={Camera} size={15} color="#1A1A1A" /> {uploading === "banner" ? "Uploading…" : draft.storeBanner ? "Change banner" : "Add banner"}
             </button>
-            <div style={{ position: "relative", width: 72, height: 72, margin: "-30px 0 0 14px" }}>
-              {photo
-                ? <img src={photo} alt="" style={{ width: 72, height: 72, borderRadius: 36, objectFit: "cover", border: `3px solid ${p.bg}`, boxSizing: "border-box", background: p.chip }} />
-                : <span style={{ width: 72, height: 72, borderRadius: 36, border: `3px solid ${p.bg}`, boxSizing: "border-box", background: MTEAL, color: "#fff", display: "grid", placeItems: "center", font: `700 26px ${MF}` }}>{(current.storeName || current.name || "S").charAt(0).toUpperCase()}</span>}
-              <button type="button" aria-label="Change photo" onClick={() => photoRef.current?.click()} disabled={uploading === "photo"}
-                style={{ position: "absolute", right: -2, bottom: -2, width: 28, height: 28, borderRadius: 14, background: p.bg, border: `1px solid ${p.line}`, display: "grid", placeItems: "center", cursor: "pointer" }}>
-                <Ico d={Camera} size={14} />
-              </button>
+            <div style={{ position: "absolute", left: 20, right: 20, bottom: 28, color: "#fff", textAlign: "center" }}>
+              <div style={{ position: "relative", width: 84, height: 84, margin: "0 auto" }}>
+                {photo
+                  ? <img src={photo} alt="" style={{ width: 84, height: 84, borderRadius: 42, border: "2.5px solid #fff", objectFit: "cover", display: "block", boxShadow: "0 4px 14px rgba(0,0,0,.25)", background: "#fff", boxSizing: "border-box" }} />
+                  : <span style={{ width: 84, height: 84, borderRadius: 42, border: "2.5px solid #fff", boxSizing: "border-box", background: store?.brandingConfig?.primaryColor || MTEAL, display: "grid", placeItems: "center", fontFamily: "Georgia,'Times New Roman',serif", fontSize: 34 }}>{(current.storeName || current.name || "S").trim().charAt(0).toUpperCase()}</span>}
+                <button type="button" aria-label="Change photo" onClick={() => photoRef.current?.click()} disabled={uploading === "photo"}
+                  style={{ position: "absolute", right: -4, bottom: -4, width: 32, height: 32, borderRadius: 16, background: "#fff", border: "none", display: "grid", placeItems: "center", cursor: "pointer", boxShadow: "0 1px 4px rgba(0,0,0,.25)" }}>
+                  <Ico d={Camera} size={15} color="#1A1A1A" />
+                </button>
+              </div>
+              <div style={{ fontFamily: "Georgia,'Times New Roman',serif", fontSize: 30, lineHeight: 1.1, marginTop: 14, textTransform: "capitalize", textWrap: "balance" } as CSSProperties}>{current.storeName || "Your shop"}</div>
+              {tagline && <div style={{ fontSize: 13.5, opacity: 0.88, marginTop: 8 }}>{tagline}</div>}
             </div>
           </div>
-          <div style={{ padding: "6px 20px 0", fontSize: 12, color: p.faint }}>Banner 1200 × 300 · the same banner and photo buyers see on your shop page.</div>
+          <div style={{ padding: "8px 20px 0", fontSize: 12, color: p.faint, lineHeight: 1.45 }}>This is exactly how your shop opens for buyers on phones. Computers show a wider, shorter strip of the same banner.</div>
 
           <SectionLabel>Store</SectionLabel>
           <div style={{ padding: "0 24px" }}>

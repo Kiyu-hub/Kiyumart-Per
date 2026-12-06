@@ -77,7 +77,7 @@ export default function SellerStorePage() {
   const { data: wishlist = [] } = useQuery<Array<{ id: string; productId: string }>>({
     queryKey: ["/api/wishlist"],
     enabled: isAuthenticated && !authLoading,
-    queryFn: () => fetch("/api/wishlist", { credentials: "include", cache: "no-store" }).then(r => r.json()),
+    queryFn: () => fetch("/api/wishlist", { credentials: "include", cache: "no-store" }).then(r => (r.ok ? r.json() : [])).then((d) => (Array.isArray(d) ? d : [])),
     staleTime: 0,
     refetchOnMount: "always",
   });
