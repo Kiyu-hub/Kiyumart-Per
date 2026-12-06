@@ -1,4 +1,7 @@
 import { goBack } from "@/lib/navigation";
+import { useMobileDevice } from "@/hooks/useMobileDevice";
+import { MobileSellerShell, Pills, EmptyState, MI } from "@/components/mobile/MobileSellerShell";
+import { ListRow, Thumb, SmallButton, Muted } from "@/components/mobile/AdminPhone";
 import { useState, useEffect, useMemo } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation } from "wouter";
@@ -63,6 +66,7 @@ export default function AdminCategoryManager() {
   // Vendors" food page. A category is food-scoped when its storeTypes array
   // includes food_beverages or restaurant.
   const [activeTab, setActiveTab] = useState<"stores" | "food" | "pending">("stores");
+  const { isMobile } = useMobileDevice();
   const { user, isAuthenticated, isLoading: authLoading } = useAuth();
 
   const { data: categories = [], isLoading } = useQuery<Category[]>({
@@ -353,198 +357,7 @@ export default function AdminCategoryManager() {
     );
   }
 
-  return (
-    <DashboardLayout role={user?.role as any}>
-      <div className="p-8">
-          <div className="flex items-center gap-4 mb-6">
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={() => goBack()}
-              data-testid="button-back"
-            >
-              <ArrowLeft className="h-5 w-5" />
-            </Button>
-            <div className="flex-1">
-              <h1 className="text-3xl font-bold">Category Management</h1>
-              <p className="text-muted-foreground mt-2">
-                Manage product categories displayed on the homepage
-              </p>
-              {canReviewCategories && (
-                <p className="text-sm text-muted-foreground mt-1">
-                  Seller-submitted categories stay hidden until an admin approves them.
-                </p>
-              )}
-            </div>
-            <div className="flex items-center gap-2">
-              {user?.role === "super_admin" && activeTab === "food" && (
-                <Button
-                  variant="outline"
-                  onClick={() => seedCuisinesMutation.mutate()}
-                  disabled={seedCuisinesMutation.isPending}
-                  data-testid="button-seed-cuisines"
-                >
-                  {seedCuisinesMutation.isPending && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
-                  Seed default cuisines
-                </Button>
-              )}
-              <Button onClick={handleOpenDialog} data-testid="button-create-category">
-                <Plus className="h-4 w-4 mr-2" />
-                Add Category
-              </Button>
-            </div>
-          </div>
-
-          {canReviewCategories && (
-            <Tabs
-              value={activeTab}
-              onValueChange={(value) =>
-                setActiveTab(value === "food" ? "food" : value === "pending" ? "pending" : "stores")
-              }
-              className="mb-6"
-            >
-              <TabsList>
-                <TabsTrigger value="stores" data-testid="tab-store-categories">
-                  Fashion ({storeCategories.length})
-                </TabsTrigger>
-                <TabsTrigger data-fashion-only="hidden" className="!hidden" value="food" data-testid="tab-food-categories">
-                  Restaurants &amp; Local Vendors ({foodCategories.length})
-                </TabsTrigger>
-                <TabsTrigger value="pending" data-testid="tab-pending-categories">
-                  Pending ({pendingCategories.length})
-                </TabsTrigger>
-              </TabsList>
-              <TabsContent value={activeTab} className="mt-0" />
-            </Tabs>
-          )}
-
-            {visibleCategories.length === 0 ? (
-            <Card>
-              <CardContent className="py-12 text-center">
-                <p className="text-muted-foreground mb-4">
-                  {activeTab === "pending"
-                    ? "No pending categories right now"
-                    : activeTab === "food"
-                      ? "No restaurant or local-vendor categories yet"
-                      : "No store categories yet"}
-                </p>
-                {activeTab !== "pending" && (
-                  <Button onClick={handleOpenDialog}>
-                    <Plus className="h-4 w-4 mr-2" />
-                    Create First Category
-                  </Button>
-                )}
-              </CardContent>
-            </Card>
-          ) : (
-            <div className="grid gap-4">
-              {visibleCategories.map((category) => (
-                <Card
-                  key={category.id}
-                  data-testid={`card-category-${category.id}`}
-                  className={focusedCategoryId === category.id ? "ring-2 ring-primary/60" : undefined}
-                >
-                  <CardContent className="p-6">
-                    <div className="flex gap-6 items-start">
-                      <div className="w-32 h-32 flex-shrink-0">
-                        <img
-                          src={category.image}
-                          alt={category.name}
-                          className="w-full h-full object-cover rounded-lg"
-                          data-testid={`img-category-${category.id}`}
-                        />
-                      </div>
-                      
-                      <div className="flex-1">
-                        <div className="flex items-start justify-between mb-2">
-                          <div>
-                            <h3 className="text-xl font-semibold">{category.name}</h3>
-                            <p className="text-sm text-muted-foreground">/{category.slug}</p>
-                          </div>
-                          <div className="flex items-center gap-2">
-                            <Badge variant={category.isActive ? "default" : "secondary"}>
-                              {category.isActive ? "Active" : "Pending Approval"}
-                            </Badge>
-                            <Badge variant="outline">
-                              Products: {categoryProductCounts.get(category.id) || 0}
-                            </Badge>
-                            <Badge variant="outline">Order: {category.displayOrder}</Badge>
-                          </div>
-                        </div>
-                        
-                        {category.description && (
-                          <p className="text-muted-foreground mb-4">{category.description}</p>
-                        )}
-                        
-                        {category.storeTypes && category.storeTypes.length > 0 && (
-                          <div className="mb-4">
-                            <p className="text-sm text-muted-foreground mb-2">Available for store types:</p>
-                            <div className="flex flex-wrap gap-2">
-                              {category.storeTypes.map((type) => (
-                                <Badge key={type} variant="secondary">
-                                  {type.replace(/_/g, ' ')}
-                                </Badge>
-                              ))}
-                            </div>
-                          </div>
-                        )}
-                        {(!category.storeTypes || category.storeTypes.length === 0) && (
-                          <p className="text-sm text-muted-foreground mb-4">Available for all store types</p>
-                        )}
-                        
-                        <div className="flex gap-2">
-                          {canReviewCategories && !category.isActive && (
-                            <Button
-                              variant="default"
-                              size="sm"
-                              onClick={() => approveMutation.mutate(category.id)}
-                              disabled={approveMutation.isPending}
-                              data-testid={`button-approve-${category.id}`}
-                            >
-                              {approveMutation.isPending && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
-                              Approve
-                            </Button>
-                          )}
-                          {canReviewCategories && !category.isActive && (
-                            <Button
-                              variant="destructive"
-                              size="sm"
-                              onClick={() => handleReject(category)}
-                              disabled={rejectMutation.isPending}
-                              data-testid={`button-reject-${category.id}`}
-                            >
-                              {rejectMutation.isPending && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
-                              Reject
-                            </Button>
-                          )}
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => handleEdit(category)}
-                            data-testid={`button-edit-${category.id}`}
-                          >
-                            <Edit className="h-4 w-4 mr-2" />
-                            Edit
-                          </Button>
-                          {/* Super-admin can delete ANY category (active or inactive). */}
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => handleDelete(category.id)}
-                            data-testid={`button-delete-${category.id}`}
-                          >
-                            <Trash2 className="h-4 w-4 mr-2" />
-                            Delete
-                          </Button>
-                        </div>
-                      </div>
-                    </div>
-                  </CardContent>
-                </Card>
-              ))}
-            </div>
-          )}
-
+  const categoryDialog = (
             <Dialog
               open={isDialogOpen}
               onOpenChange={(open) => {
@@ -899,6 +712,9 @@ export default function AdminCategoryManager() {
                   />
 
                   <DialogFooter>
+                    {isMobile && editingCategory && (
+                      <Button type="button" variant="ghost" className="text-destructive mr-auto" onClick={() => { handleDelete(editingCategory.id); setIsDialogOpen(false); }}>Delete</Button>
+                    )}
                     <Button
                       type="button"
                       variant="outline"
@@ -919,6 +735,232 @@ export default function AdminCategoryManager() {
               </Form>
             </DialogContent>
           </Dialog>
+  );
+
+  // Phone layout (approved design, 6 Dec 2026)
+  if (isMobile) {
+    const tab = activeTab === "food" ? "stores" : activeTab;
+    const list = tab === "pending" ? pendingCategories : storeCategories;
+    return (
+      <MobileSellerShell title="Categories" testId="m-admin-categories"
+        right={<button type="button" aria-label="Add category" onClick={handleOpenDialog} style={{ width: 44, height: 44, border: "none", background: "transparent", color: "inherit", display: "grid", placeItems: "center", cursor: "pointer" }}><Plus className="h-6 w-6" /></button>}>
+        <Pills items={[{ value: "stores", label: "Stores", count: storeCategories.length }, { value: "pending", label: "Pending", count: pendingCategories.length }]}
+          value={tab} onChange={(v) => setActiveTab(v as "stores" | "pending")} />
+        {list.length === 0 ? <EmptyState icon={MI.grid} title={tab === "pending" ? "Nothing to review" : "No categories yet"} text={tab === "pending" ? "Categories waiting for approval show here." : "Tap + to add one."} /> : (
+          <div style={{ padding: "6px 24px 0" }}>
+            {list.map((c, i) => (
+              <ListRow key={c.id} last={i === list.length - 1} onClick={() => handleEdit(c)} testId={`m-category-${c.id}`}
+                lead={<Thumb src={c.image} size={48} />}
+                title={c.name}
+                sub={`${categoryProductCounts.get(c.id) || 0} products · ${Array.isArray(c.storeTypes) && c.storeTypes.length ? c.storeTypes.map((t) => String(t).replace(/_/g, " ")).join(", ") : "All store types"}`}
+                right={tab === "pending" ? (
+                  <span style={{ display: "flex", gap: 6 }}>
+                    <SmallButton tone="danger" onClick={() => handleReject(c)} disabled={rejectMutation.isPending}>Reject</SmallButton>
+                    <SmallButton tone="teal" onClick={() => approveMutation.mutate(c.id)} disabled={approveMutation.isPending}>Approve</SmallButton>
+                  </span>
+                ) : undefined} />
+            ))}
+          </div>
+        )}
+        <Muted>Tap a category to edit its name, link, picture, store types and order.</Muted>
+        {categoryDialog}
+      </MobileSellerShell>
+    );
+  }
+
+  return (
+    <DashboardLayout role={user?.role as any}>
+      <div className="p-8">
+          <div className="flex items-center gap-4 mb-6">
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={() => goBack()}
+              data-testid="button-back"
+            >
+              <ArrowLeft className="h-5 w-5" />
+            </Button>
+            <div className="flex-1">
+              <h1 className="text-3xl font-bold">Category Management</h1>
+              <p className="text-muted-foreground mt-2">
+                Manage product categories displayed on the homepage
+              </p>
+              {canReviewCategories && (
+                <p className="text-sm text-muted-foreground mt-1">
+                  Seller-submitted categories stay hidden until an admin approves them.
+                </p>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              {user?.role === "super_admin" && activeTab === "food" && (
+                <Button
+                  variant="outline"
+                  onClick={() => seedCuisinesMutation.mutate()}
+                  disabled={seedCuisinesMutation.isPending}
+                  data-testid="button-seed-cuisines"
+                >
+                  {seedCuisinesMutation.isPending && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
+                  Seed default cuisines
+                </Button>
+              )}
+              <Button onClick={handleOpenDialog} data-testid="button-create-category">
+                <Plus className="h-4 w-4 mr-2" />
+                Add Category
+              </Button>
+            </div>
+          </div>
+
+          {canReviewCategories && (
+            <Tabs
+              value={activeTab}
+              onValueChange={(value) =>
+                setActiveTab(value === "food" ? "food" : value === "pending" ? "pending" : "stores")
+              }
+              className="mb-6"
+            >
+              <TabsList>
+                <TabsTrigger value="stores" data-testid="tab-store-categories">
+                  Fashion ({storeCategories.length})
+                </TabsTrigger>
+                <TabsTrigger data-fashion-only="hidden" className="!hidden" value="food" data-testid="tab-food-categories">
+                  Restaurants &amp; Local Vendors ({foodCategories.length})
+                </TabsTrigger>
+                <TabsTrigger value="pending" data-testid="tab-pending-categories">
+                  Pending ({pendingCategories.length})
+                </TabsTrigger>
+              </TabsList>
+              <TabsContent value={activeTab} className="mt-0" />
+            </Tabs>
+          )}
+
+            {visibleCategories.length === 0 ? (
+            <Card>
+              <CardContent className="py-12 text-center">
+                <p className="text-muted-foreground mb-4">
+                  {activeTab === "pending"
+                    ? "No pending categories right now"
+                    : activeTab === "food"
+                      ? "No restaurant or local-vendor categories yet"
+                      : "No store categories yet"}
+                </p>
+                {activeTab !== "pending" && (
+                  <Button onClick={handleOpenDialog}>
+                    <Plus className="h-4 w-4 mr-2" />
+                    Create First Category
+                  </Button>
+                )}
+              </CardContent>
+            </Card>
+          ) : (
+            <div className="grid gap-4">
+              {visibleCategories.map((category) => (
+                <Card
+                  key={category.id}
+                  data-testid={`card-category-${category.id}`}
+                  className={focusedCategoryId === category.id ? "ring-2 ring-primary/60" : undefined}
+                >
+                  <CardContent className="p-6">
+                    <div className="flex gap-6 items-start">
+                      <div className="w-32 h-32 flex-shrink-0">
+                        <img
+                          src={category.image}
+                          alt={category.name}
+                          className="w-full h-full object-cover rounded-lg"
+                          data-testid={`img-category-${category.id}`}
+                        />
+                      </div>
+                      
+                      <div className="flex-1">
+                        <div className="flex items-start justify-between mb-2">
+                          <div>
+                            <h3 className="text-xl font-semibold">{category.name}</h3>
+                            <p className="text-sm text-muted-foreground">/{category.slug}</p>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <Badge variant={category.isActive ? "default" : "secondary"}>
+                              {category.isActive ? "Active" : "Pending Approval"}
+                            </Badge>
+                            <Badge variant="outline">
+                              Products: {categoryProductCounts.get(category.id) || 0}
+                            </Badge>
+                            <Badge variant="outline">Order: {category.displayOrder}</Badge>
+                          </div>
+                        </div>
+                        
+                        {category.description && (
+                          <p className="text-muted-foreground mb-4">{category.description}</p>
+                        )}
+                        
+                        {category.storeTypes && category.storeTypes.length > 0 && (
+                          <div className="mb-4">
+                            <p className="text-sm text-muted-foreground mb-2">Available for store types:</p>
+                            <div className="flex flex-wrap gap-2">
+                              {category.storeTypes.map((type) => (
+                                <Badge key={type} variant="secondary">
+                                  {type.replace(/_/g, ' ')}
+                                </Badge>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                        {(!category.storeTypes || category.storeTypes.length === 0) && (
+                          <p className="text-sm text-muted-foreground mb-4">Available for all store types</p>
+                        )}
+                        
+                        <div className="flex gap-2">
+                          {canReviewCategories && !category.isActive && (
+                            <Button
+                              variant="default"
+                              size="sm"
+                              onClick={() => approveMutation.mutate(category.id)}
+                              disabled={approveMutation.isPending}
+                              data-testid={`button-approve-${category.id}`}
+                            >
+                              {approveMutation.isPending && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
+                              Approve
+                            </Button>
+                          )}
+                          {canReviewCategories && !category.isActive && (
+                            <Button
+                              variant="destructive"
+                              size="sm"
+                              onClick={() => handleReject(category)}
+                              disabled={rejectMutation.isPending}
+                              data-testid={`button-reject-${category.id}`}
+                            >
+                              {rejectMutation.isPending && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
+                              Reject
+                            </Button>
+                          )}
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => handleEdit(category)}
+                            data-testid={`button-edit-${category.id}`}
+                          >
+                            <Edit className="h-4 w-4 mr-2" />
+                            Edit
+                          </Button>
+                          {/* Super-admin can delete ANY category (active or inactive). */}
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => handleDelete(category.id)}
+                            data-testid={`button-delete-${category.id}`}
+                          >
+                            <Trash2 className="h-4 w-4 mr-2" />
+                            Delete
+                          </Button>
+                        </div>
+                      </div>
+                    </div>
+                  </CardContent>
+                </Card>
+              ))}
+            </div>
+          )}
+
+            {categoryDialog}
         </div>
     </DashboardLayout>
   );

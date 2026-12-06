@@ -1,4 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useMobileDevice } from "@/hooks/useMobileDevice";
+import { MobileSellerShell, Pills, Spinner, EmptyState, StatusBadge, MI } from "@/components/mobile/MobileSellerShell";
+import { ListRow, StatRow, PhoneSearch, Thumb, Initial, SmallButton, Muted, ghs, shortDate } from "@/components/mobile/AdminPhone";
 import { useQuery } from "@tanstack/react-query";
 import DashboardLayout from "@/components/DashboardLayout";
 import UserAvatar from "@/components/UserAvatar";
@@ -123,6 +126,7 @@ export default function AdminSellersPayouts() {
   const [historyTab, setHistoryTab] = useState<HistoryTab>("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const { isMobile } = useMobileDevice();
   const [isReconciling, setIsReconciling] = useState(false);
   const [reconcileResult, setReconcileResult] = useState<string | null>(null);
   const [lastGoodSellers, setLastGoodSellers] = useState<Seller[]>([]);
@@ -508,6 +512,58 @@ export default function AdminSellersPayouts() {
       setIsReconciling(false);
     }
   };
+
+  // Phone layout (approved design, 6 Dec 2026)
+  if (isMobile) {
+    const methodOf = (x: Seller) => x.hasPayoutSetup === false ? "No payout account yet" : x.payoutType ? String(x.payoutType).replace(/_/g, " ") : "Payout account set";
+    if (selectedSeller) {
+      return (
+        <MobileSellerShell title={selectedSeller.name} testId="m-admin-seller-payout">
+          <StatRow items={[{ value: ghs(selectedSeller.pendingAmount), label: "Pending" }, { value: ghs(selectedSeller.totalPaid), label: "Paid" }, { value: selectedSeller.payoutCount, label: "Payouts" }]} />
+          <Muted>{methodOf(selectedSeller)}{selectedSeller.lastPayoutAt ? ` · last paid ${shortDate(selectedSeller.lastPayoutAt)}` : ""}</Muted>
+          <Pills items={[{ value: "all", label: "All" }, { value: "pending", label: "Pending" }, { value: "processing", label: "Processing" }, { value: "completed", label: "Completed" }]} value={historyTab} onChange={(v) => setHistoryTab(v as HistoryTab)} />
+          <div style={{ padding: "4px 24px 0" }}>
+            {filteredPayouts.length === 0 ? <EmptyState icon={MI.wallet} title="No payouts here" /> : filteredPayouts.map((po, i) => {
+              const st = getPayoutDisplayStatus(po);
+              return (
+                <ListRow key={po.id} last={i === filteredPayouts.length - 1} title={ghs(po.amount)}
+                  sub={<>{shortDate(po.createdAt)}{po.bankDetails?.transferReference || po.reference ? ` · ref ${String(po.bankDetails?.transferReference || po.reference).slice(0, 18)}` : ""}{po.bankDetails?.needsAudit ? " · needs audit" : ""}{po.notes ? ` · ${po.notes}` : ""}</>}
+                  right={<StatusBadge tone={st === "completed" ? "ok" : st === "failed" ? "no" : st === "processing" ? "info" : "wait"}>{String(st).replace(/_/g, " ")}</StatusBadge>} />
+              );
+            })}
+          </div>
+          <div style={{ padding: "16px 24px 0" }}><SmallButton onClick={() => setSelectedSeller(null)}>Back to all shops</SmallButton></div>
+        </MobileSellerShell>
+      );
+    }
+    return (
+      <MobileSellerShell title="Seller Payouts" testId="m-admin-payouts">
+        <StatRow items={[{ value: ghs(stats.totalPending).replace(/\.00$/, ""), label: "Pending" }, { value: ghs(stats.totalPaid).replace(/\.00$/, ""), label: "Paid" }, { value: stats.awaitingSetupCount, label: "Need setup" }]} />
+        <PhoneSearch value={searchQuery} onChange={setSearchQuery} placeholder="Search shops" />
+        <Pills items={[
+          { value: "all", label: "All", count: tabCounts.all },
+          { value: "pending", label: "Pending", count: tabCounts.pending },
+          { value: "processing", label: "Processing", count: tabCounts.processing },
+          { value: "completed", label: "Paid", count: tabCounts.completed },
+          { value: "audit_required", label: "Needs audit", count: tabCounts.audit_required },
+          { value: "missing_setup", label: "Awaiting setup", count: tabCounts.missing_setup },
+        ]} value={queueTab} onChange={(v) => setQueueTab(v as FilterTab)} />
+        {sellersLoading && sellerRows.length === 0 ? <Spinner /> : filteredSellers.length === 0 ? <EmptyState icon={MI.wallet} title="No shops here" text="Try another filter." /> : (
+          <div style={{ padding: "4px 24px 0" }}>
+            {filteredSellers.map((x, i) => (
+              <ListRow key={x.id} last={i === filteredSellers.length - 1} onClick={() => setSelectedSeller(x)}
+                lead={x.profileImage ? <Thumb src={x.profileImage} size={44} round /> : <Initial name={x.name} size={44} />}
+                title={x.name}
+                sub={<>{methodOf(x)}{x.lastPayoutAt ? ` · last paid ${shortDate(x.lastPayoutAt)}` : ""}{blockedReasonBySellerId.get(x.id) ? <><br /><span style={{ color: "#B25E00" }}>{blockedReasonBySellerId.get(x.id)}</span></> : null}</>}
+                right={x.hasPayoutSetup === false ? <StatusBadge tone="act">Needs setup</StatusBadge> : <span style={{ fontSize: 15, fontWeight: 700 }}>{ghs(x.pendingAmount)}</span>} />
+            ))}
+          </div>
+        )}
+        <Muted>Payouts are sent automatically the next working day. Tap a shop for its payout history and transfer references.</Muted>
+        {<div style={{ padding: "12px 24px 0" }}><SmallButton onClick={reconcileCommissions} disabled={isReconciling}>{isReconciling ? "Checking…" : "Check commissions"}</SmallButton>{reconcileResult && <Muted>{reconcileResult}</Muted>}</div>}
+      </MobileSellerShell>
+    );
+  }
 
   if (selectedSeller) {
     return (

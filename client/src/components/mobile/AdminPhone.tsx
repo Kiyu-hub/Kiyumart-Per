@@ -1,0 +1,168 @@
+/**
+ * Small shared pieces for the phone admin pages (approved designs, 6 Dec 2026).
+ * Same look as the seller phone pages: white, thin lines, teal for actions.
+ */
+import { useEffect, type CSSProperties, type ReactNode } from "react";
+import { Ico, MI, MTEAL, MF, sellerPalette } from "@/components/mobile/MobileSellerShell";
+
+export const ghs = (n?: number | string | null) =>
+  `GH₵${(Number(n) || 0).toLocaleString("en-GH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+export const shortDate = (v?: string | Date | null) => {
+  if (!v) return "";
+  const d = new Date(v);
+  if (Number.isNaN(d.getTime())) return "";
+  const today = new Date();
+  if (d.toDateString() === today.toDateString()) return d.toLocaleTimeString("en-GB", { hour: "numeric", minute: "2-digit", hour12: true });
+  return d.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+};
+
+export function PhoneSearch({ value, onChange, placeholder }: { value: string; onChange: (v: string) => void; placeholder: string }) {
+  const p = sellerPalette();
+  return (
+    <div style={{ margin: "10px 24px 0", height: 44, borderRadius: 22, background: p.chip, display: "flex", alignItems: "center", gap: 10, padding: "0 16px" }}>
+      <Ico d={MI.search} size={18} color={p.faint} />
+      <input value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} aria-label={placeholder}
+        style={{ flex: 1, minWidth: 0, border: "none", background: "transparent", color: p.ink, fontSize: 16, outline: "none", fontFamily: "inherit" }} />
+    </div>
+  );
+}
+
+export function StatRow({ items }: { items: { value: string | number; label: string }[] }) {
+  const p = sellerPalette();
+  return (
+    <div style={{ display: "grid", gridTemplateColumns: `repeat(${items.length}, 1fr)`, gap: 8, padding: "6px 24px 0" }}>
+      {items.map((it) => {
+        const v = String(it.value);
+        return (
+          <div key={it.label} style={{ padding: 12, border: `1px solid ${p.line}`, borderRadius: 14, minWidth: 0 }}>
+            <div style={{ fontSize: v.length > 8 ? 15 : 18, lineHeight: "22px", fontWeight: 700, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{v}</div>
+            <div style={{ fontSize: 12, color: p.soft, marginTop: 2 }}>{it.label}</div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+export function StatCards({ items }: { items: { label: string; value: string; sub?: string; icon?: any }[] }) {
+  const p = sellerPalette();
+  return (
+    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, padding: "14px 24px 0" }}>
+      {items.map((c) => (
+        <div key={c.label} style={{ border: `1px solid ${p.line}`, borderRadius: 16, padding: 14, minHeight: 96, boxSizing: "border-box" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", gap: 6 }}>
+            <span style={{ fontSize: 12.5, color: p.soft, fontWeight: 600 }}>{c.label}</span>
+            {c.icon && <Ico d={c.icon} size={17} color={MTEAL} />}
+          </div>
+          <div style={{ fontSize: c.value.length > 11 ? 17 : 20, fontWeight: 800, marginTop: 8 }}>{c.value}</div>
+          {c.sub && <div style={{ fontSize: 12, color: p.faint, marginTop: 2 }}>{c.sub}</div>}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** One list row: optional lead (icon/picture), title, sub line, right side. */
+export function ListRow({ lead, title, sub, right, onClick, last, testId }: {
+  lead?: ReactNode; title: ReactNode; sub?: ReactNode; right?: ReactNode; onClick?: () => void; last?: boolean; testId?: string;
+}) {
+  const p = sellerPalette();
+  const style: CSSProperties = { width: "100%", display: "flex", gap: 14, alignItems: "center", padding: "12px 0", border: "none", borderBottom: last ? "none" : `1px solid ${p.line}`, background: "transparent", color: p.ink, textAlign: "left", font: "inherit", cursor: onClick ? "pointer" : "default" };
+  const inner = (
+    <>
+      {lead}
+      <span style={{ flex: 1, minWidth: 0 }}>
+        <span style={{ display: "block", fontSize: 15, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{title}</span>
+        {sub && <span style={{ display: "block", fontSize: 13, color: p.soft, marginTop: 2, lineHeight: 1.4 }}>{sub}</span>}
+      </span>
+      {right}
+    </>
+  );
+  return onClick
+    ? <button type="button" onClick={onClick} style={style} data-testid={testId}>{inner}</button>
+    : <div style={style} data-testid={testId}>{inner}</div>;
+}
+
+export function Thumb({ src, size = 48, round }: { src?: string | null; size?: number; round?: boolean }) {
+  const p = sellerPalette();
+  const r = round ? size / 2 : 12;
+  return src
+    ? <img src={src} alt="" style={{ width: size, height: size, borderRadius: r, objectFit: "cover", flexShrink: 0 }} />
+    : <span style={{ width: size, height: size, borderRadius: r, background: p.chip, flexShrink: 0, display: "block" }} />;
+}
+
+export function Initial({ name, size = 42 }: { name?: string | null; size?: number }) {
+  const p = sellerPalette();
+  return <span style={{ width: size, height: size, borderRadius: size / 2, border: `1px solid ${p.line}`, display: "grid", placeItems: "center", fontWeight: 700, flexShrink: 0 }}>{String(name || "?").trim().charAt(0).toUpperCase()}</span>;
+}
+
+export function Switch({ on, onChange, label, disabled, color = MTEAL }: { on: boolean; onChange: (v: boolean) => void; label: string; disabled?: boolean; color?: string }) {
+  return (
+    <button type="button" role="switch" aria-checked={on} aria-label={label} disabled={disabled}
+      onClick={(e) => { e.stopPropagation(); onChange(!on); }}
+      style={{ width: 50, height: 30, borderRadius: 15, border: "none", padding: 3, background: on ? color : "#D6D6D6", cursor: "pointer", flexShrink: 0, opacity: disabled ? 0.6 : 1 }}>
+      <span style={{ display: "block", width: 24, height: 24, borderRadius: 12, background: "#fff", transform: on ? "translateX(20px)" : "none", transition: "transform .15s" }} />
+    </button>
+  );
+}
+
+export function SmallButton({ children, onClick, tone = "outline", disabled }: { children: ReactNode; onClick?: () => void; tone?: "teal" | "outline" | "danger"; disabled?: boolean }) {
+  const p = sellerPalette();
+  const s: CSSProperties = tone === "teal"
+    ? { background: MTEAL, color: "#fff", border: "none" }
+    : tone === "danger" ? { background: "transparent", color: "#B3261E", border: "1.5px solid rgba(179,38,30,.4)" }
+    : { background: "transparent", color: p.ink, border: `1.5px solid ${p.line}` };
+  return (
+    <button type="button" disabled={disabled} onClick={(e) => { e.stopPropagation(); onClick?.(); }}
+      style={{ height: 36, padding: "0 14px", borderRadius: 18, fontSize: 13.5, fontWeight: 700, cursor: "pointer", fontFamily: MF, opacity: disabled ? 0.6 : 1, ...s }}>
+      {children}
+    </button>
+  );
+}
+
+/** Bottom sheet for actions and short forms. */
+export function Sheet({ open, onClose, title, children }: { open: boolean; onClose: () => void; title?: ReactNode; children: ReactNode }) {
+  const p = sellerPalette();
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, onClose]);
+  if (!open) return null;
+  return (
+    <>
+      <div onClick={onClose} aria-hidden="true" style={{ position: "fixed", inset: 0, zIndex: 10010, background: "rgba(0,0,0,.42)" }} />
+      <div role="dialog" aria-modal="true" style={{ position: "fixed", left: 0, right: 0, bottom: 0, zIndex: 10011, maxHeight: "88dvh", overflowY: "auto", background: p.bg, color: p.ink, borderRadius: "22px 22px 0 0", padding: "8px 20px calc(18px + env(safe-area-inset-bottom, 0px))", fontFamily: MF, boxShadow: "0 -6px 24px rgba(0,0,0,.14)" }}>
+        <div style={{ width: 40, height: 4, borderRadius: 2, background: "#D6D6D6", margin: "4px auto 12px" }} />
+        {title && <div style={{ fontSize: 17, fontWeight: 700, marginBottom: 8 }}>{title}</div>}
+        {children}
+      </div>
+    </>
+  );
+}
+
+export function TextArea({ value, onChange, placeholder, rows = 4 }: { value: string; onChange: (v: string) => void; placeholder?: string; rows?: number }) {
+  const p = sellerPalette();
+  return (
+    <textarea value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} rows={rows}
+      style={{ width: "100%", boxSizing: "border-box", border: `1px solid ${p.line}`, borderRadius: 12, padding: "10px 12px", fontSize: 16, fontFamily: "inherit", color: p.ink, background: p.bg, resize: "vertical" }} />
+  );
+}
+
+export function TextInput({ value, onChange, placeholder, type = "text", label }: { value: string; onChange: (v: string) => void; placeholder?: string; type?: string; label?: string }) {
+  const p = sellerPalette();
+  return (
+    <label style={{ display: "block", marginTop: 12 }}>
+      {label && <span style={{ display: "block", fontSize: 13, color: p.soft, marginBottom: 6 }}>{label}</span>}
+      <input type={type} value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder}
+        style={{ width: "100%", boxSizing: "border-box", height: 48, border: `1px solid ${p.line}`, borderRadius: 12, padding: "0 12px", fontSize: 16, fontFamily: "inherit", color: p.ink, background: p.bg }} />
+    </label>
+  );
+}
+
+export function Muted({ children }: { children: ReactNode }) {
+  const p = sellerPalette();
+  return <div style={{ padding: "10px 24px 0", fontSize: 13, color: p.soft, lineHeight: 1.45 }}>{children}</div>;
+}

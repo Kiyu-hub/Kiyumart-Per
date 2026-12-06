@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
+import { useMobileDevice } from "@/hooks/useMobileDevice";
+import { NotificationsPhone, type PhoneNotice } from "@/components/mobile/NotificationsPhone";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import DashboardLayout from "@/components/DashboardLayout";
@@ -35,6 +37,7 @@ export default function AdminNotifications() {
   const [selectedNotification, setSelectedNotification] = useState<Notification | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<"all" | "unread" | "read">("all");
+  const { isMobile } = useMobileDevice();
 
   const {
     data: notifications = [],
@@ -138,11 +141,12 @@ export default function AdminNotifications() {
     setDialogOpen(true);
   };
 
-  const handleAction = () => {
-    if (!selectedNotification) return;
+  const handleAction = (target?: Notification) => {
+    const chosen = target || selectedNotification;
+    if (!chosen) return;
     setDialogOpen(false);
 
-    const { metadata, type } = selectedNotification;
+    const { metadata, type } = chosen;
 
     if (metadata?.link) {
       navigate(metadata.link);
@@ -229,6 +233,25 @@ export default function AdminNotifications() {
   const lastSyncedLabel = dataUpdatedAt
     ? formatDistanceToNow(new Date(dataUpdatedAt), { addSuffix: true })
     : "just now";
+
+  // Phone layout (approved Notifications v2, 6 Dec 2026)
+  if (isMobile) {
+    const kindOf = (n: PhoneNotice) => {
+      const t = String(n.type || "").toLowerCase();
+      if (["order", "delivery", "product", "review"].includes(t)) return "orders";
+      if (["user", "seller", "promotion"].includes(t)) return "people";
+      if (["message", "chat", "support"].includes(t)) return "messages";
+      return "system";
+    };
+    return (
+      <NotificationsPhone testId="m-admin-notifications" notifications={visibleNotifications as PhoneNotice[]} isLoading={isLoading}
+        filters={[{ value: "orders", label: "Orders" }, { value: "people", label: "Sellers & users" }, { value: "messages", label: "Messages" }, { value: "system", label: "System" }]}
+        kindOf={kindOf}
+        onOpen={(n) => { if (!n.isRead) markAsReadMutation.mutate(n.id); handleAction(n as Notification); }}
+        onMarkAll={() => markAllAsReadMutation.mutate()}
+        onDelete={(id) => deleteNotificationMutation.mutate(id)} />
+    );
+  }
 
   return (
     <DashboardLayout role={user?.role as any}>
@@ -437,7 +460,7 @@ export default function AdminNotifications() {
                   </Button>
                   <Button
                     size="sm"
-                    onClick={handleAction}
+                    onClick={() => handleAction()}
                     data-testid="button-go-to-action"
                   >
                     View Details

@@ -1,4 +1,7 @@
 import { goBack } from "@/lib/navigation";
+import { useMobileDevice } from "@/hooks/useMobileDevice";
+import { MobileSellerShell, Pills, Spinner, EmptyState, StatusBadge, MI } from "@/components/mobile/MobileSellerShell";
+import { ListRow, PhoneSearch, Sheet, Thumb, Initial } from "@/components/mobile/AdminPhone";
 import { useState, useEffect } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation } from "wouter";
@@ -12,7 +15,7 @@ import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
-import { Loader2, Search, Edit, Ban, MessageSquare, Trash2, ArrowLeft, CheckCircle, XCircle, UserCog, Phone, Video, KeyRound, Crown } from "lucide-react";
+import { Loader2, Search, Edit, Ban, MessageSquare, Trash2, ArrowLeft, CheckCircle, XCircle, UserCog, Phone, Video, KeyRound, Crown, Plus } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useJitsiCall } from "@/hooks/useJitsiCall";
@@ -43,6 +46,8 @@ export default function AdminUsers() {
   const { toast } = useToast();
   const { isExternalRiderSystemEnabled } = usePlatformSettings();
   const showInternalRiderFeatures = !isExternalRiderSystemEnabled;
+  const { isMobile } = useMobileDevice();
+  const [actionUser, setActionUser] = useState<UserData | null>(null);
   
   const [confirmBanUser, setConfirmBanUser] = useState<{ id: string; name: string; isActive: boolean } | null>(null);
   const [confirmDeleteUser, setConfirmDeleteUser] = useState<{ id: string; name: string; role?: string; hasStore?: boolean } | null>(null);
@@ -506,112 +511,8 @@ export default function AdminUsers() {
     );
   }
 
-  return (
-    <DashboardLayout role={user?.role as any} showBackButton>
-      <div className="p-8">
-          <div className="flex items-center gap-4 mb-6">
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={() => goBack()}
-              data-testid="button-back"
-            >
-              <ArrowLeft className="h-5 w-5" />
-            </Button>
-            <div className="flex-1">
-              <h1 className="text-3xl font-bold text-foreground" data-testid="heading-users">Users Management</h1>
-              <p className="text-muted-foreground mt-1">
-                {showInternalRiderFeatures ? "Manage platform users and roles" : "Manage platform users and non-rider roles"}
-              </p>
-            </div>
-            <div className="flex gap-2">
-              {user?.role === "super_admin" && (
-                <Button
-                  onClick={() => navigate("/admin/users/create")}
-                  data-testid="button-add-account"
-                  className="gap-2"
-                >
-                  <UserCog className="h-4 w-4" />
-                  Add an Account
-                </Button>
-              )}
-            </div>
-          </div>
-
-          <div className="mb-6 space-y-4">
-            <div className="flex gap-4">
-              <div className="relative flex-1">
-                <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                <Input
-                  placeholder="Search by name or email..."
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  className="pl-10"
-                  data-testid="input-search-users"
-                />
-              </div>
-              <Select value={selectedStatus} onValueChange={setSelectedStatus}>
-                <SelectTrigger className="w-48" data-testid="select-status-filter">
-                  <SelectValue placeholder="Filter by status" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All Status</SelectItem>
-                  <SelectItem value="active">Active Only</SelectItem>
-                  <SelectItem value="inactive">Inactive Only</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-
-          <Tabs value={selectedRole} onValueChange={setSelectedRole} className="w-full">
-            <TabsList className={`grid w-full mb-6 ${showInternalRiderFeatures ? "grid-cols-7" : "grid-cols-6"}`} data-testid="tabs-role-filter">
-              <TabsTrigger value="all" data-testid="tab-all">
-                All Users ({rolesCounts.all})
-              </TabsTrigger>
-              <TabsTrigger value="admin" data-testid="tab-admin">
-                Admins ({rolesCounts.admin})
-              </TabsTrigger>
-              <TabsTrigger value="seller" data-testid="tab-seller">
-                Sellers ({rolesCounts.seller})
-              </TabsTrigger>
-              <TabsTrigger value="buyer" data-testid="tab-buyer">
-                Buyers ({rolesCounts.buyer})
-              </TabsTrigger>
-              {showInternalRiderFeatures ? <TabsTrigger value="rider" data-testid="tab-rider">
-                Riders ({rolesCounts.rider})
-              </TabsTrigger> : null}
-              <TabsTrigger value="pickup_agent" data-testid="tab-pickup-agent">
-                Pickup Agents ({rolesCounts.pickup_agent})
-              </TabsTrigger>
-              <TabsTrigger value="agent" data-testid="tab-agent">
-                Customer Agents ({rolesCounts.agent})
-              </TabsTrigger>
-            </TabsList>
-
-            <TabsContent value={selectedRole}>
-              {isLoading ? (
-                <div className="flex justify-center py-12">
-                  <Loader2 className="h-8 w-8 animate-spin text-primary" />
-                </div>
-              ) : (
-                <div className="grid gap-4">
-                  {filteredUsers.map((userData) => (
-                    <UserCard key={userData.id} userData={userData} />
-                  ))}
-                  
-                  {filteredUsers.length === 0 && (
-                    <div className="text-center py-12">
-                      <p className="text-muted-foreground" data-testid="text-no-users">
-                        No users found matching your filters
-                      </p>
-                    </div>
-                  )}
-                </div>
-              )}
-            </TabsContent>
-          </Tabs>
-        </div>
-
+  const userDialogs = (
+    <>
       {/* Ban/Activate Confirmation Dialog */}
       <AlertDialog open={!!confirmBanUser} onOpenChange={(open) => !open && setConfirmBanUser(null)}>
         <AlertDialogContent data-testid="dialog-confirm-ban">
@@ -834,6 +735,169 @@ export default function AdminUsers() {
         </DialogContent>
       </Dialog>
 
+    </>
+  );
+
+  // Phone layout (approved design, 6 Dec 2026)
+  if (isMobile) {
+    const roleTabs = [
+      { value: "all", label: "All", count: rolesCounts.all },
+      { value: "buyer", label: "Buyers", count: rolesCounts.buyer },
+      { value: "seller", label: "Sellers", count: rolesCounts.seller },
+      { value: "admin", label: "Admins", count: rolesCounts.admin },
+      { value: "agent", label: "Support agents", count: rolesCounts.agent },
+      { value: "pickup_agent", label: "Pickup agents", count: rolesCounts.pickup_agent },
+      ...(showInternalRiderFeatures ? [{ value: "rider", label: "Riders", count: rolesCounts.rider }] : []),
+    ];
+    const act = actionUser;
+    const sheetRow = (label: string, onClick: () => void, danger = false, sub?: string) => (
+      <ListRow title={<span style={{ color: danger ? "#B3261E" : undefined }}>{label}</span>} sub={sub} onClick={() => { setActionUser(null); onClick(); }} />
+    );
+    return (
+      <MobileSellerShell title="Users" testId="m-admin-users"
+        right={<button type="button" aria-label="Add user" onClick={() => navigate("/admin/users/create")} style={{ width: 44, height: 44, border: "none", background: "transparent", color: "inherit", display: "grid", placeItems: "center", cursor: "pointer" }}><Plus className="h-6 w-6" /></button>}>
+        <PhoneSearch value={searchQuery} onChange={setSearchQuery} placeholder="Search name, email or username" />
+        <Pills items={roleTabs} value={selectedRole} onChange={setSelectedRole} />
+        <Pills items={[{ value: "all", label: "Any status" }, { value: "active", label: "Active" }, { value: "inactive", label: "Off" }]} value={selectedStatus} onChange={setSelectedStatus} />
+        {isLoading ? <Spinner /> : filteredUsers.length === 0 ? <EmptyState icon={MI.store} title="No users found" text="Try another search or filter." /> : (
+          <div style={{ padding: "4px 24px 0" }}>
+            {filteredUsers.map((u, i) => (
+              <ListRow key={u.id} last={i === filteredUsers.length - 1} onClick={() => setActionUser(u)} testId={`m-user-${u.id}`}
+                lead={u.profileImage ? <Thumb src={u.profileImage} size={42} round /> : <Initial name={u.name || u.username} />}
+                title={u.name || u.username}
+                sub={`${getRoleDisplayName(u.role)} · ${u.email}`}
+                right={<StatusBadge tone={u.isActive ? "ok" : "no"}>{u.isActive ? "Active" : "Off"}</StatusBadge>} />
+            ))}
+          </div>
+        )}
+        <Sheet open={!!act} onClose={() => setActionUser(null)} title={act?.name || act?.username}>
+          {act && (
+            <>
+              <div style={{ fontSize: 13, color: "#6B6B6B", marginBottom: 6 }}>{getRoleDisplayName(act.role)} · joined {new Date(act.createdAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}</div>
+              {getUserDetailPath(act) && sheetRow("Open details", () => navigate(getUserDetailPath(act)!))}
+              {user?.role === "super_admin" && sheetRow("Edit details", () => navigate(`/admin/users/${act.id}/edit`))}
+              {user?.role === "super_admin" && sheetRow("Change role", () => { setUserToChangeRole(act); setTargetRole(act.role); setRoleDialogOpen(true); })}
+              {act.role === "seller" && sheetRow(act.isPremiumSeller ? "Remove premium seller" : "Make premium seller", () => togglePremiumMutation.mutate(act.id))}
+              {sheetRow("Send a message", () => navigate(`/admin/messages?userId=${act.id}`))}
+              {sheetRow("Voice call", () => void startJitsiCall(act, "voice"))}
+              {user?.role === "super_admin" && sheetRow("Reset password", () => { setResetPasswordTarget(act); setResetPasswordValue(""); setResetPasswordConfirm(""); }, false, "Sets a new password. Passwords are never shown.")}
+              {user?.role === "super_admin" && act.id !== user?.id && sheetRow(act.isActive ? "Deactivate account" : "Activate account", () => handleBanUser(act), act.isActive)}
+              {user?.role === "super_admin" && act.id !== user?.id && sheetRow("Delete permanently", () => handleDeleteUser(act), true)}
+            </>
+          )}
+        </Sheet>
+        {userDialogs}
+      </MobileSellerShell>
+    );
+  }
+
+  return (
+    <DashboardLayout role={user?.role as any} showBackButton>
+      <div className="p-8">
+          <div className="flex items-center gap-4 mb-6">
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={() => goBack()}
+              data-testid="button-back"
+            >
+              <ArrowLeft className="h-5 w-5" />
+            </Button>
+            <div className="flex-1">
+              <h1 className="text-3xl font-bold text-foreground" data-testid="heading-users">Users Management</h1>
+              <p className="text-muted-foreground mt-1">
+                {showInternalRiderFeatures ? "Manage platform users and roles" : "Manage platform users and non-rider roles"}
+              </p>
+            </div>
+            <div className="flex gap-2">
+              {user?.role === "super_admin" && (
+                <Button
+                  onClick={() => navigate("/admin/users/create")}
+                  data-testid="button-add-account"
+                  className="gap-2"
+                >
+                  <UserCog className="h-4 w-4" />
+                  Add an Account
+                </Button>
+              )}
+            </div>
+          </div>
+
+          <div className="mb-6 space-y-4">
+            <div className="flex gap-4">
+              <div className="relative flex-1">
+                <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                <Input
+                  placeholder="Search by name or email..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="pl-10"
+                  data-testid="input-search-users"
+                />
+              </div>
+              <Select value={selectedStatus} onValueChange={setSelectedStatus}>
+                <SelectTrigger className="w-48" data-testid="select-status-filter">
+                  <SelectValue placeholder="Filter by status" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All Status</SelectItem>
+                  <SelectItem value="active">Active Only</SelectItem>
+                  <SelectItem value="inactive">Inactive Only</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+
+          <Tabs value={selectedRole} onValueChange={setSelectedRole} className="w-full">
+            <TabsList className={`grid w-full mb-6 ${showInternalRiderFeatures ? "grid-cols-7" : "grid-cols-6"}`} data-testid="tabs-role-filter">
+              <TabsTrigger value="all" data-testid="tab-all">
+                All Users ({rolesCounts.all})
+              </TabsTrigger>
+              <TabsTrigger value="admin" data-testid="tab-admin">
+                Admins ({rolesCounts.admin})
+              </TabsTrigger>
+              <TabsTrigger value="seller" data-testid="tab-seller">
+                Sellers ({rolesCounts.seller})
+              </TabsTrigger>
+              <TabsTrigger value="buyer" data-testid="tab-buyer">
+                Buyers ({rolesCounts.buyer})
+              </TabsTrigger>
+              {showInternalRiderFeatures ? <TabsTrigger value="rider" data-testid="tab-rider">
+                Riders ({rolesCounts.rider})
+              </TabsTrigger> : null}
+              <TabsTrigger value="pickup_agent" data-testid="tab-pickup-agent">
+                Pickup Agents ({rolesCounts.pickup_agent})
+              </TabsTrigger>
+              <TabsTrigger value="agent" data-testid="tab-agent">
+                Customer Agents ({rolesCounts.agent})
+              </TabsTrigger>
+            </TabsList>
+
+            <TabsContent value={selectedRole}>
+              {isLoading ? (
+                <div className="flex justify-center py-12">
+                  <Loader2 className="h-8 w-8 animate-spin text-primary" />
+                </div>
+              ) : (
+                <div className="grid gap-4">
+                  {filteredUsers.map((userData) => (
+                    <UserCard key={userData.id} userData={userData} />
+                  ))}
+                  
+                  {filteredUsers.length === 0 && (
+                    <div className="text-center py-12">
+                      <p className="text-muted-foreground" data-testid="text-no-users">
+                        No users found matching your filters
+                      </p>
+                    </div>
+                  )}
+                </div>
+              )}
+            </TabsContent>
+          </Tabs>
+        </div>
+
+      {userDialogs}
     </DashboardLayout>
   );
 }

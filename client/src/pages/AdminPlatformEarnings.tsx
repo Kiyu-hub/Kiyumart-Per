@@ -1,4 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useMobileDevice } from "@/hooks/useMobileDevice";
+import { MobileSellerShell, Pills, Spinner, StatusBadge, SectionLabel } from "@/components/mobile/MobileSellerShell";
+import { ListRow, StatCards, Muted } from "@/components/mobile/AdminPhone";
 import { useQuery } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import DashboardLayout from "@/components/DashboardLayout";
@@ -129,6 +132,7 @@ export default function AdminPlatformEarnings() {
   const [datePreset, setDatePreset] = useState<DatePreset>("all");
   const [earningType, setEarningType] = useState("all");
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const { isMobile } = useMobileDevice();
   const normalizedFromDate = normalizeDateInput(fromDate);
   const normalizedToDate = normalizeDateInput(toDate);
 
@@ -444,6 +448,41 @@ export default function AdminPlatformEarnings() {
 
   if (authLoading || !isAuthenticated || (user?.role !== "admin" && user?.role !== "super_admin")) {
     return <PageLoadingState title="Loading finance access" description="Preparing the platform earnings workspace." />;
+  }
+
+  // Phone layout (approved design, 6 Dec 2026)
+  if (isMobile && !authLoading && isAuthenticated && (user?.role === "admin" || user?.role === "super_admin")) {
+    const typeName = (t: string) => ({ commission: "Commission", service_fee: "Processing fee", processing_fee: "Processing fee", promotion: "Promotion", promotion_fee: "Promotion", delivery_fee: "Delivery reserve" } as Record<string, string>)[String(t).toLowerCase()] || String(t).replace(/_/g, " ");
+    return (
+      <MobileSellerShell title="Platform Earnings" testId="m-admin-earnings">
+        <Pills items={[{ value: "7d", label: "7 days" }, { value: "30d", label: "30 days" }, { value: "90d", label: "90 days" }, { value: "all", label: "All time" }]}
+          value={["7d", "30d", "90d", "all"].includes(datePreset) ? datePreset : "all"} onChange={(v) => setDatePreset(v as DatePreset)} />
+        <Pills items={[{ value: "all", label: "All types" }, { value: "commission", label: "Commission" }, { value: "service_fee", label: "Processing fees" }, { value: "promotion", label: "Promotions" }]}
+          value={earningType} onChange={setEarningType} />
+        <StatCards items={[
+          { label: "Total earned", value: formatCurrency(stats.total), sub: "All time", icon: DollarSign },
+          { label: "Commission", value: formatCurrency(stats.commission), sub: "From seller sales", icon: Percent },
+          { label: "Processing fees", value: formatCurrency(stats.serviceFee), sub: "Paid by buyers", icon: Receipt },
+          { label: "Promotions", value: formatCurrency(stats.promotion), sub: "Paid by sellers", icon: Sparkles },
+        ]} />
+        <Muted>Top shop: {stats.topStoreName}{stats.topStoreValue ? ` · ${formatCurrency(stats.topStoreValue)}` : ""}</Muted>
+        <SectionLabel>Earnings ledger · {earningsArray.length}</SectionLabel>
+        <div style={{ padding: "0 24px" }}>
+          {earningsLoading ? <Spinner /> : earningsArray.length === 0 ? <div style={{ fontSize: 14, color: "#6B6B6B" }}>No earnings for this filter.</div> :
+            earningsArray.slice(0, 60).map((e2, i, arr) => {
+              const ref = getEntryReference(e2);
+              return <ListRow key={e2.id} last={i === arr.length - 1} title={typeName(e2.type)} sub={`${getResolvedStoreName(e2) || "KiyuMart"} · ${ref.title} · ${formatDate(e2.createdAt)}`} right={<span style={{ fontSize: 15, fontWeight: 700 }}>{formatCurrency(e2.amount)}</span>} />;
+            })}
+        </div>
+        <SectionLabel>Recent payments</SectionLabel>
+        <div style={{ padding: "0 24px" }}>
+          {(Array.isArray(transactions) ? transactions : []).slice(0, 20).map((t, i, arr) => (
+            <ListRow key={t.id} last={i === arr.length - 1} title={formatCurrency(t.amount)} sub={`${t.paymentProvider || "Paystack"} · ${formatDate(t.createdAt)}`}
+              right={<StatusBadge tone={String(t.status).toLowerCase() === "success" || String(t.status).toLowerCase() === "completed" ? "ok" : String(t.status).toLowerCase() === "failed" ? "no" : "wait"}>{String(t.status || "pending").replace(/_/g, " ")}</StatusBadge>} />
+          ))}
+        </div>
+      </MobileSellerShell>
+    );
   }
 
   if (summaryLoading && !summary) {

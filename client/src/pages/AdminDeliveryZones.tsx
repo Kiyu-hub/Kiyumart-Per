@@ -1,4 +1,7 @@
 import { useState, useEffect } from "react";
+import { useMobileDevice } from "@/hooks/useMobileDevice";
+import { MobileSellerShell, Spinner, EmptyState, StatusBadge, MI } from "@/components/mobile/MobileSellerShell";
+import { ListRow, StatRow, Muted } from "@/components/mobile/AdminPhone";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import DashboardLayout from "@/components/DashboardLayout";
@@ -108,6 +111,7 @@ export function AdminDeliveryZonesPage({
   const { toast } = useToast();
   const { formatPrice, currency } = useLanguage();
   const socket = useSocket();
+  const { isMobile } = useMobileDevice();
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [editingZone, setEditingZone] = useState<DeliveryZone | null>(null);
   const [selectedPickupAgentIds, setSelectedPickupAgentIds] = useState<string[]>([]);
@@ -448,24 +452,7 @@ export function AdminDeliveryZonesPage({
     );
   }
 
-  return (
-    <DashboardLayout role={user?.role as any}>
-      <div className="p-8">
-        <div className="mb-6 flex items-center justify-between">
-          <div>
-            <h1 className="text-3xl font-bold flex items-center gap-2" data-testid="heading-delivery-zones">
-              <MapPin className="h-8 w-8" />
-              {pageTitle}
-            </h1>
-            <p className="text-muted-foreground mt-2">
-              {pageDescription}
-            </p>
-          </div>
-          
-          <Button onClick={openCreateDialog} data-testid="button-add-zone">
-            <Plus className="h-4 w-4 mr-2" />
-            {isPickupStationPage ? "Add Pickup Station" : "Add Zone"}
-          </Button>
+  const zoneDialog = (
           <Dialog open={isDialogOpen} onOpenChange={(open) => {
             if (!open && (createZoneMutation.isPending || updateZoneMutation.isPending)) return;
             handleDialogOpenChange(open);
@@ -696,6 +683,12 @@ export function AdminDeliveryZonesPage({
                 </div>
 
                 <DialogFooter>
+                  {isMobile && editingZone && (
+                    <Button type="button" variant="ghost" className="text-destructive mr-auto" disabled={deleteZoneMutation.isPending}
+                      onClick={() => { if (window.confirm(`Delete ${isPickupStationPage ? "pickup station" : "delivery zone"} "${editingZone.name}"?`)) { deleteZoneMutation.mutate(editingZone.id); handleDialogOpenChange(false); } }}>
+                      Delete
+                    </Button>
+                  )}
                   <Button
                     type="button"
                     variant="outline"
@@ -723,6 +716,54 @@ export function AdminDeliveryZonesPage({
               </form>
             </DialogContent>
           </Dialog>
+  );
+
+  // Phone layout (approved design, 6 Dec 2026)
+  if (isMobile) {
+    const open = zones.filter((z) => z.isActive).length;
+    return (
+      <MobileSellerShell title={isPickupStationPage ? "Pickup Stations" : "Delivery Zones"} testId="m-admin-zones"
+        right={<button type="button" aria-label={isPickupStationPage ? "Add pickup station" : "Add zone"} onClick={openCreateDialog} style={{ width: 44, height: 44, border: "none", background: "transparent", color: "inherit", display: "grid", placeItems: "center", cursor: "pointer" }}><Plus className="h-6 w-6" /></button>}>
+        <StatRow items={[{ value: zones.length, label: isPickupStationPage ? "Stations" : "Zones" }, { value: open, label: "Active" }, { value: zones.length - open, label: "Off" }]} />
+        {isLoading ? <Spinner /> : zones.length === 0 ? <EmptyState icon={MI.store} title={isPickupStationPage ? "No pickup stations yet" : "No delivery zones yet"} text="Tap + to add one." /> : (
+          <div style={{ padding: "8px 24px 0" }}>
+            {zones.map((z, i) => {
+              const agents = isPickupStationPage ? getAssignedPickupAgents(z.id) : [];
+              return (
+                <ListRow key={z.id} last={i === zones.length - 1} onClick={() => openEditDialog(z)} testId={`m-zone-${z.id}`}
+                  lead={<span style={{ width: 40, height: 40, display: "grid", placeItems: "center", flexShrink: 0 }}><MapPin className="h-5 w-5" /></span>}
+                  title={z.name}
+                  sub={<>{z.city || z.region || (z.type === "region" ? "Region" : "City")}{isPickupStationPage ? ` · ${agents.length ? `Agent: ${agents.map((a) => a.name).join(", ")}` : "No agent yet"}` : ` · ${formatPrice(parseFloat(z.fee || "0"))}`}</>}
+                  right={<StatusBadge tone={z.isActive ? "ok" : "wait"}>{z.isActive ? "Active" : "Off"}</StatusBadge>} />
+              );
+            })}
+          </div>
+        )}
+        <Muted>Tap a {isPickupStationPage ? "station" : "zone"} to edit it{isPickupStationPage ? ", choose its pickup agents" : ""} or delete it.</Muted>
+        {zoneDialog}
+      </MobileSellerShell>
+    );
+  }
+
+  return (
+    <DashboardLayout role={user?.role as any}>
+      <div className="p-8">
+        <div className="mb-6 flex items-center justify-between">
+          <div>
+            <h1 className="text-3xl font-bold flex items-center gap-2" data-testid="heading-delivery-zones">
+              <MapPin className="h-8 w-8" />
+              {pageTitle}
+            </h1>
+            <p className="text-muted-foreground mt-2">
+              {pageDescription}
+            </p>
+          </div>
+          
+          <Button onClick={openCreateDialog} data-testid="button-add-zone">
+            <Plus className="h-4 w-4 mr-2" />
+            {isPickupStationPage ? "Add Pickup Station" : "Add Zone"}
+          </Button>
+          {zoneDialog}
         </div>
 
         <Card>

@@ -91,15 +91,15 @@ export default function AdminPlatformHealth() {
     if (data) setLastUpdated(new Date());
   }, [data]);
 
-  const dbOk = data?.database.status === "healthy";
-  const dbLatency = data?.database.latencyMs ?? 0;
+  const dbOk = data?.database?.status === "healthy";
+  const dbLatency = data?.database?.latencyMs ?? 0;
   const latencyStatus = dbLatency < 100 ? "ok" : dbLatency < 500 ? "warn" : "error";
   const paymentSuccessRate = data
-    ? data.payments.last24hTotal > 0
-      ? Math.round((data.payments.successful / data.payments.last24hTotal) * 100)
+    ? (data?.payments?.last24hTotal ?? 0) > 0
+      ? Math.round(((data?.payments?.successful ?? 0) / (data?.payments?.last24hTotal || 1)) * 100)
       : 100
     : 0;
-  const criticalErrors = data?.errors.criticalLast24h ?? 0;
+  const criticalErrors = data?.errors?.criticalLast24h ?? 0;
 
   return (
     <DashboardLayout role={user?.role === "super_admin" ? "super_admin" : "admin"}>
@@ -156,7 +156,7 @@ export default function AdminPlatformHealth() {
                     {(!dbOk || criticalErrors > 0) ? "Platform Issues Detected" : "All Systems Operational"}
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    {data?.uptime.label ? `Uptime: ${data.uptime.label}` : ""}
+                    {data?.uptime?.label ? `Uptime: ${data.uptime.label}` : ""}
                     {data?.timestamp ? ` · Last checked: ${new Date(data.timestamp).toLocaleTimeString()}` : ""}
                   </p>
                 </div>
@@ -175,21 +175,21 @@ export default function AdminPlatformHealth() {
               <MetricCard
                 icon={Wifi}
                 label="Active Socket Connections"
-                value={data?.sockets.activeConnections ?? 0}
+                value={data?.sockets?.activeConnections ?? 0}
                 sub="Real-time WebSocket clients"
                 status="ok"
               />
               <MetricCard
                 icon={Users}
                 label="Active Sessions (30m)"
-                value={data?.sessions.active30Min ?? 0}
+                value={data?.sessions?.active30Min ?? 0}
                 sub="Users active in last 30 minutes"
                 status={data ? "ok" : "ok"}
               />
               <MetricCard
                 icon={Clock}
                 label="Server Uptime"
-                value={data?.uptime.label ?? "—"}
+                value={data?.uptime?.label ?? "—"}
                 sub={`Node.js ${data?.nodeVersion ?? ""}`}
                 status="ok"
               />
@@ -199,17 +199,17 @@ export default function AdminPlatformHealth() {
               <MetricCard
                 icon={CreditCard}
                 label="Payments (Last 24h)"
-                value={data?.payments.last24hTotal ?? 0}
-                sub={`${data?.payments.successful ?? 0} succeeded · ${data?.payments.failed ?? 0} failed`}
+                value={data?.payments?.last24hTotal ?? 0}
+                sub={`${data?.payments?.successful ?? 0} succeeded · ${data?.payments?.failed ?? 0} failed`}
                 status={
-                  data?.payments.failed && data.payments.failed > 0 && paymentSuccessRate < 90 ? "warn" :
-                  data?.payments.failed && data.payments.failed > 5 ? "error" : "ok"
+                  data?.payments?.failed && data.payments.failed > 0 && paymentSuccessRate < 90 ? "warn" :
+                  data?.payments?.failed && data.payments.failed > 5 ? "error" : "ok"
                 }
               />
               <MetricCard
                 icon={CreditCard}
                 label="Revenue (Last 24h)"
-                value={`GHS ${(data?.payments.totalRevenue24h ?? 0).toLocaleString("en-GH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
+                value={`GHS ${(data?.payments?.totalRevenue24h ?? 0).toLocaleString("en-GH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
                 sub={`${paymentSuccessRate}% payment success rate`}
                 status="ok"
               />
@@ -217,7 +217,7 @@ export default function AdminPlatformHealth() {
                 icon={AlertTriangle}
                 label="Critical Errors (24h)"
                 value={criticalErrors}
-                sub={data?.errors.monitoringAvailable ? "From system activity log" : "Activity log unavailable"}
+                sub={data?.errors?.monitoringAvailable ? "From system activity log" : "Activity log unavailable"}
                 status={criticalErrors === 0 ? "ok" : criticalErrors < 5 ? "warn" : "error"}
               />
               <MetricCard
@@ -241,15 +241,15 @@ export default function AdminPlatformHealth() {
               <CardContent>
                 <div className="grid gap-4 sm:grid-cols-3">
                   <div className="rounded-xl border bg-muted/30 p-4 text-center">
-                    <p className="text-3xl font-bold text-emerald-600">{data?.payments.successful ?? 0}</p>
+                    <p className="text-3xl font-bold text-emerald-600">{data?.payments?.successful ?? 0}</p>
                     <p className="text-sm text-muted-foreground mt-1">Successful</p>
                   </div>
                   <div className="rounded-xl border bg-muted/30 p-4 text-center">
-                    <p className="text-3xl font-bold text-destructive">{data?.payments.failed ?? 0}</p>
+                    <p className="text-3xl font-bold text-destructive">{data?.payments?.failed ?? 0}</p>
                     <p className="text-sm text-muted-foreground mt-1">Failed</p>
                   </div>
                   <div className="rounded-xl border bg-muted/30 p-4 text-center">
-                    <p className="text-3xl font-bold">{data?.payments.last24hTotal ?? 0}</p>
+                    <p className="text-3xl font-bold">{data?.payments?.last24hTotal ?? 0}</p>
                     <p className="text-sm text-muted-foreground mt-1">Total Attempts</p>
                   </div>
                 </div>
@@ -271,12 +271,12 @@ export default function AdminPlatformHealth() {
               <CardContent>
                 <div className="grid gap-3 sm:grid-cols-2">
                   {[
-                    { label: "Database Status", value: data?.database.status ?? "—", ok: dbOk },
-                    { label: "DB Response Time", value: `${data?.database.latencyMs ?? 0}ms`, ok: dbLatency < 300 },
-                    { label: "Socket.IO Connections", value: String(data?.sockets.activeConnections ?? 0), ok: true },
+                    { label: "Database Status", value: data?.database?.status ?? "—", ok: dbOk },
+                    { label: "DB Response Time", value: `${data?.database?.latencyMs ?? 0}ms`, ok: dbLatency < 300 },
+                    { label: "Socket.IO Connections", value: String(data?.sockets?.activeConnections ?? 0), ok: true },
                     { label: "Node.js Version", value: data?.nodeVersion ?? "—", ok: true },
                     { label: "Process Memory (RSS)", value: `${data?.memoryMb ?? 0} MB`, ok: (data?.memoryMb ?? 0) < 512 },
-                    { label: "Server Uptime", value: data?.uptime.label ?? "—", ok: true },
+                    { label: "Server Uptime", value: data?.uptime?.label ?? "—", ok: true },
                   ].map(({ label, value, ok }) => (
                     <div key={label} className="flex items-center justify-between rounded-lg border border-border/60 px-4 py-3">
                       <div className="flex items-center gap-2">

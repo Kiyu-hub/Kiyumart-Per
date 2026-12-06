@@ -1,4 +1,6 @@
 import { useState, useEffect, useRef } from "react";
+import { useMobileDevice } from "@/hooks/useMobileDevice";
+import { VerifyPickupView } from "@/pages/SellerVerifyPickup";
 import { displayOrderNumber } from "@/lib/orderNumber";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import DashboardLayout from "@/components/DashboardLayout";
@@ -36,6 +38,7 @@ export default function AdminPickupVerifyPage() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const isSuperAdmin = user?.role === "super_admin";
+  const { isMobile } = useMobileDevice();
 
   const [orderSearch, setOrderSearch] = useState("");
   const [foundOrder, setFoundOrder] = useState<OrderLookup | null>(null);
@@ -156,6 +159,9 @@ export default function AdminPickupVerifyPage() {
   };
 
   const isAlreadyVerified = foundOrder?.status === "completed";
+
+  // Phone layout (approved design, 6 Dec 2026): scan or type, the code finds the order.
+  if (isMobile && (user?.role === "admin" || user?.role === "super_admin")) return <VerifyPickupView staff />;
 
   return (
     <DashboardLayout role={user?.role as any}>

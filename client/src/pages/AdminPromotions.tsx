@@ -1,4 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
+import { useMobileDevice } from "@/hooks/useMobileDevice";
+import { MobileSellerShell, Pills, EmptyState, StatusBadge, SectionLabel, MI, type BadgeTone } from "@/components/mobile/MobileSellerShell";
+import { ListRow, Sheet, SmallButton, ghs } from "@/components/mobile/AdminPhone";
 import { useLocation } from "wouter";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import DashboardLayout from "@/components/DashboardLayout";
@@ -206,6 +209,9 @@ export default function AdminPromotions() {
   const [editingPricingId, setEditingPricingId] = useState<number | null>(null);
 
   const [workspaceSection, setWorkspaceSection] = useState<WorkspaceSection>("processing");
+  const { isMobile } = useMobileDevice();
+  const [phoneSection, setPhoneSection] = useState<WorkspaceSection>("processing");
+  const [phoneSheet, setPhoneSheet] = useState<"pricing" | "create" | null>(null);
   const [previewApp, setPreviewApp] = useState<PromotionApplicationRow | null>(null);
 
   // Banner designer state
@@ -493,6 +499,558 @@ export default function AdminPromotions() {
 
   const sectionItems = getSectionContent();
   const isApplicationSection = ["processing", "pending_payment", "rejected"].includes(workspaceSection);
+
+  const pricingCard = (
+        <Card className="border-border/70">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Tag className="h-5 w-5" />
+              Promotion Pricing
+            </CardTitle>
+            <CardDescription>
+              Configure what sellers pay for each promotion duration. Prices apply immediately to new applications.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-5">
+            <div className="grid gap-4 md:grid-cols-4">
+              <div className="space-y-1.5">
+                <label className="text-sm font-medium">Type</label>
+                <Select value={pricingType} onValueChange={(v) => setPricingType(v as PromotionKind)} disabled={!!editingPricingId}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="store">Store</SelectItem>
+                    <SelectItem value="product">Product</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-sm font-medium">Duration Unit</label>
+                <Select value={pricingDurationType} onValueChange={(v) => setPricingDurationType(v as DurationUnit)} disabled={!!editingPricingId}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="hour">Per Hour</SelectItem>
+                    <SelectItem value="day">Per Day</SelectItem>
+                    <SelectItem value="week">Per Week</SelectItem>
+                    <SelectItem value="month">Per Month</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-sm font-medium">Duration</label>
+                <Input type="number" min={1} value={pricingDuration} disabled={!!editingPricingId}
+                  onChange={(e) => setPricingDuration(Math.max(1, Number(e.target.value) || 1))} />
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-sm font-medium">Price (GHS)</label>
+                <Input value={pricingAmount} onChange={(e) => setPricingAmount(e.target.value)} placeholder="e.g. 10.00" />
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2">
+              {editingPricingId && (
+                <Button variant="outline" onClick={() => { setEditingPricingId(null); setPricingAmount(""); }}>Cancel</Button>
+              )}
+              <Button
+                onClick={() => {
+                  if (editingPricingId) { updatePricing.mutate({ id: editingPricingId, price: pricingAmount }); return; }
+                  createPricing.mutate({ type: pricingType, durationType: pricingDurationType, duration: pricingDuration, price: pricingAmount });
+                }}
+                disabled={!pricingAmount.trim() || createPricing.isPending || updatePricing.isPending}
+              >
+                {createPricing.isPending || updatePricing.isPending
+                  ? <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  : editingPricingId ? <Pencil className="mr-2 h-4 w-4" /> : <Plus className="mr-2 h-4 w-4" />}
+                {editingPricingId ? "Update Pricing" : "Save Pricing"}
+              </Button>
+            </div>
+
+            <div className="overflow-x-auto rounded-xl border border-border/60">
+              <Table>
+                <TableHeader>
+                  <TableRow className="bg-muted/40">
+                    <TableHead>Type</TableHead>
+                    <TableHead>Unit</TableHead>
+                    <TableHead>Duration</TableHead>
+                    <TableHead>Price</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead className="text-right">Actions</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {promotionPricing.map((row) => (
+                    <TableRow key={row.id}>
+                      <TableCell className="capitalize">{row.type}</TableCell>
+                      <TableCell>Per {row.durationType.charAt(0).toUpperCase() + row.durationType.slice(1)}</TableCell>
+                      <TableCell>{row.duration}</TableCell>
+                      <TableCell className="font-medium">GHS {row.price}</TableCell>
+                      <TableCell>
+                        <Badge variant={row.isActive ? "default" : "secondary"} className="text-xs">
+                          {row.isActive ? "Active" : "Inactive"}
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <div className="flex justify-end gap-2">
+                          <Button variant="outline" size="sm" onClick={() => {
+                            setEditingPricingId(row.id);
+                            setPricingType(row.type);
+                            setPricingDurationType(row.durationType);
+                            setPricingDuration(Number(row.duration) || 1);
+                            setPricingAmount(String(row.price || ""));
+                          }}>
+                            <Pencil className="h-3.5 w-3.5" />
+                          </Button>
+                          <Button variant="outline" size="sm" onClick={() => updatePricing.mutate({ id: row.id, isActive: !row.isActive })} disabled={updatePricing.isPending}>
+                            {row.isActive ? "Disable" : "Enable"}
+                          </Button>
+                          <Button variant="ghost" size="sm" onClick={() => deletePricing.mutate(row.id)} disabled={deletePricing.isPending}>
+                            <Trash2 className="h-3.5 w-3.5 text-destructive" />
+                          </Button>
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                  {promotionPricing.length === 0 && (
+                    <TableRow>
+                      <TableCell colSpan={6} className="py-8 text-center text-muted-foreground">
+                        No promotion pricing configured yet.
+                      </TableCell>
+                    </TableRow>
+                  )}
+                </TableBody>
+              </Table>
+            </div>
+          </CardContent>
+        </Card>
+  );
+  const createCard = (
+        <Card className="border-border/70">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Rocket className="h-5 w-5" />
+              Create Promotion Directly
+            </CardTitle>
+            <CardDescription>
+              Manually launch a campaign for any store or product without going through the seller payment flow.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-5">
+            <div className="flex gap-3 max-w-md">
+              <Button variant={type === "store" ? "default" : "outline"} onClick={() => { setType("store"); setProductIds([]); }} className="flex-1 justify-start">
+                <Store className="mr-2 h-4 w-4" /> Store Promotion
+              </Button>
+              <Button variant={type === "product" ? "default" : "outline"} onClick={() => { setType("product"); setStoreId(null); }} className="flex-1 justify-start">
+                <ShoppingBag className="mr-2 h-4 w-4" /> Product Promotion
+              </Button>
+            </div>
+
+            {type === "store" ? (
+              <div className="space-y-1.5 max-w-md">
+                <label className="text-sm font-medium">Select Store *</label>
+                <Select value={storeId || ""} onValueChange={(v) => setStoreId(v || null)}>
+                  <SelectTrigger><SelectValue placeholder="Choose a store" /></SelectTrigger>
+                  <SelectContent>
+                    {stores.map((s: any) => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </div>
+            ) : (
+              <div className="space-y-4 rounded-2xl border border-border/60 bg-muted/20 p-4 max-w-2xl">
+                <div className="space-y-1.5">
+                  <label className="text-sm font-medium">Select Seller *</label>
+                  <Select value={sellerId || ""} onValueChange={(v) => setSellerId(v || null)}>
+                    <SelectTrigger><SelectValue placeholder="Choose a seller" /></SelectTrigger>
+                    <SelectContent>
+                      {sellers.map((s: any) => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-1.5">
+                  <label className="text-sm font-medium">Product(s) *</label>
+                  <div className="flex gap-2 items-end">
+                    <div className="flex-1">
+                      <ProductAutocomplete sellerId={sellerId} value={productId} onChange={(v: any) => setProductId(v)} />
+                    </div>
+                    <Button size="sm" onClick={async () => {
+                      if (!productId) return;
+                      try {
+                        const r = await fetch(`/api/products/${productId}`);
+                        const j = r.ok ? await r.json() : null;
+                        setProductLabels((pl) => ({ ...pl, [productId]: j?.name || productId }));
+                      } catch { /* ignore */ }
+                      setProductIds((prev) => Array.from(new Set([...prev, productId])));
+                      setProductId(null);
+                    }} disabled={!productId}>Add</Button>
+                  </div>
+                  {productIds.length > 0 && (
+                    <div className="flex flex-wrap gap-2 rounded-xl border border-border/60 bg-background/60 p-3">
+                      {productIds.map((pid) => (
+                        <Badge key={pid} variant="secondary" className="cursor-pointer">
+                          {productLabels[pid] || pid}
+                          <button type="button" onClick={() => setProductIds((p) => p.filter((x) => x !== pid))} className="ml-2 text-xs">×</button>
+                        </Badge>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 max-w-2xl">
+              <div className="space-y-1.5">
+                <label className="text-sm font-medium">Duration (hours) *</label>
+                <Input type="number" min={1} value={duration} onChange={(e) => setDuration(Number(e.target.value))} />
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-sm font-medium">Title</label>
+                <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g., Weekend Spotlight" />
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-sm font-medium">Description</label>
+                <Input value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Short campaign description" />
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-sm font-medium">CTA Text</label>
+                <Input value={ctaText} onChange={(e) => setCtaText(e.target.value)} placeholder="e.g., Shop now" />
+              </div>
+              <div className="space-y-1.5 md:col-span-2">
+                <label className="text-sm font-medium">CTA URL (optional)</label>
+                <Input value={ctaUrl} onChange={(e) => setCtaUrl(e.target.value)} placeholder="Leave empty to auto-link to the store or product" />
+              </div>
+              <div className="space-y-1.5 md:col-span-2">
+                <label className="text-sm font-medium">Placement *</label>
+                <Select value={adDisplaySection} onValueChange={(v) => setAdDisplaySection(v as "homepage" | "banner")}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="homepage">Featured Section (Homepage grid)</SelectItem>
+                    <SelectItem value="banner">Spotlight Banner (Top carousel)</SelectItem>
+                  </SelectContent>
+                </Select>
+                <p className="text-xs text-muted-foreground">
+                  {adDisplaySection === "homepage"
+                    ? "Appears in the featured items grid on the homepage."
+                    : "Full-width banner at the top of the carousel — maximum visibility."}
+                </p>
+              </div>
+            </div>
+
+            <div className="rounded-2xl border border-dashed border-border/60 bg-muted/20 p-4 max-w-2xl">
+              <div className="flex items-start gap-3 mb-3">
+                <div className="rounded-xl bg-primary/10 p-2 text-primary"><ImagePlus className="h-5 w-5" /></div>
+                <div>
+                  <p className="font-medium text-sm">Promotion Image</p>
+                  <p className="text-xs text-muted-foreground mt-0.5">Upload campaign artwork, or leave empty to use the store/product image automatically.</p>
+                </div>
+              </div>
+              <label className="flex items-center justify-center w-full px-4 py-5 border-2 border-dashed rounded-xl cursor-pointer hover:border-primary transition-colors bg-background/50">
+                <div className="text-center">
+                  <Upload className="h-5 w-5 mx-auto mb-1.5 text-muted-foreground" />
+                  <span className="text-sm font-medium">{uploading ? "Uploading…" : "Click to upload"}</span>
+                  <p className="text-xs text-muted-foreground">PNG, JPG, GIF up to 5MB</p>
+                </div>
+                <input type="file" accept="image/*" onChange={(e) => e.target.files?.[0] && handleImageUpload(e.target.files[0])} disabled={uploading} className="hidden" />
+              </label>
+              {imageUrl && (
+                <div className="mt-3 relative inline-block">
+                  <img src={imageUrl} alt="Promotion" className="h-28 w-auto rounded-xl border shadow-sm" />
+                  <button onClick={() => setImageUrl("")} className="absolute -top-2 -right-2 bg-destructive text-destructive-foreground rounded-full w-5 h-5 flex items-center justify-center text-xs shadow">×</button>
+                </div>
+              )}
+            </div>
+
+            <Button onClick={handleCreate} disabled={createPromotion.isPending} size="lg">
+              {createPromotion.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Plus className="mr-2 h-4 w-4" />}
+              {createPromotion.isPending ? "Creating…" : "Create Promotion"}
+            </Button>
+          </CardContent>
+        </Card>
+  );
+  const promoDialogs = (
+    <>
+      {/* ── Preview Placement Dialog ─────────────────────── */}
+      <Dialog open={!!previewApp} onOpenChange={(open) => { if (!open) setPreviewApp(null); }}>
+        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Eye className="h-5 w-5" />
+              Promotion Preview
+            </DialogTitle>
+            <DialogDescription>
+              See exactly how this promotion will appear and where it will be placed in the queue.
+            </DialogDescription>
+          </DialogHeader>
+
+          {previewApp && (() => {
+            const queuePos = getQueuePosition(previewApp);
+            const isBanner = previewApp.displaySection === "banner";
+
+            return (
+              <div className="space-y-5 mt-2">
+
+                {/* Placement + queue position tiles */}
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="rounded-xl border border-border/60 bg-muted/30 p-4">
+                    <p className="text-xs text-muted-foreground uppercase tracking-wide mb-1">Placement</p>
+                    <p className="font-semibold text-foreground">{isBanner ? "Spotlight Banner" : "Featured Section"}</p>
+                    <p className="text-xs text-muted-foreground mt-0.5">{isBanner ? "Full-width banner at top of homepage" : "Product/store card in featured grid"}</p>
+                  </div>
+                  <div className={`rounded-xl border p-4 ${queuePos === 0 ? "border-emerald-300 bg-emerald-50 dark:bg-emerald-900/20" : "border-amber-300 bg-amber-50 dark:bg-amber-900/20"}`}>
+                    <p className="text-xs text-muted-foreground uppercase tracking-wide mb-1">Queue Position</p>
+                    <p className={`text-3xl font-bold ${queuePos === 0 ? "text-emerald-600 dark:text-emerald-400" : "text-amber-600 dark:text-amber-400"}`}>#{queuePos}</p>
+                    <p className="text-xs text-muted-foreground mt-0.5">{queuePos === 0 ? "First in this slot — goes live immediately" : `After ${queuePos} active promotion${queuePos > 1 ? "s" : ""}`}</p>
+                  </div>
+                </div>
+
+                <Separator />
+
+                {/* Visual mockup */}
+                <div>
+                  <p className="text-sm font-semibold text-foreground mb-3 flex items-center gap-2">
+                    <Sparkles className="h-4 w-4 text-primary" />
+                    Visual Mockup
+                  </p>
+                  {isBanner ? (
+                    <div className="rounded-xl overflow-hidden border border-border/60">
+                      <div className="bg-gradient-to-r from-emerald-600 via-emerald-500 to-teal-500 p-6 text-white relative">
+                        <div className="absolute top-3 right-3">
+                          <Badge className="bg-white/20 text-white text-xs border-0">Sponsored</Badge>
+                        </div>
+                        <p className="text-xs uppercase tracking-widest opacity-75 mb-1">Featured Promotion</p>
+                        <h3 className="text-xl font-bold mb-1">{previewApp.targetName}</h3>
+                        {previewApp.seller?.name && (
+                          <p className="text-sm opacity-80">by {previewApp.storeName || previewApp.seller.name}</p>
+                        )}
+                        {previewApp.sellerNote && (
+                          <p className="text-sm mt-2 opacity-80 italic">"{previewApp.sellerNote}"</p>
+                        )}
+                        <div className="mt-4">
+                          <span className="inline-flex items-center gap-1.5 bg-white text-emerald-700 font-semibold rounded-full px-4 py-1.5 text-sm">
+                            Shop now <ArrowRight className="h-3.5 w-3.5" />
+                          </span>
+                        </div>
+                        <div className="absolute bottom-2 right-4 text-xs text-white/50">Position #{queuePos} in banner queue</div>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="bg-muted/30 rounded-xl p-4 border border-border/60">
+                      <p className="text-xs text-muted-foreground mb-3">Featured grid — homepage (position #{queuePos}):</p>
+                      <div className="flex gap-3 overflow-x-auto pb-2">
+                        {Array.from({ length: Math.min(queuePos, 3) }).map((_, i) => (
+                          <div key={i} className="shrink-0 w-[140px] h-[170px] rounded-xl border-2 border-dashed border-border/50 bg-background/60 flex items-center justify-center">
+                            <div className="text-center">
+                              <p className="text-2xl font-bold text-muted-foreground/30">#{i}</p>
+                              <p className="text-xs text-muted-foreground/30">Active</p>
+                            </div>
+                          </div>
+                        ))}
+                        {/* This promotion's card */}
+                        <div className="shrink-0 w-[140px] rounded-xl border-2 border-primary bg-background shadow-lg shadow-primary/10 relative overflow-hidden">
+                          <div className="h-[90px] bg-gradient-to-br from-primary/20 to-primary/5 flex items-center justify-center">
+                            <div className="text-4xl">{previewApp.type === "store" ? "🏪" : "📦"}</div>
+                          </div>
+                          <div className="p-2.5">
+                            <div className="flex items-center gap-1 mb-1">
+                              <Badge className="text-[10px] px-1.5 py-0 h-4 bg-primary/10 text-primary border-0">Featured</Badge>
+                              <span className="text-[10px] text-muted-foreground ml-auto">#{queuePos}</span>
+                            </div>
+                            <p className="text-xs font-semibold text-foreground truncate">{previewApp.targetName}</p>
+                            {previewApp.seller?.name && (
+                              <p className="text-[10px] text-muted-foreground truncate">{previewApp.storeName || previewApp.seller.name}</p>
+                            )}
+                          </div>
+                          <div className="absolute top-2 left-2 w-2 h-2 bg-primary rounded-full animate-pulse" />
+                        </div>
+                        {queuePos > 3 && (
+                          <div className="shrink-0 flex items-center text-muted-foreground text-sm pl-2">+{queuePos - 3} more</div>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                <Separator />
+
+                {/* Details grid */}
+                <div>
+                  <p className="text-sm font-semibold text-foreground mb-3">Application Details</p>
+                  <div className="grid grid-cols-2 gap-3 text-sm">
+                    <div className="rounded-lg border border-border/60 bg-muted/20 px-3 py-2">
+                      <p className="text-xs text-muted-foreground">Seller</p>
+                      <p className="font-medium text-foreground mt-0.5">{previewApp.seller?.name || previewApp.seller?.email || "Unknown"}</p>
+                    </div>
+                    <div className="rounded-lg border border-border/60 bg-muted/20 px-3 py-2">
+                      <p className="text-xs text-muted-foreground">Package</p>
+                      <p className="font-medium text-foreground mt-0.5">{formatDurationLabel(previewApp.durationType, previewApp.duration)}</p>
+                    </div>
+                    <div className="rounded-lg border border-border/60 bg-muted/20 px-3 py-2">
+                      <p className="text-xs text-muted-foreground">Amount Paid</p>
+                      <p className="font-medium text-foreground mt-0.5">GHS {previewApp.totalPrice}</p>
+                    </div>
+                    <div className="rounded-lg border border-border/60 bg-muted/20 px-3 py-2">
+                      <p className="text-xs text-muted-foreground">Target</p>
+                      <p className="font-medium text-foreground mt-0.5 truncate">{previewApp.targetName}</p>
+                    </div>
+                    {previewApp.seller?.phone && (
+                      <div className="rounded-lg border border-border/60 bg-muted/20 px-3 py-2">
+                        <p className="text-xs text-muted-foreground">Seller Phone</p>
+                        <p className="font-medium text-foreground mt-0.5">{previewApp.seller.phone}</p>
+                      </div>
+                    )}
+                    {previewApp.paymentConfirmedAt && (
+                      <div className="rounded-lg border border-border/60 bg-muted/20 px-3 py-2">
+                        <p className="text-xs text-muted-foreground">Paid At</p>
+                        <p className="font-medium text-foreground mt-0.5">{formatDate(previewApp.paymentConfirmedAt)}</p>
+                      </div>
+                    )}
+                  </div>
+                  {previewApp.sellerNote && (
+                    <div className="mt-3 rounded-lg border border-border/60 bg-muted/40 px-3 py-2">
+                      <p className="text-xs text-muted-foreground">Seller Note</p>
+                      <p className="text-sm text-foreground mt-0.5">"{previewApp.sellerNote}"</p>
+                    </div>
+                  )}
+                </div>
+
+                {/* Action buttons */}
+                <div className="flex gap-3 justify-end pt-2 border-t border-border/60">
+                  <Button variant="outline" onClick={() => setPreviewApp(null)}>Close Preview</Button>
+                  {isSuperAdmin && (
+                    <Button
+                      onClick={() => {
+                        if (previewApp.displaySection === "banner") {
+                          setBannerEditorApp(previewApp);
+                          setBannerEditorOpen(true);
+                          setPreviewApp(null);
+                        } else {
+                          approvePromotionApplication.mutate({ id: previewApp.id });
+                        }
+                      }}
+                      disabled={approvePromotionApplication.isPending}
+                      className="gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white border-0"
+                    >
+                      {approvePromotionApplication.isPending ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : previewApp.displaySection === "banner" ? (
+                        <Paintbrush className="h-4 w-4" />
+                      ) : (
+                        <Rocket className="h-4 w-4" />
+                      )}
+                      {previewApp.displaySection === "banner" ? "Design & Activate" : "Approve & Activate"}
+                    </Button>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
+        </DialogContent>
+      </Dialog>
+
+      {/* Banner Designer — approve flow */}
+      <BannerEditor
+        open={bannerEditorOpen}
+        onOpenChange={(open) => {
+          setBannerEditorOpen(open);
+          if (!open) setBannerEditorApp(null);
+        }}
+        targetName={bannerEditorApp?.targetName || ""}
+        onSave={handleBannerEditorSave}
+        isSaving={approvePromotionApplication.isPending}
+        saveLabel="Save Design & Activate"
+      />
+
+      {/* Banner Designer — edit live banner */}
+      <BannerEditor
+        open={!!editingBannerPromoId}
+        onOpenChange={(open) => {
+          if (!open) {
+            setEditingBannerPromoId(null);
+            setEditingBannerConfig(null);
+          }
+        }}
+        targetName={
+          editingBannerPromoId
+            ? (sectionItems as any[]).find((p: any) => p.id === editingBannerPromoId)?.store?.name ||
+              (sectionItems as any[]).find((p: any) => p.id === editingBannerPromoId)?.product?.name ||
+              "Banner"
+            : ""
+        }
+        initialConfig={editingBannerConfig}
+        onSave={(config) => {
+          if (editingBannerPromoId) {
+            updateBannerConfig.mutate({ id: editingBannerPromoId, bannerConfig: config });
+          }
+        }}
+        isSaving={updateBannerConfig.isPending}
+        saveLabel="Update Banner Design"
+      />
+
+    </>
+  );
+
+  // Phone layout (approved design, 6 Dec 2026)
+  if (isMobile) {
+    const appRow = (app: PromotionApplicationRow, i: number, n: number, actions: React.ReactNode, tone: BadgeTone, label: string) => (
+      <div key={app.id} style={{ padding: "14px 0", borderBottom: i === n - 1 ? "none" : "1px solid rgba(127,127,127,.18)" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}><span style={{ fontSize: 15, fontWeight: 600 }}>{app.targetName}</span><StatusBadge tone={tone}>{label}</StatusBadge></div>
+        <div style={{ fontSize: 13, color: "#6B6B6B", marginTop: 3 }}>
+          {app.type === "store" ? "Shop" : `${app.storeName || "Product"}`} · {app.displaySection === "banner" ? "Spotlight banner" : "Featured section"} · {formatDurationLabel(app.durationType, app.duration)} · {ghs(app.totalPrice)}
+        </div>
+        {actions && <div style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap" }}>{actions}</div>}
+      </div>
+    );
+    const promoRow = (promo: any, i: number, n: number, live: boolean) => (
+      <div key={promo.id} style={{ padding: "14px 0", borderBottom: i === n - 1 ? "none" : "1px solid rgba(127,127,127,.18)" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}><span style={{ fontSize: 15, fontWeight: 600 }}>{promo.title || promo.targetName || (promo.type === "store" ? "Shop promotion" : "Product promotion")}</span><StatusBadge tone={live ? "ok" : "wait"}>{live ? "Live" : getPromotionStatus(promo) === "scheduled" ? "Scheduled" : "Ended"}</StatusBadge></div>
+        <div style={{ fontSize: 13, color: "#6B6B6B", marginTop: 3 }}>{promo.displaySection === "banner" ? "Spotlight banner" : "Featured section"}{promo.endAt ? ` · ends ${formatDate(promo.endAt)}` : ""}</div>
+        {live && <div style={{ marginTop: 10, display: "flex", gap: 8 }}>
+          {promo.displaySection === "banner" && <SmallButton onClick={() => handleEditBannerDesign(promo)}>Edit banner</SmallButton>}
+          <SmallButton tone="danger" disabled={expirePromotion.isPending} onClick={() => { if (window.confirm("End this promotion now?")) expirePromotion.mutate(promo.id); }}>End now</SmallButton>
+        </div>}
+      </div>
+    );
+    const sec = phoneSection;
+    return (
+      <MobileSellerShell title="Promotions" testId="m-admin-promotions">
+        <Pills items={[
+          { value: "processing", label: "To approve", count: processingApps.length },
+          { value: "active", label: "Live", count: activePromotions.length },
+          { value: "pending_payment", label: "Awaiting payment", count: pendingPaymentApps.length },
+          { value: "scheduled", label: "Scheduled", count: scheduledPromotions.length },
+          { value: "expired", label: "Ended", count: expiredPromotions.length },
+          { value: "rejected", label: "Rejected", count: rejectedApps.length },
+        ]} value={sec} onChange={(v) => setPhoneSection(v as WorkspaceSection)} />
+        <div style={{ padding: "4px 24px 0" }}>
+          {sec === "processing" && (processingApps.length === 0 ? <EmptyState icon={MI.tag} title="Nothing to approve" text="Paid promotions waiting for approval show here." /> :
+            processingApps.map((a, i) => appRow(a, i, processingApps.length, <>
+              <SmallButton tone="teal" disabled={approvePromotionApplication.isPending} onClick={() => handleApproveClick(a)}>Approve</SmallButton>
+              <SmallButton onClick={() => setPreviewApp(a)}>Preview</SmallButton>
+              <SmallButton tone="danger" disabled={rejectPromotionApplication.isPending} onClick={() => rejectPromotionApplication.mutate(a.id)}>Reject</SmallButton>
+            </>, "info", "Paid")))}
+          {sec === "pending_payment" && (pendingPaymentApps.length === 0 ? <EmptyState icon={MI.tag} title="No unpaid requests" text="Requests waiting for the seller to pay show here." /> :
+            pendingPaymentApps.map((a, i) => appRow(a, i, pendingPaymentApps.length, <>
+              <SmallButton onClick={() => confirmPromotionPayment.mutate(a.id)} disabled={confirmPromotionPayment.isPending}>Mark as paid</SmallButton>
+              <SmallButton tone="danger" onClick={() => rejectPromotionApplication.mutate(a.id)}>Reject</SmallButton>
+            </>, "wait", "Not paid")))}
+          {sec === "rejected" && (rejectedApps.length === 0 ? <EmptyState icon={MI.tag} title="None rejected" /> : rejectedApps.map((a, i) => appRow(a, i, rejectedApps.length, null, "no", "Rejected")))}
+          {sec === "active" && (activePromotions.length === 0 ? <EmptyState icon={MI.megaphone} title="Nothing live" text="Approved promotions show here while they run." /> : activePromotions.map((p: any, i: number) => promoRow(p, i, activePromotions.length, true)))}
+          {sec === "scheduled" && (scheduledPromotions.length === 0 ? <EmptyState icon={MI.megaphone} title="Nothing scheduled" /> : scheduledPromotions.map((p: any, i: number) => promoRow(p, i, scheduledPromotions.length, false)))}
+          {sec === "expired" && (expiredPromotions.length === 0 ? <EmptyState icon={MI.megaphone} title="Nothing ended yet" /> : <>
+            {expiredPromotions.map((p: any, i: number) => promoRow(p, i, expiredPromotions.length, false))}
+            <div style={{ marginTop: 12 }}><SmallButton tone="danger" disabled={resetExpiredPromotions.isPending} onClick={() => { if (window.confirm("Clear all ended promotions?")) resetExpiredPromotions.mutate(); }}>Clear ended promotions</SmallButton></div>
+          </>)}
+        </div>
+        <SectionLabel>Price list and KiyuMart promotions</SectionLabel>
+        <div style={{ padding: "0 24px" }}>
+          <ListRow lead={<Tag className="h-5 w-5" />} title="Price list" sub={`${promotionPricing.length} prices · sellers see these`} onClick={() => setPhoneSheet("pricing")} right={<span style={{ color: "#8A8A8A" }}>›</span>} />
+          <ListRow last lead={<Rocket className="h-5 w-5" />} title="Make a KiyuMart promotion" sub="Feature any shop or product without payment" onClick={() => setPhoneSheet("create")} right={<span style={{ color: "#8A8A8A" }}>›</span>} />
+        </div>
+        <Sheet open={phoneSheet === "pricing"} onClose={() => setPhoneSheet(null)}>
+          <div style={{ overflowX: "auto" }}>{pricingCard}</div>
+        </Sheet>
+        <Sheet open={phoneSheet === "create"} onClose={() => setPhoneSheet(null)}>{createCard}</Sheet>
+        {promoDialogs}
+      </MobileSellerShell>
+    );
+  }
 
   return (
     <DashboardLayout role={user.role as "admin" | "super_admin"}>
@@ -887,488 +1445,14 @@ export default function AdminPromotions() {
         </Card>
 
         {/* ── Promotion Pricing ──────────────────────────────── */}
-        <Card className="border-border/70">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Tag className="h-5 w-5" />
-              Promotion Pricing
-            </CardTitle>
-            <CardDescription>
-              Configure what sellers pay for each promotion duration. Prices apply immediately to new applications.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-5">
-            <div className="grid gap-4 md:grid-cols-4">
-              <div className="space-y-1.5">
-                <label className="text-sm font-medium">Type</label>
-                <Select value={pricingType} onValueChange={(v) => setPricingType(v as PromotionKind)} disabled={!!editingPricingId}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="store">Store</SelectItem>
-                    <SelectItem value="product">Product</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-1.5">
-                <label className="text-sm font-medium">Duration Unit</label>
-                <Select value={pricingDurationType} onValueChange={(v) => setPricingDurationType(v as DurationUnit)} disabled={!!editingPricingId}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="hour">Per Hour</SelectItem>
-                    <SelectItem value="day">Per Day</SelectItem>
-                    <SelectItem value="week">Per Week</SelectItem>
-                    <SelectItem value="month">Per Month</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-1.5">
-                <label className="text-sm font-medium">Duration</label>
-                <Input type="number" min={1} value={pricingDuration} disabled={!!editingPricingId}
-                  onChange={(e) => setPricingDuration(Math.max(1, Number(e.target.value) || 1))} />
-              </div>
-              <div className="space-y-1.5">
-                <label className="text-sm font-medium">Price (GHS)</label>
-                <Input value={pricingAmount} onChange={(e) => setPricingAmount(e.target.value)} placeholder="e.g. 10.00" />
-              </div>
-            </div>
-
-            <div className="flex justify-end gap-2">
-              {editingPricingId && (
-                <Button variant="outline" onClick={() => { setEditingPricingId(null); setPricingAmount(""); }}>Cancel</Button>
-              )}
-              <Button
-                onClick={() => {
-                  if (editingPricingId) { updatePricing.mutate({ id: editingPricingId, price: pricingAmount }); return; }
-                  createPricing.mutate({ type: pricingType, durationType: pricingDurationType, duration: pricingDuration, price: pricingAmount });
-                }}
-                disabled={!pricingAmount.trim() || createPricing.isPending || updatePricing.isPending}
-              >
-                {createPricing.isPending || updatePricing.isPending
-                  ? <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                  : editingPricingId ? <Pencil className="mr-2 h-4 w-4" /> : <Plus className="mr-2 h-4 w-4" />}
-                {editingPricingId ? "Update Pricing" : "Save Pricing"}
-              </Button>
-            </div>
-
-            <div className="overflow-x-auto rounded-xl border border-border/60">
-              <Table>
-                <TableHeader>
-                  <TableRow className="bg-muted/40">
-                    <TableHead>Type</TableHead>
-                    <TableHead>Unit</TableHead>
-                    <TableHead>Duration</TableHead>
-                    <TableHead>Price</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead className="text-right">Actions</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {promotionPricing.map((row) => (
-                    <TableRow key={row.id}>
-                      <TableCell className="capitalize">{row.type}</TableCell>
-                      <TableCell>Per {row.durationType.charAt(0).toUpperCase() + row.durationType.slice(1)}</TableCell>
-                      <TableCell>{row.duration}</TableCell>
-                      <TableCell className="font-medium">GHS {row.price}</TableCell>
-                      <TableCell>
-                        <Badge variant={row.isActive ? "default" : "secondary"} className="text-xs">
-                          {row.isActive ? "Active" : "Inactive"}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <div className="flex justify-end gap-2">
-                          <Button variant="outline" size="sm" onClick={() => {
-                            setEditingPricingId(row.id);
-                            setPricingType(row.type);
-                            setPricingDurationType(row.durationType);
-                            setPricingDuration(Number(row.duration) || 1);
-                            setPricingAmount(String(row.price || ""));
-                          }}>
-                            <Pencil className="h-3.5 w-3.5" />
-                          </Button>
-                          <Button variant="outline" size="sm" onClick={() => updatePricing.mutate({ id: row.id, isActive: !row.isActive })} disabled={updatePricing.isPending}>
-                            {row.isActive ? "Disable" : "Enable"}
-                          </Button>
-                          <Button variant="ghost" size="sm" onClick={() => deletePricing.mutate(row.id)} disabled={deletePricing.isPending}>
-                            <Trash2 className="h-3.5 w-3.5 text-destructive" />
-                          </Button>
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                  {promotionPricing.length === 0 && (
-                    <TableRow>
-                      <TableCell colSpan={6} className="py-8 text-center text-muted-foreground">
-                        No promotion pricing configured yet.
-                      </TableCell>
-                    </TableRow>
-                  )}
-                </TableBody>
-              </Table>
-            </div>
-          </CardContent>
-        </Card>
+        {pricingCard}
 
         {/* ── Create Promotion (Admin-direct) ───────────────── */}
-        <Card className="border-border/70">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Rocket className="h-5 w-5" />
-              Create Promotion Directly
-            </CardTitle>
-            <CardDescription>
-              Manually launch a campaign for any store or product without going through the seller payment flow.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-5">
-            <div className="flex gap-3 max-w-md">
-              <Button variant={type === "store" ? "default" : "outline"} onClick={() => { setType("store"); setProductIds([]); }} className="flex-1 justify-start">
-                <Store className="mr-2 h-4 w-4" /> Store Promotion
-              </Button>
-              <Button variant={type === "product" ? "default" : "outline"} onClick={() => { setType("product"); setStoreId(null); }} className="flex-1 justify-start">
-                <ShoppingBag className="mr-2 h-4 w-4" /> Product Promotion
-              </Button>
-            </div>
-
-            {type === "store" ? (
-              <div className="space-y-1.5 max-w-md">
-                <label className="text-sm font-medium">Select Store *</label>
-                <Select value={storeId || ""} onValueChange={(v) => setStoreId(v || null)}>
-                  <SelectTrigger><SelectValue placeholder="Choose a store" /></SelectTrigger>
-                  <SelectContent>
-                    {stores.map((s: any) => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-              </div>
-            ) : (
-              <div className="space-y-4 rounded-2xl border border-border/60 bg-muted/20 p-4 max-w-2xl">
-                <div className="space-y-1.5">
-                  <label className="text-sm font-medium">Select Seller *</label>
-                  <Select value={sellerId || ""} onValueChange={(v) => setSellerId(v || null)}>
-                    <SelectTrigger><SelectValue placeholder="Choose a seller" /></SelectTrigger>
-                    <SelectContent>
-                      {sellers.map((s: any) => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>)}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="space-y-1.5">
-                  <label className="text-sm font-medium">Product(s) *</label>
-                  <div className="flex gap-2 items-end">
-                    <div className="flex-1">
-                      <ProductAutocomplete sellerId={sellerId} value={productId} onChange={(v: any) => setProductId(v)} />
-                    </div>
-                    <Button size="sm" onClick={async () => {
-                      if (!productId) return;
-                      try {
-                        const r = await fetch(`/api/products/${productId}`);
-                        const j = r.ok ? await r.json() : null;
-                        setProductLabels((pl) => ({ ...pl, [productId]: j?.name || productId }));
-                      } catch { /* ignore */ }
-                      setProductIds((prev) => Array.from(new Set([...prev, productId])));
-                      setProductId(null);
-                    }} disabled={!productId}>Add</Button>
-                  </div>
-                  {productIds.length > 0 && (
-                    <div className="flex flex-wrap gap-2 rounded-xl border border-border/60 bg-background/60 p-3">
-                      {productIds.map((pid) => (
-                        <Badge key={pid} variant="secondary" className="cursor-pointer">
-                          {productLabels[pid] || pid}
-                          <button type="button" onClick={() => setProductIds((p) => p.filter((x) => x !== pid))} className="ml-2 text-xs">×</button>
-                        </Badge>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
-
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 max-w-2xl">
-              <div className="space-y-1.5">
-                <label className="text-sm font-medium">Duration (hours) *</label>
-                <Input type="number" min={1} value={duration} onChange={(e) => setDuration(Number(e.target.value))} />
-              </div>
-              <div className="space-y-1.5">
-                <label className="text-sm font-medium">Title</label>
-                <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g., Weekend Spotlight" />
-              </div>
-              <div className="space-y-1.5">
-                <label className="text-sm font-medium">Description</label>
-                <Input value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Short campaign description" />
-              </div>
-              <div className="space-y-1.5">
-                <label className="text-sm font-medium">CTA Text</label>
-                <Input value={ctaText} onChange={(e) => setCtaText(e.target.value)} placeholder="e.g., Shop now" />
-              </div>
-              <div className="space-y-1.5 md:col-span-2">
-                <label className="text-sm font-medium">CTA URL (optional)</label>
-                <Input value={ctaUrl} onChange={(e) => setCtaUrl(e.target.value)} placeholder="Leave empty to auto-link to the store or product" />
-              </div>
-              <div className="space-y-1.5 md:col-span-2">
-                <label className="text-sm font-medium">Placement *</label>
-                <Select value={adDisplaySection} onValueChange={(v) => setAdDisplaySection(v as "homepage" | "banner")}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="homepage">Featured Section (Homepage grid)</SelectItem>
-                    <SelectItem value="banner">Spotlight Banner (Top carousel)</SelectItem>
-                  </SelectContent>
-                </Select>
-                <p className="text-xs text-muted-foreground">
-                  {adDisplaySection === "homepage"
-                    ? "Appears in the featured items grid on the homepage."
-                    : "Full-width banner at the top of the carousel — maximum visibility."}
-                </p>
-              </div>
-            </div>
-
-            <div className="rounded-2xl border border-dashed border-border/60 bg-muted/20 p-4 max-w-2xl">
-              <div className="flex items-start gap-3 mb-3">
-                <div className="rounded-xl bg-primary/10 p-2 text-primary"><ImagePlus className="h-5 w-5" /></div>
-                <div>
-                  <p className="font-medium text-sm">Promotion Image</p>
-                  <p className="text-xs text-muted-foreground mt-0.5">Upload campaign artwork, or leave empty to use the store/product image automatically.</p>
-                </div>
-              </div>
-              <label className="flex items-center justify-center w-full px-4 py-5 border-2 border-dashed rounded-xl cursor-pointer hover:border-primary transition-colors bg-background/50">
-                <div className="text-center">
-                  <Upload className="h-5 w-5 mx-auto mb-1.5 text-muted-foreground" />
-                  <span className="text-sm font-medium">{uploading ? "Uploading…" : "Click to upload"}</span>
-                  <p className="text-xs text-muted-foreground">PNG, JPG, GIF up to 5MB</p>
-                </div>
-                <input type="file" accept="image/*" onChange={(e) => e.target.files?.[0] && handleImageUpload(e.target.files[0])} disabled={uploading} className="hidden" />
-              </label>
-              {imageUrl && (
-                <div className="mt-3 relative inline-block">
-                  <img src={imageUrl} alt="Promotion" className="h-28 w-auto rounded-xl border shadow-sm" />
-                  <button onClick={() => setImageUrl("")} className="absolute -top-2 -right-2 bg-destructive text-destructive-foreground rounded-full w-5 h-5 flex items-center justify-center text-xs shadow">×</button>
-                </div>
-              )}
-            </div>
-
-            <Button onClick={handleCreate} disabled={createPromotion.isPending} size="lg">
-              {createPromotion.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Plus className="mr-2 h-4 w-4" />}
-              {createPromotion.isPending ? "Creating…" : "Create Promotion"}
-            </Button>
-          </CardContent>
-        </Card>
+        {createCard}
 
       </div>
 
-      {/* ── Preview Placement Dialog ─────────────────────── */}
-      <Dialog open={!!previewApp} onOpenChange={(open) => { if (!open) setPreviewApp(null); }}>
-        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <Eye className="h-5 w-5" />
-              Promotion Preview
-            </DialogTitle>
-            <DialogDescription>
-              See exactly how this promotion will appear and where it will be placed in the queue.
-            </DialogDescription>
-          </DialogHeader>
-
-          {previewApp && (() => {
-            const queuePos = getQueuePosition(previewApp);
-            const isBanner = previewApp.displaySection === "banner";
-
-            return (
-              <div className="space-y-5 mt-2">
-
-                {/* Placement + queue position tiles */}
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="rounded-xl border border-border/60 bg-muted/30 p-4">
-                    <p className="text-xs text-muted-foreground uppercase tracking-wide mb-1">Placement</p>
-                    <p className="font-semibold text-foreground">{isBanner ? "Spotlight Banner" : "Featured Section"}</p>
-                    <p className="text-xs text-muted-foreground mt-0.5">{isBanner ? "Full-width banner at top of homepage" : "Product/store card in featured grid"}</p>
-                  </div>
-                  <div className={`rounded-xl border p-4 ${queuePos === 0 ? "border-emerald-300 bg-emerald-50 dark:bg-emerald-900/20" : "border-amber-300 bg-amber-50 dark:bg-amber-900/20"}`}>
-                    <p className="text-xs text-muted-foreground uppercase tracking-wide mb-1">Queue Position</p>
-                    <p className={`text-3xl font-bold ${queuePos === 0 ? "text-emerald-600 dark:text-emerald-400" : "text-amber-600 dark:text-amber-400"}`}>#{queuePos}</p>
-                    <p className="text-xs text-muted-foreground mt-0.5">{queuePos === 0 ? "First in this slot — goes live immediately" : `After ${queuePos} active promotion${queuePos > 1 ? "s" : ""}`}</p>
-                  </div>
-                </div>
-
-                <Separator />
-
-                {/* Visual mockup */}
-                <div>
-                  <p className="text-sm font-semibold text-foreground mb-3 flex items-center gap-2">
-                    <Sparkles className="h-4 w-4 text-primary" />
-                    Visual Mockup
-                  </p>
-                  {isBanner ? (
-                    <div className="rounded-xl overflow-hidden border border-border/60">
-                      <div className="bg-gradient-to-r from-emerald-600 via-emerald-500 to-teal-500 p-6 text-white relative">
-                        <div className="absolute top-3 right-3">
-                          <Badge className="bg-white/20 text-white text-xs border-0">Sponsored</Badge>
-                        </div>
-                        <p className="text-xs uppercase tracking-widest opacity-75 mb-1">Featured Promotion</p>
-                        <h3 className="text-xl font-bold mb-1">{previewApp.targetName}</h3>
-                        {previewApp.seller?.name && (
-                          <p className="text-sm opacity-80">by {previewApp.storeName || previewApp.seller.name}</p>
-                        )}
-                        {previewApp.sellerNote && (
-                          <p className="text-sm mt-2 opacity-80 italic">"{previewApp.sellerNote}"</p>
-                        )}
-                        <div className="mt-4">
-                          <span className="inline-flex items-center gap-1.5 bg-white text-emerald-700 font-semibold rounded-full px-4 py-1.5 text-sm">
-                            Shop now <ArrowRight className="h-3.5 w-3.5" />
-                          </span>
-                        </div>
-                        <div className="absolute bottom-2 right-4 text-xs text-white/50">Position #{queuePos} in banner queue</div>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="bg-muted/30 rounded-xl p-4 border border-border/60">
-                      <p className="text-xs text-muted-foreground mb-3">Featured grid — homepage (position #{queuePos}):</p>
-                      <div className="flex gap-3 overflow-x-auto pb-2">
-                        {Array.from({ length: Math.min(queuePos, 3) }).map((_, i) => (
-                          <div key={i} className="shrink-0 w-[140px] h-[170px] rounded-xl border-2 border-dashed border-border/50 bg-background/60 flex items-center justify-center">
-                            <div className="text-center">
-                              <p className="text-2xl font-bold text-muted-foreground/30">#{i}</p>
-                              <p className="text-xs text-muted-foreground/30">Active</p>
-                            </div>
-                          </div>
-                        ))}
-                        {/* This promotion's card */}
-                        <div className="shrink-0 w-[140px] rounded-xl border-2 border-primary bg-background shadow-lg shadow-primary/10 relative overflow-hidden">
-                          <div className="h-[90px] bg-gradient-to-br from-primary/20 to-primary/5 flex items-center justify-center">
-                            <div className="text-4xl">{previewApp.type === "store" ? "🏪" : "📦"}</div>
-                          </div>
-                          <div className="p-2.5">
-                            <div className="flex items-center gap-1 mb-1">
-                              <Badge className="text-[10px] px-1.5 py-0 h-4 bg-primary/10 text-primary border-0">Featured</Badge>
-                              <span className="text-[10px] text-muted-foreground ml-auto">#{queuePos}</span>
-                            </div>
-                            <p className="text-xs font-semibold text-foreground truncate">{previewApp.targetName}</p>
-                            {previewApp.seller?.name && (
-                              <p className="text-[10px] text-muted-foreground truncate">{previewApp.storeName || previewApp.seller.name}</p>
-                            )}
-                          </div>
-                          <div className="absolute top-2 left-2 w-2 h-2 bg-primary rounded-full animate-pulse" />
-                        </div>
-                        {queuePos > 3 && (
-                          <div className="shrink-0 flex items-center text-muted-foreground text-sm pl-2">+{queuePos - 3} more</div>
-                        )}
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                <Separator />
-
-                {/* Details grid */}
-                <div>
-                  <p className="text-sm font-semibold text-foreground mb-3">Application Details</p>
-                  <div className="grid grid-cols-2 gap-3 text-sm">
-                    <div className="rounded-lg border border-border/60 bg-muted/20 px-3 py-2">
-                      <p className="text-xs text-muted-foreground">Seller</p>
-                      <p className="font-medium text-foreground mt-0.5">{previewApp.seller?.name || previewApp.seller?.email || "Unknown"}</p>
-                    </div>
-                    <div className="rounded-lg border border-border/60 bg-muted/20 px-3 py-2">
-                      <p className="text-xs text-muted-foreground">Package</p>
-                      <p className="font-medium text-foreground mt-0.5">{formatDurationLabel(previewApp.durationType, previewApp.duration)}</p>
-                    </div>
-                    <div className="rounded-lg border border-border/60 bg-muted/20 px-3 py-2">
-                      <p className="text-xs text-muted-foreground">Amount Paid</p>
-                      <p className="font-medium text-foreground mt-0.5">GHS {previewApp.totalPrice}</p>
-                    </div>
-                    <div className="rounded-lg border border-border/60 bg-muted/20 px-3 py-2">
-                      <p className="text-xs text-muted-foreground">Target</p>
-                      <p className="font-medium text-foreground mt-0.5 truncate">{previewApp.targetName}</p>
-                    </div>
-                    {previewApp.seller?.phone && (
-                      <div className="rounded-lg border border-border/60 bg-muted/20 px-3 py-2">
-                        <p className="text-xs text-muted-foreground">Seller Phone</p>
-                        <p className="font-medium text-foreground mt-0.5">{previewApp.seller.phone}</p>
-                      </div>
-                    )}
-                    {previewApp.paymentConfirmedAt && (
-                      <div className="rounded-lg border border-border/60 bg-muted/20 px-3 py-2">
-                        <p className="text-xs text-muted-foreground">Paid At</p>
-                        <p className="font-medium text-foreground mt-0.5">{formatDate(previewApp.paymentConfirmedAt)}</p>
-                      </div>
-                    )}
-                  </div>
-                  {previewApp.sellerNote && (
-                    <div className="mt-3 rounded-lg border border-border/60 bg-muted/40 px-3 py-2">
-                      <p className="text-xs text-muted-foreground">Seller Note</p>
-                      <p className="text-sm text-foreground mt-0.5">"{previewApp.sellerNote}"</p>
-                    </div>
-                  )}
-                </div>
-
-                {/* Action buttons */}
-                <div className="flex gap-3 justify-end pt-2 border-t border-border/60">
-                  <Button variant="outline" onClick={() => setPreviewApp(null)}>Close Preview</Button>
-                  {isSuperAdmin && (
-                    <Button
-                      onClick={() => {
-                        if (previewApp.displaySection === "banner") {
-                          setBannerEditorApp(previewApp);
-                          setBannerEditorOpen(true);
-                          setPreviewApp(null);
-                        } else {
-                          approvePromotionApplication.mutate({ id: previewApp.id });
-                        }
-                      }}
-                      disabled={approvePromotionApplication.isPending}
-                      className="gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white border-0"
-                    >
-                      {approvePromotionApplication.isPending ? (
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                      ) : previewApp.displaySection === "banner" ? (
-                        <Paintbrush className="h-4 w-4" />
-                      ) : (
-                        <Rocket className="h-4 w-4" />
-                      )}
-                      {previewApp.displaySection === "banner" ? "Design & Activate" : "Approve & Activate"}
-                    </Button>
-                  )}
-                </div>
-              </div>
-            );
-          })()}
-        </DialogContent>
-      </Dialog>
-
-      {/* Banner Designer — approve flow */}
-      <BannerEditor
-        open={bannerEditorOpen}
-        onOpenChange={(open) => {
-          setBannerEditorOpen(open);
-          if (!open) setBannerEditorApp(null);
-        }}
-        targetName={bannerEditorApp?.targetName || ""}
-        onSave={handleBannerEditorSave}
-        isSaving={approvePromotionApplication.isPending}
-        saveLabel="Save Design & Activate"
-      />
-
-      {/* Banner Designer — edit live banner */}
-      <BannerEditor
-        open={!!editingBannerPromoId}
-        onOpenChange={(open) => {
-          if (!open) {
-            setEditingBannerPromoId(null);
-            setEditingBannerConfig(null);
-          }
-        }}
-        targetName={
-          editingBannerPromoId
-            ? (sectionItems as any[]).find((p: any) => p.id === editingBannerPromoId)?.store?.name ||
-              (sectionItems as any[]).find((p: any) => p.id === editingBannerPromoId)?.product?.name ||
-              "Banner"
-            : ""
-        }
-        initialConfig={editingBannerConfig}
-        onSave={(config) => {
-          if (editingBannerPromoId) {
-            updateBannerConfig.mutate({ id: editingBannerPromoId, bannerConfig: config });
-          }
-        }}
-        isSaving={updateBannerConfig.isPending}
-        saveLabel="Update Banner Design"
-      />
-
+      {promoDialogs}
     </DashboardLayout>
   );
 }

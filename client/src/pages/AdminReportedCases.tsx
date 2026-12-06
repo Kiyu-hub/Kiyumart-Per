@@ -1,4 +1,7 @@
 import { useState } from "react";
+import { useMobileDevice } from "@/hooks/useMobileDevice";
+import { MobileSellerShell, Pills, Spinner, EmptyState, PrimaryButton, StatusBadge, MI, type BadgeTone } from "@/components/mobile/MobileSellerShell";
+import { ListRow, Sheet, TextArea, StatRow, shortDate } from "@/components/mobile/AdminPhone";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/lib/auth";
 import { fetchApiJson } from "@/lib/queryClient";
@@ -10,7 +13,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { AlertTriangle, CheckCircle, Clock, Eye, Shield } from "lucide-react";
+import { AlertTriangle, CheckCircle, Clock, Eye, Shield, Flag } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 
 interface ReportedCase {
@@ -52,6 +55,7 @@ export default function AdminReportedCases() {
   const [newStatus, setNewStatus] = useState("");
   const [filterStatus, setFilterStatus] = useState<string>("all");
   const [filterPriority, setFilterPriority] = useState<string>("all");
+  const { isMobile } = useMobileDevice();
 
   const { data: cases = [], isLoading } = useQuery<ReportedCase[]>({
     queryKey: ["/api/admin/reported-cases"],
@@ -94,6 +98,48 @@ export default function AdminReportedCases() {
 
   if (!user || !["admin", "super_admin"].includes(user.role)) {
     return <DashboardLayout role={(user?.role as any) || "admin"}><div className="p-8 text-muted-foreground">Access denied.</div></DashboardLayout>;
+  }
+
+  // Phone layout (approved design, 6 Dec 2026)
+  if (isMobile) {
+    const tab = filterStatus === "all" ? "open" : filterStatus;
+    const list = cases.filter((c) => c.status === tab);
+    const PR: Record<string, string> = { critical: "#B3261E", high: "#B25E00", medium: "#6B6B6B", low: "#8A8A8A" };
+    const LBL: Record<string, string> = { open: "Open", in_review: "In review", resolved: "Resolved", closed: "Closed" };
+    const TONE: Record<string, BadgeTone> = { open: "act", in_review: "info", resolved: "ok", closed: "wait" };
+    return (
+      <MobileSellerShell title="Reported Cases" testId="m-admin-cases">
+        <StatRow items={[{ value: counts.open, label: "Open" }, { value: counts.critical, label: "Critical" }, { value: counts.resolved, label: "Resolved" }]} />
+        <Pills items={(["open", "in_review", "resolved", "closed"] as const).map((v) => ({ value: v, label: LBL[v], count: cases.filter((c) => c.status === v).length }))}
+          value={tab} onChange={(v) => setFilterStatus(v)} />
+        {isLoading ? <Spinner /> : list.length === 0 ? <EmptyState icon={Flag} title="No cases here" text="Reports from buyers, sellers and staff show here." /> : (
+          <div style={{ padding: "4px 24px 0" }}>
+            {list.map((c, i) => (
+              <ListRow key={c.id} last={i === list.length - 1} onClick={() => openCase(c)}
+                title={c.subject}
+                sub={<>{c.reporterName || "User"} · {shortDate(c.createdAt)} · <span style={{ color: PR[c.priority], fontWeight: 700, textTransform: "capitalize" }}>{c.priority}</span></>}
+                right={<StatusBadge tone={TONE[c.status]}>{LBL[c.status]}</StatusBadge>} />
+            ))}
+          </div>
+        )}
+        <Sheet open={!!selected} onClose={() => setSelected(null)} title={selected?.subject}>
+          {selected && (
+            <>
+              <div style={{ fontSize: 13, color: "#6B6B6B" }}>{selected.reporterName} · {selected.reporterEmail} · {selected.reporterRole}</div>
+              <div style={{ fontSize: 14.5, lineHeight: 1.5, whiteSpace: "pre-wrap", margin: "10px 0 6px" }}>{selected.description}</div>
+              <div style={{ fontSize: 13, fontWeight: 600, marginTop: 10 }}>Status</div>
+              <div style={{ margin: "0 -24px" }}>
+                <Pills items={(["open", "in_review", "resolved", "closed"] as const).map((v) => ({ value: v, label: LBL[v] }))} value={newStatus || selected.status} onChange={(v) => setNewStatus(v)} />
+              </div>
+              <div style={{ marginTop: 12 }}><TextArea value={adminNotes} onChange={setAdminNotes} placeholder="Admin notes" rows={3} /></div>
+              <div style={{ marginTop: 12 }}>
+                <PrimaryButton disabled={updateMutation.isPending} onClick={() => updateMutation.mutate({ id: selected.id, status: newStatus || selected.status, adminNotes })}>Save</PrimaryButton>
+              </div>
+            </>
+          )}
+        </Sheet>
+      </MobileSellerShell>
+    );
   }
 
   return (

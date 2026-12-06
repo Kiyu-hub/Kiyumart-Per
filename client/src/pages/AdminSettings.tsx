@@ -1,4 +1,7 @@
 import { goBack } from "@/lib/navigation";
+import { useMobileDevice } from "@/hooks/useMobileDevice";
+import { SectionLabel } from "@/components/mobile/MobileSellerShell";
+import { ListRow } from "@/components/mobile/AdminPhone";
 import { useState, useEffect, type ReactNode } from "react";
 import { useLocation } from "wouter";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -851,6 +854,8 @@ export default function AdminSettings() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const [activeTab, setActiveTab] = useState("general");
+  const { isMobile } = useMobileDevice();
+  const [phoneOpen, setPhoneOpen] = useState(false);
   const [clearedSocialKeys, setClearedSocialKeys] = useState<string[]>([]);
 
   // Elevated access for sensitive settings tabs (payments, storage, map)
@@ -1797,9 +1802,33 @@ export default function AdminSettings() {
     );
   }
 
+  const isSA = user?.role === "super_admin";
+  const phoneSettingsGroups: { title: string; items: { value: string; label: string; sub?: string }[] }[] = [
+    { title: "Platform", items: [
+      { value: "general", label: "General", sub: "Name, seller sign-up, refunds, auto-cancel" },
+      { value: "branding", label: "Branding", sub: "Logos, favicon, brand colours" },
+      { value: "contact", label: "Contact information" },
+      ...(!isSA ? [{ value: "currency", label: "Currency", sub: "GHS" }] : []),
+      { value: "footer", label: "Footer pages" },
+    ] },
+    { title: "Money", items: [{ value: "payments", label: "Payments (Paystack)", sub: "Keys are stored encrypted and never shown" }] },
+    { title: "Services", items: [
+      { value: "storage", label: "Storage (Cloudinary)" },
+      { value: "map", label: "Maps" },
+      { value: "ads", label: "Advertisements" },
+      ...(isSA ? [{ value: "analytics-integrations", label: "Analytics integrations" }, { value: "sounds", label: "Sounds" }] : []),
+    ] },
+    { title: "System", items: [
+      ...(isSA ? [{ value: "advanced-features", label: "Advanced features" }, { value: "security", label: "Security keys" }, { value: "hosting", label: "Hosting" }, { value: "deploy-guide", label: "Deploy guide" }] : []),
+      { value: "diagnostics", label: "Diagnostics" },
+    ] },
+  ];
+
   return (
     <DashboardLayout role={user?.role as any} showBackButton>
       <div className="mx-auto w-full max-w-[1680px] space-y-6 px-4 py-6 sm:px-6 lg:px-8">
+          {!isMobile && (
+            <>
           <div className="overflow-hidden rounded-[28px] border border-border/70 bg-card shadow-sm dark:border-primary/20 dark:bg-gradient-to-br dark:from-primary/10 dark:via-background dark:to-background dark:shadow-[0_20px_70px_-45px_rgba(16,185,129,0.65)]">
             <div className="flex flex-col gap-6 p-5 sm:p-6 xl:grid xl:grid-cols-[minmax(0,1.6fr)_minmax(360px,1fr)] xl:items-start">
               <div className="flex items-start gap-4">
@@ -1872,6 +1901,30 @@ export default function AdminSettings() {
             </div>
           </div>
 
+            </>
+          )}
+          {isMobile && !phoneOpen && (
+            <div data-testid="m-admin-settings" style={{ margin: "0 -16px" }}>
+              {phoneSettingsGroups.map((g) => (
+                <div key={g.title}>
+                  <SectionLabel>{g.title}</SectionLabel>
+                  <div style={{ padding: "0 24px" }}>
+                    {g.items.map((it, k) => (
+                      <ListRow key={it.value} last={k === g.items.length - 1} title={it.label} sub={it.sub}
+                        onClick={() => { handleTabChange(it.value); setPhoneOpen(true); window.scrollTo(0, 0); }}
+                        right={<span style={{ color: "#8A8A8A" }}>›</span>} />
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+          {isMobile && phoneOpen && (
+            <button type="button" onClick={() => setPhoneOpen(false)} className="flex items-center gap-1 text-sm font-semibold text-primary" style={{ minHeight: 40 }}>
+              ‹ All settings
+            </button>
+          )}
+          {(!isMobile || phoneOpen) && (
           <form
             onSubmit={(event) => {
               event.preventDefault();
@@ -1881,7 +1934,7 @@ export default function AdminSettings() {
           >
           <Tabs value={activeTab} onValueChange={handleTabChange} className="space-y-6">
             <div className="rounded-[26px] border border-border/70 bg-card/60 shadow-sm">
-            <TabsList className="grid h-auto w-full grid-cols-2 gap-2 rounded-none bg-transparent p-3 sm:grid-cols-3 lg:grid-cols-5">
+            <TabsList className={`${isMobile ? "hidden " : ""}grid h-auto w-full grid-cols-2 gap-2 rounded-none bg-transparent p-3 sm:grid-cols-3 lg:grid-cols-5`}>
               <TabsTrigger value="general" data-testid="tab-general" className="min-h-[48px] w-full justify-center rounded-xl border border-transparent px-4 py-2.5 text-center text-sm data-[state=active]:border-primary/25 data-[state=active]:bg-primary/10 data-[state=active]:text-primary">
                 <Settings2 className="h-4 w-4 mr-2" />
                 General
@@ -5121,6 +5174,7 @@ KIYUMART_USE_EMBEDDED_VITE = false`}</pre>
             </Button>
           </div>
           </form>
+          )}
         </div>
 
         {/* ── Elevated Access Re-Authentication Dialog ─────────────────────── */}

@@ -1,4 +1,7 @@
 import { useState } from "react";
+import { useMobileDevice } from "@/hooks/useMobileDevice";
+import { MobileSellerShell, Pills, Spinner, EmptyState, MI } from "@/components/mobile/MobileSellerShell";
+import { ListRow, Sheet } from "@/components/mobile/AdminPhone";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
@@ -64,6 +67,8 @@ export default function AdminMediaLibrary() {
   const [uploadMode, setUploadMode] = useState<"file" | "url">("file");
   const [isUploading, setIsUploading] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
+  const { isMobile } = useMobileDevice();
+  const [phonePick, setPhonePick] = useState<{ key: string; url: string; label: string; media?: MediaLibrary; asset?: AssetImage } | null>(null);
 
   // Fetch available asset images
   const { data: assetImages = [], isLoading: assetsLoading } = useQuery<AssetImage[]>({
@@ -385,14 +390,7 @@ export default function AdminMediaLibrary() {
     ? mediaItems || []
     : (mediaItems || []).filter(item => item.category === selectedCategory);
 
-  return (
-    <DashboardLayout role={user?.role as any}>
-      <div className="p-6 space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-3xl font-bold">Media Library</h1>
-          <p className="text-muted-foreground">Browse available assets and manage uploaded media</p>
-        </div>
+  const uploadDialog = (
         <Dialog open={uploadDialogOpen} onOpenChange={setUploadDialogOpen}>
           <DialogTrigger asChild>
             <Button data-testid="button-upload-media">
@@ -546,6 +544,55 @@ export default function AdminMediaLibrary() {
             </div>
           </DialogContent>
         </Dialog>
+  );
+
+  // Phone layout (approved design, 6 Dec 2026)
+  if (isMobile) {
+    const showAssets = activeTab === "assets";
+    const tiles: { key: string; url: string; label: string; media?: MediaLibrary; asset?: AssetImage }[] = showAssets
+      ? assetImages.map((a) => ({ key: a.path, url: a.url, label: a.filename, asset: a }))
+      : filteredItems.map((m) => ({ key: m.id, url: m.url, label: m.category || "general", media: m }));
+    const loading = showAssets ? assetsLoading : mediaLoading;
+    const picked = phonePick;
+    return (
+      <MobileSellerShell title="Media Library" testId="m-admin-media">
+        <div style={{ padding: "6px 24px 0" }}>{uploadDialog}</div>
+        <Pills items={[{ value: "uploaded", label: "Uploaded", count: (mediaItems || []).length }, { value: "assets", label: "Built-in", count: assetImages.length }]} value={showAssets ? "assets" : "uploaded"} onChange={setActiveTab} />
+        {!showAssets && <Pills items={categories.map((c) => ({ value: c.value, label: c.label }))} value={selectedCategory} onChange={setSelectedCategory} />}
+        {loading ? <Spinner /> : tiles.length === 0 ? <EmptyState icon={MI.image} title="No pictures here" text="Upload pictures to reuse them." /> : (
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10, padding: "14px 24px 0" }}>
+            {tiles.map((t) => (
+              <button key={t.key} type="button" onClick={() => setPhonePick(t)} style={{ border: "none", background: "transparent", padding: 0, textAlign: "left", cursor: "pointer" }}>
+                <img src={t.url} alt={t.label} loading="lazy" style={{ width: "100%", aspectRatio: "1 / 1", objectFit: "cover", borderRadius: 12, display: "block", background: "#F2F2F2" }} />
+                <span style={{ display: "block", fontSize: 11.5, color: "#6B6B6B", marginTop: 4, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", textTransform: "capitalize" }}>{t.label}</span>
+              </button>
+            ))}
+          </div>
+        )}
+        <Sheet open={!!picked} onClose={() => setPhonePick(null)}>
+          {picked && (
+            <>
+              <img src={picked.url} alt="" style={{ width: "100%", maxHeight: 260, objectFit: "contain", borderRadius: 14, background: "#F2F2F2" }} />
+              <ListRow title="Copy link" onClick={() => { copyToClipboard(picked.url); setPhonePick(null); }} />
+              {picked.asset && <ListRow title="Add to library as a product picture" onClick={() => { addToLibraryMutation.mutate({ url: picked.url, filename: picked.label, category: "product" }); setPhonePick(null); }} />}
+              <ListRow last title={<span style={{ color: "#B3261E" }}>Delete</span>}
+                onClick={() => { if (!window.confirm("Delete this picture?")) return; if (picked.media) deleteMutation.mutate(picked.media.id); else if (picked.asset) deleteAssetMutation.mutate(picked.asset.path); setPhonePick(null); }} />
+            </>
+          )}
+        </Sheet>
+      </MobileSellerShell>
+    );
+  }
+
+  return (
+    <DashboardLayout role={user?.role as any}>
+      <div className="p-6 space-y-6">
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-3xl font-bold">Media Library</h1>
+          <p className="text-muted-foreground">Browse available assets and manage uploaded media</p>
+        </div>
+        {uploadDialog}
       </div>
 
       <Tabs value={activeTab} onValueChange={setActiveTab}>

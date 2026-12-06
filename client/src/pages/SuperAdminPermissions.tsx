@@ -1,4 +1,7 @@
 import { goBack } from "@/lib/navigation";
+import { useMobileDevice } from "@/hooks/useMobileDevice";
+import { MobileSellerShell, Pills, Spinner, SectionLabel, MTEAL } from "@/components/mobile/MobileSellerShell";
+import { ListRow, PhoneSearch, Sheet, Switch as PhoneSwitch, SmallButton, Muted } from "@/components/mobile/AdminPhone";
 import { SELLER_PAGE_OPTIONS, SELLER_PAGE_KEYS, sellerPageKey } from "@/lib/sellerPages";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -545,6 +548,8 @@ export default function SuperAdminPermissions() {
   const [localFeatures, setLocalFeatures] = useState<Record<string, boolean>>({});
   const [hasChanges, setHasChanges] = useState(false);
   const [featureSearch, setFeatureSearch] = useState("");
+  const { isMobile } = useMobileDevice();
+  const [adminsSheet, setAdminsSheet] = useState(false);
 
   const isSuperAdminRole = selectedRole === "super_admin";
   const visibleRoleOptions = useMemo(
@@ -737,6 +742,40 @@ export default function SuperAdminPermissions() {
       <div className="min-h-screen bg-background flex items-center justify-center">
         <Loader2 className="h-8 w-8 animate-spin text-primary" />
       </div>
+    );
+  }
+
+  // Phone layout (approved design, 6 Dec 2026)
+  if (isMobile) {
+    const cats = Object.keys(featuresByCategory).sort((a, b) => a.localeCompare(b));
+    return (
+      <MobileSellerShell title="Permissions" testId="m-admin-permissions"
+        right={hasChanges ? <button type="button" onClick={handleSave} disabled={updateFeaturesMutation.isPending} style={{ border: "none", background: "transparent", color: MTEAL, fontWeight: 700, fontSize: 15, padding: "0 8px", cursor: "pointer" }}>Save</button> : undefined}>
+        <Pills items={visibleRoleOptions.map((r) => ({ value: r, label: getRoleDisplayName(r) }))} value={selectedRole} onChange={setSelectedRole} />
+        <Muted>{isSuperAdminRole ? "The super admin always has full access." : `What every ${getRoleDisplayName(selectedRole).toLowerCase()} can do. ${enabledFeatureCount} of ${totalFeatureCount} on. Changes apply after Save.`}</Muted>
+        {hasChanges && <div style={{ padding: "8px 24px 0" }}><SmallButton onClick={handleReset}>Undo changes</SmallButton></div>}
+        <PhoneSearch value={featureSearch} onChange={setFeatureSearch} placeholder="Search permissions" />
+        {isLoading ? <Spinner /> : cats.map((cat) => (
+          <div key={cat}>
+            <SectionLabel>{cat}</SectionLabel>
+            <div style={{ padding: "0 24px" }}>
+              {featuresByCategory[cat].map((key, i) => {
+                const f = mergedFeatureManifest[key];
+                const lock = isSuperAdminRole || (showInternalRiderFeatures && selectedRole === "rider" && key === "maps.view");
+                return (
+                  <ListRow key={key} last={i === featuresByCategory[cat].length - 1} title={f.label} sub={f.description}
+                    right={<PhoneSwitch on={!!localFeatures[key]} disabled={lock} label={f.label} onChange={(v) => handleToggleFeature(key, v)} />} />
+                );
+              })}
+            </div>
+          </div>
+        ))}
+        <SectionLabel>Individual admins</SectionLabel>
+        <div style={{ padding: "0 24px" }}>
+          <ListRow last title="Admin permissions, one by one" sub="Turn each admin's access on or off" onClick={() => setAdminsSheet(true)} right={<span style={{ color: "#8A8A8A" }}>›</span>} />
+        </div>
+        <Sheet open={adminsSheet} onClose={() => setAdminsSheet(false)} title="Individual admins"><AdminPermissionsSection /></Sheet>
+      </MobileSellerShell>
     );
   }
 

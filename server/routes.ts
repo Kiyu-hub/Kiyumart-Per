@@ -13825,6 +13825,51 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // Staff "Verify pickup" on phones: scan the buyer's QR or type the code; the
+  // code finds the ready pickup order (shop or station) and completes it.
+  const staffPickupMisses = new Map<string, { count: number; at: number }>();
+  app.post("/api/staff/pickup/verify", requireAuth, requireRole("admin", "super_admin"), async (req: AuthRequest, res) => {
+    try {
+      const actorId = req.user!.id;
+      const qrCode = String(req.body?.qrCode || "").trim();
+      const otp = normalizeOtp(req.body?.otp);
+      if (!qrCode && !otp) return res.status(400).json({ error: "Scan the buyer's QR code or type their 6-digit pickup code." });
+      const now = Date.now();
+      const miss = staffPickupMisses.get(actorId);
+      if (miss && now - miss.at < 10 * 60_000 && miss.count >= 20) {
+        return res.status(429).json({ error: "Too many wrong codes. Please wait a few minutes and try again." });
+      }
+      const { orders: ordersTable } = await import("@shared/schema");
+      const { eq, and, or } = await import("drizzle-orm");
+      const conds: any[] = [];
+      if (qrCode) conds.push(eq(ordersTable.qrCode as any, qrCode));
+      if (otp) conds.push(eq(ordersTable.pickupOtp as any, otp));
+      const found = await db.select().from(ordersTable)
+        .where(and(eq(ordersTable.deliveryMethod as any, "pickup"), conds.length > 1 ? or(...conds) : conds[0]))
+        .limit(10);
+      const matches = found.filter((o: any) =>
+        canonicalizeOrderStatus(o.status) === "ready" && ["completed", "paid"].includes(String(o.paymentStatus || "").toLowerCase()));
+      if (matches.length === 0) {
+        const fresh = !miss || now - miss.at >= 10 * 60_000;
+        staffPickupMisses.set(actorId, fresh ? { count: 1, at: now } : { count: miss!.count + 1, at: miss!.at });
+        return res.status(404).json({ error: "No order ready for pickup matches this code." });
+      }
+      if (matches.length > 1) return res.status(409).json({ error: "This code matches more than one order. Please scan the buyer's QR code instead." });
+      staffPickupMisses.delete(actorId);
+      const order: any = matches[0];
+      const isQrValid = Boolean(qrCode && order.qrCode === qrCode);
+      const isOtpValid = Boolean(otp && normalizeOtp(order.pickupOtp) === otp);
+      const updated = await storage.applyOrderStatusTransition(order.id, "completed", actorId, req.user!.role, `verification:staff_to_buyer:${resolveVerificationMethod(isQrValid, isOtpValid)}`);
+      if (!updated) return res.status(404).json({ error: "Order not found" });
+      await emitOrderStatusUpdateToStakeholders(updated, "completed");
+      if (updated.buyerId) checkAndCompleteReferral(updated.buyerId, io).catch(() => {});
+      const items = await storage.getOrderItems(updated.id).catch(() => [] as any[]);
+      return res.json({ success: true, order: { id: updated.id, orderNumber: updated.orderNumber, createdAt: updated.createdAt, total: updated.total, items: (items || []).map((it: any) => ({ productName: it.productName, quantity: it.quantity })) } });
+    } catch (error: any) {
+      return res.status((error as any)?.code || 400).json({ error: error.message });
+    }
+  });
+
   app.get("/api/orders/policy", requireAuth, async (_req: AuthRequest, res) => {
     res.json({
       assignment: {

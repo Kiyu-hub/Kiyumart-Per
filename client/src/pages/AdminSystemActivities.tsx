@@ -1,4 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
+import { useMobileDevice } from "@/hooks/useMobileDevice";
+import { MobileSellerShell, Pills, Spinner, EmptyState, SectionLabel, MI } from "@/components/mobile/MobileSellerShell";
+import { ListRow, StatRow, PhoneSearch, Sheet, SmallButton, shortDate } from "@/components/mobile/AdminPhone";
 import { useLocation } from "wouter";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import DashboardLayout from "@/components/DashboardLayout";
@@ -82,6 +85,8 @@ export default function AdminSystemActivities() {
   const [isExporting, setIsExporting] = useState(false);
   const [resolvingId, setResolvingId] = useState<string | null>(null);
   const [isAutoFixing, setIsAutoFixing] = useState(false);
+  const { isMobile } = useMobileDevice();
+  const [phonePick, setPhonePick] = useState<SystemActivityRow | null>(null);
 
   const normalizedRole = useMemo(() => {
     const raw = String(user?.role || "").toLowerCase().trim().replace(/[\s-]+/g, "_");
@@ -235,6 +240,55 @@ export default function AdminSystemActivities() {
 
   const summary = summaryQuery.data || { totalActivities: 0, activeIssues: 0, criticalErrors: 0 };
   const activities = activitiesQuery.data || [];
+
+  // Phone layout (approved design, 6 Dec 2026)
+  if (isMobile) {
+    const sum = summaryQuery.data;
+    const rows = activitiesQuery.data || [];
+    const SC: Record<string, string> = { critical: "#B3261E", error: "#B3261E", warning: "#B25E00", info: "#6B6B6B" };
+    const tab = severity === "critical" ? "critical" : status;
+    const setTab = (v: string) => { if (v === "critical") { setSeverity("critical"); setStatus("all"); } else { setSeverity("all"); setStatus(v as StatusFilter); } };
+    const pick = phonePick;
+    return (
+      <MobileSellerShell title="System Activities" testId="m-admin-system">
+        <StatRow items={[{ value: sum?.totalActivities ?? 0, label: "Activities" }, { value: sum?.activeIssues ?? 0, label: "Open issues" }, { value: sum?.criticalErrors ?? 0, label: "Critical" }]} />
+        <PhoneSearch value={search} onChange={setSearch} placeholder="Search titles, causes, sources" />
+        <Pills items={[{ value: "open", label: "Open" }, { value: "critical", label: "Critical" }, { value: "resolved", label: "Resolved" }, { value: "all", label: "All" }]} value={tab} onChange={setTab} />
+        <Pills items={CATEGORY_OPTIONS.map((c) => ({ value: c, label: c === "all" ? "Any area" : c.charAt(0).toUpperCase() + c.slice(1) }))} value={category} onChange={setCategory} />
+        {activitiesQuery.isLoading ? <Spinner /> : rows.length === 0 ? <EmptyState icon={MI.bell} title="Nothing here" text="Issues and activity show here." /> : (
+          <div style={{ padding: "4px 24px 0" }}>
+            {rows.map((r, i) => (
+              <div key={r.id} style={{ padding: "13px 0", borderBottom: i === rows.length - 1 ? "none" : "1px solid rgba(127,127,127,.18)" }}>
+                <div style={{ fontSize: 12.5 }}><b style={{ color: SC[r.severity] || "#6B6B6B", textTransform: "capitalize" }}>{r.severity}</b><span style={{ color: "#8A8A8A" }}> · {r.category}{r.occurrenceCount && r.occurrenceCount > 1 ? ` · ${r.occurrenceCount} repeats` : ""}{r.lastSeenAt ? ` · ${shortDate(r.lastSeenAt)}` : ""}</span></div>
+                <div style={{ fontSize: 15, fontWeight: 600, marginTop: 3, wordBreak: "break-word" }}>{r.title}</div>
+                <div style={{ fontSize: 13, color: "#6B6B6B", marginTop: 2, lineHeight: 1.4 }}>{r.humanExplanation || r.message}</div>
+                <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
+                  <SmallButton onClick={() => setPhonePick(r)}>Details</SmallButton>
+                  <SmallButton tone={r.isResolved ? "outline" : "teal"} disabled={resolvingId === r.id} onClick={() => { setResolvingId(r.id); resolveMutation.mutate({ id: r.id, resolved: !r.isResolved }); }}>{r.isResolved ? "Reopen" : "Mark resolved"}</SmallButton>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+        <SectionLabel>Health</SectionLabel>
+        <div style={{ padding: "0 24px" }}>
+          <ListRow title="Platform Health" sub="Servers, database and payments" onClick={() => navigate("/admin/platform-health")} right={<span style={{ color: "#8A8A8A" }}>›</span>} />
+          <ListRow title="Error Monitoring" sub="Errors reported by Sentry" onClick={() => navigate("/admin/sentry")} right={<span style={{ color: "#8A8A8A" }}>›</span>} />
+          <ListRow last title={isAutoFixing ? "Fixing…" : "Run auto-fix"} sub="Fix known safe issues automatically" onClick={isAutoFixing ? undefined : () => void handleAutoFix()} />
+        </div>
+        <Sheet open={!!pick} onClose={() => setPhonePick(null)} title={pick?.title}>
+          {pick && (
+            <div style={{ fontSize: 14, lineHeight: 1.5 }}>
+              {[["What happened", pick.humanExplanation || pick.message], ["Why it happened", pick.rootCause], ["Suggested fix", pick.suggestedFix], ["Prevent it", pick.preventiveAction], ["Source", pick.source], ["First seen", pick.firstSeenAt ? new Date(pick.firstSeenAt).toLocaleString("en-GB") : null], ["Last seen", pick.lastSeenAt ? new Date(pick.lastSeenAt).toLocaleString("en-GB") : null]]
+                .filter(([, v]) => v).map(([k, v]) => (
+                  <div key={k as string} style={{ marginTop: 10 }}><div style={{ fontSize: 12.5, fontWeight: 700, color: "#6B6B6B" }}>{k}</div><div style={{ wordBreak: "break-word" }}>{v}</div></div>
+                ))}
+            </div>
+          )}
+        </Sheet>
+      </MobileSellerShell>
+    );
+  }
 
   return (
     <DashboardLayout role={normalizedRole === "super_admin" ? "super_admin" : "admin"}>

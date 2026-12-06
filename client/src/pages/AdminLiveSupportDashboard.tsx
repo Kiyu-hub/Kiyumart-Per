@@ -299,7 +299,7 @@ export default function AdminLiveSupportDashboard() {
               <div className="flex items-center justify-between">
                 <div>
                   <p className="text-sm font-medium text-muted-foreground">Active Conversations</p>
-                  <p className="text-2xl font-bold">{supportData?.stats.totalConversations || 0}</p>
+                  <p className="text-2xl font-bold">{supportData?.stats?.totalConversations || 0}</p>
                 </div>
                 <MessageSquare className="h-8 w-8 text-primary/50" />
               </div>
@@ -312,7 +312,7 @@ export default function AdminLiveSupportDashboard() {
                 <div>
                   <p className="text-sm font-medium text-muted-foreground">Users Online</p>
                   <p className="text-2xl font-bold text-green-600">
-                    {messagingStats?.presence.online || 0}
+                    {messagingStats?.presence?.online || 0}
                   </p>
                 </div>
                 <Users className="h-8 w-8 text-green-500/50" />
@@ -326,7 +326,7 @@ export default function AdminLiveSupportDashboard() {
                 <div>
                   <p className="text-sm font-medium text-muted-foreground">Active Calls</p>
                   <p className="text-2xl font-bold text-blue-600">
-                    {messagingStats?.calls.activeCalls || 0}
+                    {messagingStats?.calls?.activeCalls || 0}
                   </p>
                 </div>
                 <Phone className="h-8 w-8 text-blue-500/50" />
@@ -340,7 +340,7 @@ export default function AdminLiveSupportDashboard() {
                 <div>
                   <p className="text-sm font-medium text-muted-foreground">Message Queue</p>
                   <p className="text-2xl font-bold text-orange-600">
-                    {messagingStats?.messageQueue.pending || 0}
+                    {messagingStats?.messageQueue?.pending || 0}
                   </p>
                 </div>
                 <Clock className="h-8 w-8 text-orange-500/50" />
@@ -382,7 +382,7 @@ export default function AdminLiveSupportDashboard() {
                           className="text-xs h-7 px-2"
                         >
                           <Circle className={`h-2 w-2 mr-1 ${conversationFilter === 'active' ? 'fill-green-400 text-green-400' : 'fill-green-500 text-green-500'}`} />
-                          Active ({supportData?.stats.activeConversations || 0})
+                          Active ({supportData?.stats?.activeConversations || 0})
                         </Button>
                         <Button
                           size="sm"
@@ -390,7 +390,7 @@ export default function AdminLiveSupportDashboard() {
                           onClick={() => setConversationFilter('all')}
                           className="text-xs h-7 px-2"
                         >
-                          All ({supportData?.stats.totalConversations || 0})
+                          All ({supportData?.stats?.totalConversations || 0})
                         </Button>
                       </div>
                     </div>
@@ -608,7 +608,7 @@ export default function AdminLiveSupportDashboard() {
                 </CardDescription>
               </CardHeader>
               <CardContent>
-                {messagingStats?.calls.activeCalls === 0 ? (
+                {messagingStats?.calls?.activeCalls === 0 ? (
                   <div className="text-center py-12 text-muted-foreground">
                     <Phone className="h-12 w-12 mx-auto mb-4 opacity-50" />
                     <p>No active calls at the moment</p>
@@ -625,16 +625,16 @@ export default function AdminLiveSupportDashboard() {
                           <div>
                             <p className="font-medium">Video Call</p>
                             <p className="text-sm text-muted-foreground">
-                              {messagingStats?.calls.totalParticipants} participants
+                              {messagingStats?.calls?.totalParticipants} participants
                             </p>
                           </div>
                         </div>
                         <div className="flex gap-2">
                           <Badge variant="secondary">
-                            {messagingStats?.calls.videoCalls} video
+                            {messagingStats?.calls?.videoCalls} video
                           </Badge>
                           <Badge variant="secondary">
-                            {messagingStats?.calls.voiceCalls} voice
+                            {messagingStats?.calls?.voiceCalls} voice
                           </Badge>
                         </div>
                       </CardContent>
@@ -663,7 +663,7 @@ export default function AdminLiveSupportDashboard() {
                         <span>Online</span>
                       </div>
                       <span className="font-bold text-green-600">
-                        {messagingStats?.presence.online || 0}
+                        {messagingStats?.presence?.online || 0}
                       </span>
                     </div>
                     <div className="flex items-center justify-between">
@@ -672,7 +672,7 @@ export default function AdminLiveSupportDashboard() {
                         <span>Away</span>
                       </div>
                       <span className="font-bold text-yellow-600">
-                        {messagingStats?.presence.away || 0}
+                        {messagingStats?.presence?.away || 0}
                       </span>
                     </div>
                     <div className="flex items-center justify-between">
@@ -681,14 +681,14 @@ export default function AdminLiveSupportDashboard() {
                         <span>Offline</span>
                       </div>
                       <span className="font-bold text-gray-600">
-                        {messagingStats?.presence.offline || 0}
+                        {messagingStats?.presence?.offline || 0}
                       </span>
                     </div>
                     <Separator />
                     <div className="flex items-center justify-between">
                       <span className="font-medium">Total Tracked</span>
                       <span className="font-bold">
-                        {messagingStats?.presence.total || 0}
+                        {messagingStats?.presence?.total || 0}
                       </span>
                     </div>
                   </div>
@@ -708,25 +708,25 @@ export default function AdminLiveSupportDashboard() {
                     <div className="flex items-center justify-between">
                       <span>Queue Size</span>
                       <span className="font-bold">
-                        {messagingStats?.messageQueue.queueSize || 0}
+                        {messagingStats?.messageQueue?.queueSize || 0}
                       </span>
                     </div>
                     <div className="flex items-center justify-between">
                       <span>Pending</span>
                       <span className="font-bold text-blue-600">
-                        {messagingStats?.messageQueue.pending || 0}
+                        {messagingStats?.messageQueue?.pending || 0}
                       </span>
                     </div>
                     <div className="flex items-center justify-between">
                       <span>Retrying</span>
                       <span className="font-bold text-orange-600">
-                        {messagingStats?.messageQueue.retrying || 0}
+                        {messagingStats?.messageQueue?.retrying || 0}
                       </span>
                     </div>
                     <div className="flex items-center justify-between">
                       <span>Failed</span>
                       <span className="font-bold text-red-600">
-                        {messagingStats?.messageQueue.failed || 0}
+                        {messagingStats?.messageQueue?.failed || 0}
                       </span>
                     </div>
                   </div>

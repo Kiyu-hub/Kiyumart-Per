@@ -22,8 +22,8 @@ type Verified = { id: string; orderNumber: string; createdAt?: string; total?: s
 const SCANNER_ID = "seller-verify-pickup-reader";
 const money = (v?: string) => `GH₵${(Number(v) || 0).toFixed(2)}`;
 
-async function postVerify(payload: { qrCode?: string; otp?: string }): Promise<Verified> {
-  const res = await fetch("/api/seller/pickup/verify", {
+async function postVerify(endpoint: string, payload: { qrCode?: string; otp?: string }): Promise<Verified> {
+  const res = await fetch(endpoint, {
     method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
   });
   const data = await res.json().catch(() => ({}));
@@ -32,6 +32,11 @@ async function postVerify(payload: { qrCode?: string; otp?: string }): Promise<V
 }
 
 export default function SellerVerifyPickup() {
+  return <VerifyPickupView staff={false} />;
+}
+
+/** Shared page: sellers (their own shop pickups) and staff on phones (every ready pickup). */
+export function VerifyPickupView({ staff }: { staff: boolean }) {
   const { isMobile } = useMobileDevice();
   const { user } = useAuth();
   const [, navigate] = useLocation();
@@ -46,18 +51,18 @@ export default function SellerVerifyPickup() {
   const [cameraError, setCameraError] = useState("");
 
   const { data: orders = [], isLoading } = useQuery<WaitingOrder[]>({
-    queryKey: ["/api/orders", "seller-verify-pickup", user?.id],
-    queryFn: () => fetchApiJson<WaitingOrder[]>("/api/orders?context=seller&includeItems=false"),
+    queryKey: ["/api/orders", staff ? "staff-verify-pickup" : "seller-verify-pickup", user?.id],
+    queryFn: () => fetchApiJson<WaitingOrder[]>(`/api/orders?context=${staff ? "admin" : "seller"}&includeItems=false`),
     enabled: !!user?.id,
     refetchInterval: 15_000,
   });
   const waiting = (Array.isArray(orders) ? orders : []).filter((o) =>
-    o.deliveryMethod === "pickup" && !String(o.deliveryZoneId || "").trim() &&
+    o.deliveryMethod === "pickup" && (staff || !String(o.deliveryZoneId || "").trim()) &&
     ["paid", "completed"].includes(String(o.paymentStatus || "").toLowerCase()) &&
-    ["packaged", "ready"].includes(String(o.status || "").toLowerCase()));
+    (staff ? ["ready"] : ["packaged", "ready"]).includes(String(o.status || "").toLowerCase()));
 
   const verify = useMutation({
-    mutationFn: postVerify,
+    mutationFn: (payload: { qrCode?: string; otp?: string }) => postVerify(staff ? "/api/staff/pickup/verify" : "/api/seller/pickup/verify", payload),
     onSuccess: (order) => {
       setDone(order); setError(""); setCode("");
       queryClient.invalidateQueries({ queryKey: ["/api/orders"] });
@@ -157,7 +162,7 @@ export default function SellerVerifyPickup() {
       ) : (
         <div style={{ padding: "0 24px 24px" }}>
           {waiting.map((o, i) => (
-            <button key={o.id} type="button" onClick={() => navigate(`/seller/orders/${o.id}`)}
+            <button key={o.id} type="button" onClick={() => navigate(staff ? `/admin/orders/${o.id}/action` : `/seller/orders/${o.id}`)}
               style={{ width: "100%", display: "flex", alignItems: "center", gap: 12, padding: "12px 0", border: "none", borderBottom: i === waiting.length - 1 ? "none" : `1px solid ${p.line}`, background: "transparent", color: p.ink, textAlign: "left", fontFamily: MF, cursor: "pointer" }}>
               <Ico d={QrCode} size={20} color={p.soft} />
               <span style={{ flex: 1, minWidth: 0 }}>
@@ -172,7 +177,7 @@ export default function SellerVerifyPickup() {
     </div>
   );
 
-  if (isMobile) return <MobileSellerShell title="Verify pickup" testId="m-verify-pickup">{body}</MobileSellerShell>;
+  if (isMobile || staff) return <MobileSellerShell title="Verify pickup" testId="m-verify-pickup">{body}</MobileSellerShell>;
   return (
     <DashboardLayout role="seller">
       <div className="p-4 md:p-6 lg:p-8">

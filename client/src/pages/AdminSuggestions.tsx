@@ -1,4 +1,7 @@
 import { useState } from "react";
+import { useMobileDevice } from "@/hooks/useMobileDevice";
+import { MobileSellerShell, Pills, Spinner, EmptyState, PrimaryButton, MI } from "@/components/mobile/MobileSellerShell";
+import { ListRow, Sheet, TextArea, shortDate } from "@/components/mobile/AdminPhone";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/lib/auth";
 import { fetchApiJson } from "@/lib/queryClient";
@@ -36,6 +39,8 @@ export default function AdminSuggestions() {
   const qc = useQueryClient();
   const [selected, setSelected] = useState<AdminSuggestion | null>(null);
   const [replyText, setReplyText] = useState("");
+  const { isMobile } = useMobileDevice();
+  const [phoneTab, setPhoneTab] = useState<"waiting" | "replied">("waiting");
 
   const { data: suggestions = [], isLoading } = useQuery<AdminSuggestion[]>({
     queryKey: ["/api/admin/suggestions"],
@@ -67,6 +72,40 @@ export default function AdminSuggestions() {
     setSelected(s);
     setReplyText(s.reply || "");
   };
+
+  // Phone layout (approved design, 6 Dec 2026)
+  if (isMobile) {
+    const waiting = suggestions.filter((x) => !x.reply);
+    const replied = suggestions.filter((x) => !!x.reply);
+    const list = phoneTab === "waiting" ? waiting : replied;
+    return (
+      <MobileSellerShell title="Suggestions" testId="m-admin-suggestions">
+        <Pills items={[{ value: "waiting", label: "Waiting for reply", count: waiting.length }, { value: "replied", label: "Replied", count: replied.length }]}
+          value={phoneTab} onChange={(v) => setPhoneTab(v as "waiting" | "replied")} />
+        {isLoading ? <Spinner /> : list.length === 0 ? <EmptyState icon={MI.bulb} title={phoneTab === "waiting" ? "Nothing waiting" : "No replies yet"} text="Ideas from buyers and sellers show here." /> : (
+          <div style={{ padding: "4px 24px 0" }}>
+            {list.map((x, i) => (
+              <ListRow key={x.id} last={i === list.length - 1}
+                title={x.message.split("\n")[0]}
+                sub={<>{x.userName || "User"} ({(ROLE_LABEL[x.userRole] || x.userRole).toLowerCase()}) · {shortDate(x.createdAt)}{x.reply ? <><br /><b>KiyuMart Team:</b> {x.reply}</> : null}</>}
+                onClick={user.role === "super_admin" ? () => openReply(x) : undefined} />
+            ))}
+          </div>
+        )}
+        <Sheet open={!!selected} onClose={() => setSelected(null)} title="Reply as KiyuMart Team">
+          {selected && (
+            <>
+              <div style={{ fontSize: 14, lineHeight: 1.5, whiteSpace: "pre-wrap", marginBottom: 12 }}>{selected.message}</div>
+              <TextArea value={replyText} onChange={setReplyText} placeholder="Type your reply…" />
+              <div style={{ marginTop: 12 }}>
+                <PrimaryButton disabled={!replyText.trim() || replyMutation.isPending} onClick={() => replyMutation.mutate({ id: selected.id, reply: replyText })}>Send reply</PrimaryButton>
+              </div>
+            </>
+          )}
+        </Sheet>
+      </MobileSellerShell>
+    );
+  }
 
   return (
     <DashboardLayout role={(user.role as any) || "admin"}>
