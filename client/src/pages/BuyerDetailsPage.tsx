@@ -1,3 +1,8 @@
+import { useState, type ReactNode } from "react";
+import { useMobileDevice } from "@/hooks/useMobileDevice";
+import { staffOrderStatus } from "@/lib/orderStatusText";
+import { MobileSellerShell, Pills, StatusBadge, EmptyState, PrimaryButton, SectionLabel, MI, sellerPalette } from "@/components/mobile/MobileSellerShell";
+import { StatRow, ListRow, Thumb, Initial, ghs, shortDate } from "@/components/mobile/AdminPhone";
 import { useEffect } from "react";
 import { displayOrderNumber } from "@/lib/orderNumber";
 import { useQuery } from "@tanstack/react-query";
@@ -145,6 +150,8 @@ function ParticipantCard({ title, party, fallbackName }: { title: string; party?
 
 export default function BuyerDetailsPage() {
   const [, navigate] = useLocation();
+  const { isMobile } = useMobileDevice();
+  const [phoneTab, setPhoneTab] = useState("overview");
   const params = useParams<{ id: string }>();
   const buyerId = params.id;
   const { user, isAuthenticated, isLoading: authLoading } = useAuth();
@@ -187,6 +194,66 @@ export default function BuyerDetailsPage() {
   }
 
   const { buyer, summary, orders, wishlist, recentActivity } = data;
+
+  // Phone (approved design, 6 Dec 2026): header, tabs, numbers, lists.
+  if (isMobile) {
+    const P = sellerPalette();
+    const internalRiders = !isExternalRiderSystemEnabled;
+    const kv = (k: string, v: ReactNode, last = false) => (
+      <div style={{ display: "flex", justifyContent: "space-between", gap: 12, padding: "12px 0", borderBottom: last ? "none" : `1px solid ${P.line}`, fontSize: 15 }}>
+        <span style={{ color: P.soft }}>{k}</span><span style={{ textAlign: "right", wordBreak: "break-word" }}>{v}</span>
+      </div>
+    );
+    const orderRow = (o: BuyerOrder, i: number, arr: BuyerOrder[]) => {
+      const st = staffOrderStatus(o, internalRiders);
+      return (
+        <ListRow key={o.id} last={i === arr.length - 1} onClick={() => navigate(`/admin/orders/${o.id}/action`)}
+          lead={o.items?.[0]?.image ? <Thumb src={o.items[0].image} size={44} /> : <Initial name={o.seller?.name || "O"} />}
+          title={<span style={{ fontSize: 14 }}>{displayOrderNumber(o)}</span>}
+          sub={`${o.seller?.name || "Shop"}${o.createdAt ? ` · ${shortDate(o.createdAt)}` : ""} · ${ghs(o.total)}`}
+          right={<StatusBadge tone={st.tone}>{st.label}</StatusBadge>} />
+      );
+    };
+    return (
+      <MobileSellerShell title="User" testId="m-admin-user" back="/admin/users">
+        <div style={{ padding: "4px 24px 0", display: "flex", gap: 14, alignItems: "center" }}>
+          {buyer.profileImage ? <Thumb src={buyer.profileImage} size={52} round /> : <Initial name={buyer.name} />}
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontSize: 18, fontWeight: 700 }}>{buyer.name}</div>
+            <div style={{ fontSize: 13, color: P.soft, marginTop: 2 }}>Joined {buyer.createdAt ? shortDate(buyer.createdAt) : "—"} · <StatusBadge tone={buyer.isActive === false ? "no" : "ok"}>{buyer.isActive === false ? "Paused" : "Active"}</StatusBadge></div>
+          </div>
+        </div>
+        <Pills items={[{ value: "overview", label: "Overview" }, { value: "orders", label: "Orders", count: orders.length }, { value: "wishlist", label: "Wishlist", count: wishlist.length }, { value: "activity", label: "Activity" }]} value={phoneTab} onChange={setPhoneTab} />
+        {phoneTab === "overview" && (<>
+          <StatRow items={[{ value: ghs(summary.totalSpend), label: "Total spent" }, { value: ghs(summary.averageOrderValue), label: "Average order" }]} />
+          <StatRow items={[{ value: summary.activeOrders, label: "Active orders" }, { value: summary.completedOrders, label: "Completed" }, { value: summary.sellerCount, label: "Shops used" }]} />
+          <SectionLabel>Contact</SectionLabel>
+          <div style={{ padding: "0 24px" }}>
+            {kv("Email", buyer.email || "Not given")}
+            {kv("Phone", buyer.phone ? <a href={`tel:${buyer.phone}`} style={{ color: "#00796B" }}>{buyer.phone}</a> : "Not given", !buyer.username)}
+            {buyer.username && kv("Username", buyer.username, true)}
+          </div>
+          <SectionLabel>Money</SectionLabel>
+          <div style={{ padding: "0 24px" }}>{kv("Delivery fees paid", ghs(summary.deliverySpend))}{kv("Processing fees", ghs(summary.processingFees))}{kv("Orders this month", String(summary.ordersThisMonth), true)}</div>
+          {orders.length > 0 && (<><SectionLabel>Latest orders</SectionLabel><div style={{ padding: "0 24px" }}>{orders.slice(0, 3).map(orderRow)}</div></>)}
+        </>)}
+        {phoneTab === "orders" && (orders.length === 0 ? <EmptyState icon={MI.orders} title="No orders yet" /> : <div style={{ padding: "4px 24px 0" }}>{orders.map(orderRow)}</div>)}
+        {phoneTab === "wishlist" && (wishlist.length === 0 ? <EmptyState icon={MI.heart} title="Nothing saved yet" /> : (
+          <div style={{ padding: "4px 24px 0" }}>
+            {wishlist.map((w, i) => <ListRow key={w.id} last={i === wishlist.length - 1} lead={w.images?.[0] ? <Thumb src={w.images[0]} size={44} /> : <Initial name={w.name} />} title={w.name} sub={w.categoryName || ""} right={<span style={{ fontWeight: 600 }}>{ghs(w.price)}</span>} />)}
+          </div>
+        ))}
+        {phoneTab === "activity" && (recentActivity.length === 0 ? <EmptyState icon={MI.clock} title="No recent activity" /> : (
+          <div style={{ padding: "4px 24px 0" }}>
+            {recentActivity.map((a, i) => <ListRow key={`${a.at}-${i}`} last={i === recentActivity.length - 1} title={a.title} sub={`${a.description}${a.at ? ` · ${shortDate(a.at)}` : ""}`} />)}
+          </div>
+        ))}
+        {user?.role === "super_admin" && (
+          <div style={{ padding: "20px 24px 0" }}><PrimaryButton outline onClick={() => navigate(`/admin/users/${buyer.id}/edit`)}>Edit user</PrimaryButton></div>
+        )}
+      </MobileSellerShell>
+    );
+  }
 
   return (
     <DashboardLayout role={user?.role as any}>

@@ -1,4 +1,6 @@
 import { useState, useEffect } from "react";
+import { useMobileDevice } from "@/hooks/useMobileDevice";
+import { PhoneProductForm } from "@/components/mobile/PhoneProductForm";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -56,6 +58,7 @@ export default function AdminProductEdit() {
   const { toast } = useToast();
   const [imageUrls, setImageUrls] = useState<string[]>([]);
   const [videoUrl, setVideoUrl] = useState("");
+  const { isMobile } = useMobileDevice();
 
   // Extract product ID from URL
   const productId = window.location.pathname.split("/")[3];
@@ -115,6 +118,13 @@ export default function AdminProductEdit() {
       setVideoUrl(product.video || "");
     }
   }, [product, form]);
+
+  // Photos and video live outside the form fields; keep the form's copy in step
+  // so its checks (5 photos, a video) see them. Without this the form could never be sent.
+  useEffect(() => {
+    form.setValue("images", imageUrls, { shouldValidate: form.formState.isSubmitted });
+    form.setValue("video", videoUrl, { shouldValidate: form.formState.isSubmitted });
+  }, [imageUrls, videoUrl]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const updateProductMutation = useMutation({
     mutationFn: async (data: ProductFormData) => {
@@ -197,6 +207,15 @@ export default function AdminProductEdit() {
       <div className="min-h-screen bg-background flex items-center justify-center">
         <Loader2 className="h-8 w-8 animate-spin text-primary" />
       </div>
+    );
+  }
+
+  // Phone (approved design, 6 Dec 2026).
+  if (isMobile) {
+    return (
+      <PhoneProductForm title="Edit product" form={form} images={imageUrls} setImages={setImageUrls} video={videoUrl} setVideo={setVideoUrl}
+        saving={updateProductMutation.isPending} saveLabel="Save changes"
+        onSubmit={form.handleSubmit(onSubmit)} onCancel={() => navigate("/admin/products")} />
     );
   }
 

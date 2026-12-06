@@ -1,4 +1,7 @@
 import { useState } from "react";
+import { useMobileDevice } from "@/hooks/useMobileDevice";
+import { MobileSellerShell, StatusBadge, EmptyState, Spinner, MI, sellerPalette } from "@/components/mobile/MobileSellerShell";
+import { StatRow, PhoneSearch, ListRow, SmallButton, Sheet } from "@/components/mobile/AdminPhone";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import DashboardLayout from "@/components/DashboardLayout";
 import { useAuth } from "@/lib/auth";
@@ -277,6 +280,8 @@ function IssueRow({ issue }: { issue: SentryIssue }) {
 export default function AdminSentryIssues() {
   const { user } = useAuth();
   const [search, setSearch] = useState("");
+  const [phoneOpen, setPhoneOpen] = useState<string | null>(null);
+  const { isMobile } = useMobileDevice();
 
   const { data, isLoading, isFetching, refetch } = useQuery<{
     configured: boolean;
@@ -306,6 +311,46 @@ export default function AdminSentryIssues() {
     acc[i.level] = (acc[i.level] || 0) + 1;
     return acc;
   }, {} as Record<string, number>);
+
+  // Phone (approved design, 6 Dec 2026): error list; tap one for details. Fixing code stays on desktop.
+  if (isMobile) {
+    const P = sellerPalette();
+    const open = phoneOpen ? (data?.issues ?? []).find((i) => i.id === phoneOpen) : null;
+    const ago = (iso: string) => { const m = Math.floor((Date.now() - new Date(iso).getTime()) / 60000); return m < 60 ? `${m} min ago` : m < 1440 ? `${Math.floor(m / 60)} h ago` : `${Math.floor(m / 1440)} days ago`; };
+    const unresolved = (data?.issues ?? []).filter((i) => i.status !== "resolved").length;
+    return (
+      <MobileSellerShell title="Error monitoring" testId="m-admin-errors">
+        {isLoading ? <Spinner /> : !data?.configured ? (
+          <EmptyState icon={MI.settings} title="Error monitoring isn't connected" text="Ask the developer to connect Sentry. Errors will show here once it's set up." />
+        ) : (<>
+          <StatRow items={[{ value: unresolved, label: "Open errors" }, { value: (data?.issues ?? []).length, label: "All errors" }]} />
+          <PhoneSearch value={search} onChange={setSearch} placeholder="Search errors" />
+          {issues.length === 0 ? <EmptyState icon={MI.circlecheck} title="No errors" text="Nothing has gone wrong recently." /> : (
+            <div style={{ padding: "4px 24px 0" }}>
+              {issues.map((i, n) => (
+                <ListRow key={i.id} last={n === issues.length - 1} onClick={() => setPhoneOpen(i.id)} testId={`m-error-${i.id}`}
+                  title={i.title} sub={`Seen ${Number(i.count).toLocaleString()} times · last ${ago(i.lastSeen)}`}
+                  right={<StatusBadge tone={i.status === "resolved" ? "ok" : i.level === "warning" ? "act" : "no"}>{i.status === "resolved" ? "Fixed" : "Open"}</StatusBadge>} />
+              ))}
+            </div>
+          )}
+        </>)}
+        <div style={{ padding: "16px 24px 0" }}><SmallButton onClick={() => refetch()} disabled={isFetching}>{isFetching ? "Refreshing…" : "Refresh"}</SmallButton></div>
+        <Sheet open={!!open} onClose={() => setPhoneOpen(null)} title={open?.title}>
+          {open && (<>
+            {[["Where", open.culprit], ["Type", open.type], ["People affected", String(open.userCount)], ["First seen", ago(open.firstSeen)], ["Last seen", ago(open.lastSeen)], ["Error ID", open.shortId]].map(([k, v]) => (
+              <div key={k} style={{ display: "flex", justifyContent: "space-between", gap: 12, padding: "11px 0", borderBottom: `1px solid ${P.line}`, fontSize: 14.5 }}>
+                <span style={{ color: P.soft }}>{k}</span><span style={{ textAlign: "right", wordBreak: "break-word" }}>{v}</span>
+              </div>
+            ))}
+            {open.metadata?.value && <div style={{ marginTop: 12, fontSize: 13, color: P.soft, lineHeight: 1.5, wordBreak: "break-word" }}>{open.metadata.value}</div>}
+            <div style={{ marginTop: 14, fontSize: 13, color: P.faint }}>Suggested fixes and applying them are on the desktop page.</div>
+            {open.permalink && <div style={{ marginTop: 12 }}><SmallButton onClick={() => window.open(open.permalink, "_blank", "noopener")}>Open in Sentry</SmallButton></div>}
+          </>)}
+        </Sheet>
+      </MobileSellerShell>
+    );
+  }
 
   return (
     <DashboardLayout role={user?.role === "super_admin" ? "super_admin" : "admin"}>

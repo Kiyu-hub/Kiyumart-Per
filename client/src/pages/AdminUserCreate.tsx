@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
+import { useMobileDevice } from "@/hooks/useMobileDevice";
+import { PhoneUserForm } from "@/components/mobile/PhoneUserForm";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useLocation } from "wouter";
@@ -104,6 +106,7 @@ export default function AdminUserCreate() {
   const { toast } = useToast();
   const { isExternalRiderSystemEnabled } = usePlatformSettings();
   const showInternalRiderFeatures = !isExternalRiderSystemEnabled;
+  const { isMobile } = useMobileDevice();
 
   const params = new URLSearchParams(window.location.search);
   const defaultRole = params.get("role") as any || "buyer";
@@ -195,6 +198,16 @@ export default function AdminUserCreate() {
       <div className="min-h-screen bg-background flex items-center justify-center">
         <Loader2 className="h-8 w-8 animate-spin text-primary" />
       </div>
+    );
+  }
+
+  // Phone (approved design, 6 Dec 2026).
+  if (isMobile) {
+    return (
+      <PhoneUserForm title="Add a user" form={form} withPassword showRiders={showInternalRiderFeatures}
+        roles={[{ value: "buyer", label: "Buyer" }, { value: "seller", label: "Seller" }, { value: "rider", label: "Rider" }, { value: "pickup_agent", label: "Pickup agent" }, { value: "agent", label: "Support agent" }, { value: "admin", label: "Admin" }]}
+        storeTypes={visibleStoreTypeOptions} zones={deliveryZones} saving={createUserMutation.isPending} saveLabel="Add user"
+        onSubmit={form.handleSubmit(onSubmit)} onCancel={() => navigate("/admin/users")} />
     );
   }
 

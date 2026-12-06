@@ -1,5 +1,9 @@
 import { goBack } from "@/lib/navigation";
 import { useState, useEffect } from "react";
+import { useMobileDevice } from "@/hooks/useMobileDevice";
+import { MobileSellerShell, Pills, StatusBadge, EmptyState, PrimaryButton, Ico, MI, sellerPalette } from "@/components/mobile/MobileSellerShell";
+import { PhoneSearch, ListRow, Thumb, SmallButton, Sheet, FormRow, PlainInput, SwitchRow, shortDate } from "@/components/mobile/AdminPhone";
+import { PhoneBannerSlide } from "@/components/mobile/PhoneBannerSlide";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
@@ -28,6 +32,14 @@ export default function AdminBannerManager() {
   const [isBannerDialogOpen, setIsBannerDialogOpen] = useState(false);
   const [editingCollection, setEditingCollection] = useState<BannerCollection | null>(null);
   const [editingBanner, setEditingBanner] = useState<MarketplaceBanner | null>(null);
+  const { isMobile } = useMobileDevice();
+  const [phoneTab, setPhoneTab] = useState<"banners" | "collections">("banners");
+  const [phoneQ, setPhoneQ] = useState("");
+  const [phoneOpen, setPhoneOpen] = useState<string | null>(null);
+  const [phoneSheet, setPhoneSheet] = useState<"banner" | "collection" | null>(null);
+  const emptyPb = { file: null as File | null, title: "", subtitle: "", ctaText: "", ctaUrl: "", startAt: "", endAt: "", collectionId: "", isActive: true };
+  const [pb, setPb] = useState({ ...emptyPb });
+  const [pc, setPc] = useState({ name: "", description: "", type: "", isActive: true });
 
   useEffect(() => {
     if (!authLoading && (!isAuthenticated || (user?.role !== "admin" && user?.role !== "super_admin"))) {
@@ -120,6 +132,97 @@ export default function AdminBannerManager() {
       <div className="min-h-screen bg-background flex items-center justify-center">
         <Loader2 className="h-8 w-8 animate-spin text-primary" />
       </div>
+    );
+  }
+
+  // Phone (approved design, 6 Dec 2026): Banners / Collections lists, add in a sheet.
+  if (isMobile) {
+    const P = sellerPalette();
+    const q = phoneQ.trim().toLowerCase();
+    const list = (banners as MarketplaceBanner[]).filter((b) => !q || `${b.title || ""} ${b.subtitle || ""}`.toLowerCase().includes(q));
+    const colName = (id?: string | null) => (collections as BannerCollection[]).find((c) => c.id === id)?.name || "No collection";
+    const ended = (b: MarketplaceBanner) => !!b.endAt && new Date(b.endAt as any) < new Date();
+    const open = phoneOpen ? list.find((b) => b.id === phoneOpen) : null;
+    const submitBanner = () => {
+      if (!pb.file) return;
+      const fd = new FormData();
+      fd.append("image", pb.file);
+      (["title", "subtitle", "ctaText", "ctaUrl", "startAt", "endAt"] as const).forEach((k) => { if (pb[k]) fd.append(k, pb[k]); });
+      if (pb.collectionId) fd.append("collectionId", pb.collectionId);
+      if (pb.isActive) fd.append("isActive", "on");
+      createBannerMutation.mutate(fd, { onSuccess: () => { setPhoneSheet(null); setPb({ ...emptyPb }); } });
+    };
+    return (
+      <MobileSellerShell title="Banners" testId="m-admin-banners"
+        right={<button type="button" aria-label="Add" onClick={() => setPhoneSheet(phoneTab === "collections" ? "collection" : "banner")} style={{ width: 44, height: 44, border: "none", background: "transparent", display: "grid", placeItems: "center", cursor: "pointer", color: P.ink }}><Ico d={Plus} size={24} /></button>}>
+        <Pills items={[{ value: "banners", label: "Banners", count: (banners as any[]).length }, { value: "collections", label: "Collections", count: (collections as any[]).length }]} value={phoneTab} onChange={(v) => setPhoneTab(v as "banners" | "collections")} />
+        {phoneTab === "banners" ? (<>
+          {(collections as any[]).length > 0 && (
+            <Pills items={[{ value: "", label: "All" }, ...(collections as BannerCollection[]).map((c) => ({ value: c.id, label: c.name }))]} value={selectedCollection || ""} onChange={(v) => setSelectedCollection(v || null)} />
+          )}
+          <PhoneSearch value={phoneQ} onChange={setPhoneQ} placeholder="Search banners" />
+          {list.length === 0 ? <EmptyState icon={MI.image} title="No banners" text="Add one with the + button." /> : (
+            <div style={{ padding: "4px 24px 0" }}>
+              {list.map((b, n) => (
+                <ListRow key={b.id} last={n === list.length - 1} onClick={() => setPhoneOpen(b.id)} testId={`m-mbanner-${b.id}`}
+                  lead={<Thumb src={b.imageUrl} size={46} />} title={b.title || "Untitled"}
+                  sub={`${colName(b.collectionId)}${b.endAt ? ` · ends ${shortDate(b.endAt as any)}` : " · no end date"}`}
+                  right={<StatusBadge tone={ended(b) ? "wait" : b.isActive ? "ok" : "wait"}>{ended(b) ? "Ended" : b.isActive ? "On" : "Off"}</StatusBadge>} />
+              ))}
+            </div>
+          )}
+        </>) : (
+          (collections as any[]).length === 0 ? <EmptyState icon={MI.layers} title="No collections" text="Collections group banners for a campaign." /> : (
+            <div style={{ padding: "4px 24px 0" }}>
+              {(collections as BannerCollection[]).map((c, n) => (
+                <ListRow key={c.id} last={n === collections.length - 1} onClick={() => { setSelectedCollection(c.id); setPhoneTab("banners"); }}
+                  title={c.name} sub={c.description || c.type || ""} right={<StatusBadge tone={c.isActive ? "ok" : "wait"}>{c.isActive ? "On" : "Off"}</StatusBadge>} />
+              ))}
+            </div>
+          )
+        )}
+        <Sheet open={!!open} onClose={() => setPhoneOpen(null)} title={open?.title || "Banner"}>
+          {open && (<>
+            <div style={{ height: 150, borderRadius: 16, overflow: "hidden" }}><PhoneBannerSlide slide={{ id: open.id, image: open.imageUrl, title: open.title || "", subtitle: open.subtitle || null, ctaText: open.ctaText || null, ctaLink: open.ctaUrl || "#", bannerConfig: null }} /></div>
+            <div style={{ fontSize: 14, color: P.soft, marginTop: 10, lineHeight: 1.5 }}>
+              {colName(open.collectionId)} · {open.startAt ? `from ${shortDate(open.startAt as any)}` : "starts now"} · {open.endAt ? `until ${shortDate(open.endAt as any)}` : "no end date"}
+              {open.ctaUrl ? <><br />Button opens {open.ctaUrl}</> : null}
+            </div>
+            <div style={{ marginTop: 14 }}><SmallButton tone="danger" onClick={() => { if (window.confirm("Delete this banner?")) { deleteBannerMutation.mutate(open.id); setPhoneOpen(null); } }}>Delete banner</SmallButton></div>
+          </>)}
+        </Sheet>
+        <Sheet open={phoneSheet === "banner"} onClose={() => setPhoneSheet(null)} title="New banner">
+          <div style={{ margin: "0 -24px" }}>
+            <FormRow label="Picture">
+              <label style={{ display: "flex", alignItems: "center", justifyContent: "center", height: 48, borderRadius: 12, border: `1px dashed ${P.line}`, fontSize: 15, cursor: "pointer" }}>
+                {pb.file ? pb.file.name : "Choose a picture"}
+                <input type="file" accept="image/*" style={{ display: "none" }} onChange={(e) => setPb({ ...pb, file: e.target.files?.[0] || null })} />
+              </label>
+            </FormRow>
+            <FormRow label="Title"><PlainInput value={pb.title} onChange={(v) => setPb({ ...pb, title: v })} placeholder="e.g. Black Friday blowout" /></FormRow>
+            <FormRow label="Short line"><PlainInput value={pb.subtitle} onChange={(v) => setPb({ ...pb, subtitle: v })} /></FormRow>
+            <FormRow label="Button"><PlainInput value={pb.ctaText} onChange={(v) => setPb({ ...pb, ctaText: v })} placeholder="e.g. Shop deals" /></FormRow>
+            <FormRow label="Button opens"><PlainInput value={pb.ctaUrl} onChange={(v) => setPb({ ...pb, ctaUrl: v })} placeholder="/products" /></FormRow>
+            <FormRow label="Starts"><PlainInput type="datetime-local" value={pb.startAt} onChange={(v) => setPb({ ...pb, startAt: v })} /></FormRow>
+            <FormRow label="Ends"><PlainInput type="datetime-local" value={pb.endAt} onChange={(v) => setPb({ ...pb, endAt: v })} /></FormRow>
+            {(collections as any[]).length > 0 && (<>
+              <div style={{ padding: "14px 24px 6px", fontSize: 13, fontWeight: 600, color: P.soft }}>Collection</div>
+              <Pills items={[{ value: "", label: "None" }, ...(collections as BannerCollection[]).map((c) => ({ value: c.id, label: c.name }))]} value={pb.collectionId} onChange={(v) => setPb({ ...pb, collectionId: v })} />
+            </>)}
+            <div style={{ padding: "6px 24px 0" }}><SwitchRow title="Show on the site" on={pb.isActive} onChange={(v) => setPb({ ...pb, isActive: v })} last /></div>
+          </div>
+          <div style={{ marginTop: 14 }}><PrimaryButton disabled={!pb.file || createBannerMutation.isPending} onClick={submitBanner}>{createBannerMutation.isPending ? "Saving…" : "Add banner"}</PrimaryButton></div>
+        </Sheet>
+        <Sheet open={phoneSheet === "collection"} onClose={() => setPhoneSheet(null)} title="New collection">
+          <div style={{ margin: "0 -24px" }}>
+            <FormRow label="Name"><PlainInput value={pc.name} onChange={(v) => setPc({ ...pc, name: v })} placeholder="e.g. Black Friday 2026" /></FormRow>
+            <FormRow label="About"><PlainInput value={pc.description} onChange={(v) => setPc({ ...pc, description: v })} /></FormRow>
+            <FormRow label="Kind"><PlainInput value={pc.type} onChange={(v) => setPc({ ...pc, type: v })} placeholder="e.g. promotional" /></FormRow>
+            <div style={{ padding: "6px 24px 0" }}><SwitchRow title="Switched on" on={pc.isActive} onChange={(v) => setPc({ ...pc, isActive: v })} last /></div>
+          </div>
+          <div style={{ marginTop: 14 }}><PrimaryButton disabled={!pc.name || createCollectionMutation.isPending} onClick={() => createCollectionMutation.mutate(pc, { onSuccess: () => { setPhoneSheet(null); setPc({ name: "", description: "", type: "", isActive: true }); } })}>{createCollectionMutation.isPending ? "Saving…" : "Add collection"}</PrimaryButton></div>
+        </Sheet>
+      </MobileSellerShell>
     );
   }
 

@@ -1,4 +1,8 @@
 import { useState } from "react";
+import { useLocation } from "wouter";
+import { useMobileDevice } from "@/hooks/useMobileDevice";
+import { MobileSellerShell, StatusBadge, EmptyState, Spinner, PrimaryButton, Ico, MI, sellerPalette } from "@/components/mobile/MobileSellerShell";
+import { PhoneSearch, ListRow, Thumb, Initial, Sheet, FormRow, PlainInput } from "@/components/mobile/AdminPhone";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import DashboardLayout from "@/components/DashboardLayout";
 import { useAuth } from "@/lib/auth";
@@ -35,6 +39,36 @@ const addAgentSchema = z.object({
 });
 
 type AddAgentFormData = z.infer<typeof addAgentSchema>;
+
+/** Add an agent on phones: same fields and checks as the desktop dialog. */
+function PhoneAddAgent({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const { toast } = useToast();
+  const form = useForm<AddAgentFormData>({ resolver: zodResolver(addAgentSchema), defaultValues: { name: "", email: "", password: "", phone: "" } });
+  const create = useMutation({
+    mutationFn: async (data: AddAgentFormData) => apiRequest("POST", "/api/users", { ...data, role: "agent" }),
+    onSuccess: () => {
+      toast({ title: "Agent added", description: "They can sign in now." });
+      queryClient.invalidateQueries({ queryKey: ["/api/users"] });
+      form.reset();
+      onClose();
+    },
+    onError: (error: any) => toast({ title: "Couldn't add the agent", description: error.message || "Try again.", variant: "destructive" }),
+  });
+  const w = form.watch;
+  const err = (k: keyof AddAgentFormData) => form.formState.errors[k]?.message;
+  const setV = (k: keyof AddAgentFormData, v: string) => form.setValue(k, v, { shouldValidate: form.formState.isSubmitted });
+  return (
+    <Sheet open={open} onClose={onClose} title="Add a support agent">
+      <div style={{ margin: "0 -24px" }}>
+        <FormRow label="Full name" error={err("name")}><PlainInput value={w("name")} onChange={(v) => setV("name", v)} placeholder="e.g. Esi Mensah" /></FormRow>
+        <FormRow label="Email" error={err("email")}><PlainInput type="email" value={w("email")} onChange={(v) => setV("email", v)} /></FormRow>
+        <FormRow label="Phone" error={err("phone")}><PlainInput type="tel" value={w("phone")} onChange={(v) => setV("phone", v)} /></FormRow>
+        <FormRow label="First password" error={err("password")} hint="At least 8 characters. Share it with them privately."><PlainInput type="password" value={w("password")} onChange={(v) => setV("password", v)} /></FormRow>
+      </div>
+      <div style={{ marginTop: 14 }}><PrimaryButton disabled={create.isPending} onClick={form.handleSubmit((d) => create.mutate(d))}>{create.isPending ? "Adding…" : "Add agent"}</PrimaryButton></div>
+    </Sheet>
+  );
+}
 
 function AddAgentDialog() {
   const [open, setOpen] = useState(false);
@@ -177,6 +211,9 @@ function AddAgentDialog() {
 export default function AdminAgents() {
   const { user, isAuthenticated } = useAuth();
   const [searchTerm, setSearchTerm] = useState("");
+  const [phoneAdd, setPhoneAdd] = useState(false);
+  const { isMobile } = useMobileDevice();
+  const [, navigate] = useLocation();
 
   const { data: agents = [], isLoading } = useQuery<Agent[]>({
     queryKey: ["/api/users", "agent"],
@@ -192,6 +229,30 @@ export default function AdminAgents() {
     agent.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
     agent.email.toLowerCase().includes(searchTerm.toLowerCase())
   );
+
+  // Phone (approved design, 6 Dec 2026): agent list; tap opens their user page.
+  if (isMobile) {
+    const P = sellerPalette();
+    return (
+      <MobileSellerShell title="Support agents" testId="m-admin-agents"
+        right={<button type="button" aria-label="Add agent" onClick={() => setPhoneAdd(true)} style={{ width: 44, height: 44, border: "none", background: "transparent", display: "grid", placeItems: "center", cursor: "pointer", color: P.ink }}><Ico d={Plus} size={24} /></button>}>
+        <PhoneSearch value={searchTerm} onChange={setSearchTerm} placeholder="Search agents" />
+        {isLoading ? <Spinner /> : filteredAgents.length === 0 ? (
+          <EmptyState icon={MI.headphones} title="No agents found" text={searchTerm ? "Try a different search." : "Add one with the + button."} />
+        ) : (
+          <div style={{ padding: "4px 24px 0" }}>
+            {filteredAgents.map((a, i) => (
+              <ListRow key={a.id} last={i === filteredAgents.length - 1} onClick={() => navigate(`/admin/users/${a.id}`)} testId={`m-agent-${a.id}`}
+                lead={a.profileImage ? <Thumb src={a.profileImage} size={42} round /> : <Initial name={a.name} />}
+                title={a.name} sub={[a.email, a.phone].filter(Boolean).join(" · ")}
+                right={<StatusBadge tone={a.isActive ? "ok" : "wait"}>{a.isActive ? "Active" : "Paused"}</StatusBadge>} />
+            ))}
+          </div>
+        )}
+        <PhoneAddAgent open={phoneAdd} onClose={() => setPhoneAdd(false)} />
+      </MobileSellerShell>
+    );
+  }
 
   return (
     <DashboardLayout role={user?.role as any}>

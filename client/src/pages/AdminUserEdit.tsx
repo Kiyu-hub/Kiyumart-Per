@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMobileDevice } from "@/hooks/useMobileDevice";
+import { PhoneUserForm } from "@/components/mobile/PhoneUserForm";
 import { useLocation } from "wouter";
 import { z } from "zod";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -161,6 +163,7 @@ export default function AdminUserEdit() {
   const { toast } = useToast();
   const { isExternalRiderSystemEnabled } = usePlatformSettings();
   const showInternalRiderFeatures = !isExternalRiderSystemEnabled;
+  const { isMobile } = useMobileDevice();
 
   const userId = window.location.pathname.split("/")[3];
 
@@ -336,6 +339,17 @@ export default function AdminUserEdit() {
       <div className="min-h-screen bg-background flex items-center justify-center">
         <Loader2 className="h-8 w-8 animate-spin text-primary" />
       </div>
+    );
+  }
+
+  // Phone (approved design, 6 Dec 2026).
+  if (isMobile) {
+    return (
+      <PhoneUserForm title="Edit user" form={form} showRiders={showInternalRiderFeatures}
+        roles={[{ value: "buyer", label: "Buyer" }, { value: "seller", label: "Seller" }, { value: "rider", label: "Rider" }, { value: "pickup_agent", label: "Pickup agent" }, { value: "agent", label: "Support agent" }, { value: "admin", label: "Admin" }, ...(user?.role === "super_admin" ? [{ value: "super_admin", label: "Super admin" }] : [])]}
+        storeTypes={[{ value: "clothing", label: "Clothing & fashion" }, { value: "beauty_cosmetics", label: "Beauty & cosmetics" }, ...(form.watch("storeType") && !["clothing", "beauty_cosmetics"].includes(String(form.watch("storeType"))) ? [{ value: String(form.watch("storeType")), label: String(form.watch("storeType")).replace(/_/g, " ") }] : [])]}
+        zones={deliveryZones} saving={updateUserMutation.isPending} saveLabel="Save changes"
+        onSubmit={form.handleSubmit(onSubmit)} onCancel={() => navigate("/admin/users")} />
     );
   }
 

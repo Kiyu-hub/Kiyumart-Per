@@ -3,6 +3,9 @@ import { useState, useEffect } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import { useForm } from "react-hook-form";
+import { useMobileDevice } from "@/hooks/useMobileDevice";
+import { MobileSellerShell, Pills, PrimaryButton, SectionLabel, sellerPalette } from "@/components/mobile/MobileSellerShell";
+import { ColourRow } from "@/components/mobile/AdminPhone";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import DashboardLayout from "@/components/DashboardLayout";
@@ -38,6 +41,7 @@ interface PlatformSettings extends BrandingFormData {
 
 export default function AdminBranding() {
   const [activeTab, setActiveTab] = useState("general");
+  const { isMobile } = useMobileDevice();
   const [, navigate] = useLocation();
   const { user, isAuthenticated, isLoading: authLoading } = useAuth();
   const { toast } = useToast();
@@ -146,6 +150,49 @@ export default function AdminBranding() {
       <div className="min-h-screen bg-background flex items-center justify-center">
         <Loader2 className="h-8 w-8 animate-spin text-primary" />
       </div>
+    );
+  }
+
+  // Phone (approved design, 6 Dec 2026): colour rows by group with a live preview.
+  if (isMobile) {
+    const P = sellerPalette();
+    const w = form.watch;
+    const setV = (k: keyof BrandingFormData, v: string) => form.setValue(k, v, { shouldDirty: true });
+    const groups: Record<string, [keyof BrandingFormData, string][]> = {
+      general: [["primaryColor", "Main colour"], ["secondaryColor", "Second colour"], ["accentColor", "Highlight colour"]],
+      light: [["lightBgColor", "Page background"], ["lightCardColor", "Card background"], ["lightTextColor", "Text"]],
+      dark: [["darkBgColor", "Page background"], ["darkCardColor", "Card background"], ["darkTextColor", "Text"]],
+    };
+    const g = groups[activeTab] ? activeTab : "general";
+    const dark = g === "dark";
+    const bg = dark ? w("darkBgColor") : w("lightBgColor");
+    const card = dark ? w("darkCardColor") : w("lightCardColor");
+    const text = dark ? w("darkTextColor") : w("lightTextColor");
+    const bad = Object.keys(form.formState.errors).length > 0;
+    return (
+      <MobileSellerShell title="Brand colours" testId="m-admin-brand">
+        <Pills items={[{ value: "general", label: "Main" }, { value: "light", label: "Light mode" }, { value: "dark", label: "Dark mode" }]} value={g} onChange={setActiveTab} />
+        <div style={{ padding: "4px 24px 0" }}>
+          {groups[g].map(([k, label], i) => <ColourRow key={k} label={label} value={w(k) || ""} onChange={(v) => setV(k, v)} last={i === groups[g].length - 1} />)}
+        </div>
+        <SectionLabel>Preview</SectionLabel>
+        <div style={{ margin: "0 24px", padding: 14, borderRadius: 16, background: bg, border: `1px solid ${P.line}` }}>
+          <div style={{ padding: 14, borderRadius: 12, background: card, color: text }}>
+            <div style={{ fontSize: 15, fontWeight: 700 }}>Burgundy abaya</div>
+            <div style={{ fontSize: 13, opacity: 0.7, marginTop: 2 }}>GH₵650.00</div>
+            <div style={{ display: "flex", gap: 8, marginTop: 10, alignItems: "center" }}>
+              <span style={{ background: w("primaryColor"), color: "#fff", borderRadius: 18, padding: "8px 14px", fontSize: 13, fontWeight: 700 }}>Add to cart</span>
+              <span style={{ color: w("secondaryColor"), fontSize: 13, fontWeight: 600 }}>Details</span>
+              <span style={{ background: w("accentColor"), color: "#fff", borderRadius: 10, padding: "2px 8px", fontSize: 11, fontWeight: 700 }}>New</span>
+            </div>
+          </div>
+        </div>
+        <div style={{ padding: "20px 24px 0" }}>
+          <PrimaryButton testId="m-brand-save" disabled={updateMutation.isPending} onClick={form.handleSubmit(onSubmit)}>{updateMutation.isPending ? "Saving…" : "Save colours"}</PrimaryButton>
+          {bad && <div style={{ textAlign: "center", fontSize: 13, color: "#B3261E", marginTop: 8 }}>Each colour needs a code like #00796B.</div>}
+          <div style={{ textAlign: "center", fontSize: 12.5, color: P.faint, marginTop: 8 }}>Tap a circle to pick a colour, or type its code.</div>
+        </div>
+      </MobileSellerShell>
     );
   }
 

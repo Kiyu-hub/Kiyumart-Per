@@ -1,4 +1,9 @@
 import { useState, useMemo } from "react";
+import { useMobileDevice } from "@/hooks/useMobileDevice";
+import { MobileSellerShell, Pills, EmptyState, Spinner, SectionLabel, Ico, MI, sellerPalette } from "@/components/mobile/MobileSellerShell";
+import { ListRow, Thumb, Switch as PhoneSwitch } from "@/components/mobile/AdminPhone";
+import { PhoneBannerSlide, bannerToSlide } from "@/components/mobile/PhoneBannerSlide";
+import { PhoneBannerEdit } from "@/pages/mobile/PhoneBannerEdit";
 import { useLocation } from "wouter";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useAuth } from "@/lib/auth";
@@ -117,6 +122,7 @@ export default function AdminHeroBanners() {
   const [formData, setFormData] = useState<BannerFormData>(defaultFormData);
   const [bannerToDelete, setBannerToDelete] = useState<HeroBanner | null>(null);
   const [placementTab, setPlacementTab] = useState<"home" | "food_vendors">("home");
+  const { isMobile } = useMobileDevice();
   
   // Product selector state
   const [selectedStoreId, setSelectedStoreId] = useState<string>("");
@@ -307,6 +313,43 @@ export default function AdminHeroBanners() {
         return <Badge variant="outline">{mode}</Badge>;
     }
   };
+
+  // Phone (approved design, 6 Dec 2026): banner list with a big preview, then the shared editor.
+  if (isMobile && !authLoading) {
+    const P = sellerPalette();
+    if (dialogOpen) {
+      return (
+        <PhoneBannerEdit title={editingBanner ? "Edit banner" : "New banner"} draft={formData as any} saving={createMutation.isPending || updateMutation.isPending}
+          onChange={(d) => setFormData({ ...formData, ...d } as BannerFormData)} onSave={handleSubmit} onClose={() => { setDialogOpen(false); setEditingBanner(null); }}
+          onDelete={editingBanner ? () => { if (window.confirm("Delete this banner?")) { deleteMutation.mutate(editingBanner.id); setDialogOpen(false); setEditingBanner(null); } } : undefined}
+          products={allProducts.filter((x) => x.isActive)}
+          extra={<>
+            <SectionLabel>Where it shows</SectionLabel>
+            <Pills items={[{ value: "home", label: "Home page" }, { value: "food_vendors", label: "Food page" }]} value={formData.placement} onChange={(v) => setFormData({ ...formData, placement: v as BannerFormData["placement"] })} />
+          </>} />
+      );
+    }
+    const list = banners.filter((b) => (placementTab === "food_vendors" ? b.placement === "food_vendors" : b.placement !== "food_vendors")).sort((a, b) => a.displayOrder - b.displayOrder);
+    const first = list.find((b) => b.isActive) || list[0];
+    return (
+      <MobileSellerShell title="Home banners" testId="m-admin-hero-banners"
+        right={<button type="button" aria-label="Add banner" onClick={() => handleOpenDialog()} style={{ width: 44, height: 44, border: "none", background: "transparent", display: "grid", placeItems: "center", cursor: "pointer", color: P.ink }}><Ico d={Plus} size={24} /></button>}>
+        <Pills items={[{ value: "home", label: "Home page", count: banners.filter((b) => b.placement !== "food_vendors").length }, { value: "food_vendors", label: "Food", count: banners.filter((b) => b.placement === "food_vendors").length }]} value={placementTab} onChange={(v) => setPlacementTab(v as "home" | "food_vendors")} />
+        {isLoading ? <Spinner /> : list.length === 0 ? (
+          <EmptyState icon={MI.image} title="No banners yet" text="Add one with the + button." />
+        ) : (<>
+          {first && <div style={{ margin: "10px 24px 0", height: 160, borderRadius: 18, overflow: "hidden" }}><PhoneBannerSlide slide={bannerToSlide(first)} /></div>}
+          <div style={{ padding: "6px 24px 0" }}>
+            {list.map((b, i) => (
+              <ListRow key={b.id} last={i === list.length - 1} onClick={() => handleOpenDialog(b)} testId={`m-hero-${b.id}`}
+                lead={<Thumb src={b.image} size={46} />} title={b.title} sub={`Shows ${i + 1}${["st", "nd", "rd"][i] || "th"}${b.ctaText ? ` · ${b.ctaText}` : ""}`}
+                right={<span onClick={(e) => e.stopPropagation()}><PhoneSwitch on={b.isActive} label={`Show ${b.title}`} onChange={(v) => toggleActiveMutation.mutate({ id: b.id, isActive: v })} /></span>} />
+            ))}
+          </div>
+        </>)}
+      </MobileSellerShell>
+    );
+  }
 
   if (authLoading || isLoading) {
     return (

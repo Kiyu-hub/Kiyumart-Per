@@ -1,4 +1,6 @@
 import { useState, useEffect } from "react";
+import { useMobileDevice } from "@/hooks/useMobileDevice";
+import { PhoneProductForm } from "@/components/mobile/PhoneProductForm";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -39,6 +41,7 @@ export default function AdminProductCreate() {
   const { toast } = useToast();
   const [imageUrls, setImageUrls] = useState<string[]>([]);
   const [videoUrl, setVideoUrl] = useState("");
+  const { isMobile } = useMobileDevice();
 
   useEffect(() => {
     // Product creation via UI is allowed for sellers and admins (admins can create on behalf of sellers)
@@ -72,6 +75,13 @@ export default function AdminProductCreate() {
       deliveryDuration: "",
     },
   });
+
+  // Photos and video live outside the form fields; keep the form's copy in step
+  // so its checks (5 photos, a video) see them. Without this the form could never be sent.
+  useEffect(() => {
+    form.setValue("images", imageUrls, { shouldValidate: form.formState.isSubmitted });
+    form.setValue("video", videoUrl, { shouldValidate: form.formState.isSubmitted });
+  }, [imageUrls, videoUrl]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const createProductMutation = useMutation({
     mutationFn: async (data: ProductFormData) => {
@@ -147,6 +157,15 @@ export default function AdminProductCreate() {
       <div className="min-h-screen bg-background flex items-center justify-center">
         <Loader2 className="h-8 w-8 animate-spin text-primary" />
       </div>
+    );
+  }
+
+  // Phone (approved design, 6 Dec 2026).
+  if (isMobile) {
+    return (
+      <PhoneProductForm title="Add a product" form={form} images={imageUrls} setImages={setImageUrls} video={videoUrl} setVideo={setVideoUrl}
+        sellers={Array.isArray(sellers) ? sellers : []} saving={createProductMutation.isPending} saveLabel="Add product"
+        onSubmit={form.handleSubmit(onSubmit)} onCancel={() => navigate("/admin/products")} />
     );
   }
 

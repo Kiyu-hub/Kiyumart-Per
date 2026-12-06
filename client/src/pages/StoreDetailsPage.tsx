@@ -1,3 +1,8 @@
+import { useMobileDevice } from "@/hooks/useMobileDevice";
+import { staffOrderStatus } from "@/lib/orderStatusText";
+import { MobileSellerShell, Pills, StatusBadge, EmptyState, PrimaryButton, SectionLabel, MI, sellerPalette } from "@/components/mobile/MobileSellerShell";
+import { StatRow, ListRow, Thumb, Initial, FormRow, PlainInput, PictureField, ColourRow, ghs, shortDate } from "@/components/mobile/AdminPhone";
+import type { ReactNode } from "react";
 import { useEffect, useState } from "react";
 import { displayOrderNumber } from "@/lib/orderNumber";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -223,6 +228,8 @@ export default function StoreDetailsPage() {
   // Bolt-style storefront fields (Restaurants & Local Vendors page)
   const [prepTimeMins, setPrepTimeMins] = useState<string>("15");
   const [minOrderAmount, setMinOrderAmount] = useState<string>("0");
+  const { isMobile } = useMobileDevice();
+  const [phoneTab, setPhoneTab] = useState("overview");
 
   useEffect(() => {
     if (!authLoading && (!isAuthenticated || (user?.role !== "admin" && user?.role !== "super_admin"))) {
@@ -305,6 +312,94 @@ export default function StoreDetailsPage() {
   }
 
   const { store, seller, summary, products, orders, payouts, commissions, topProducts, recentActivity } = data;
+
+  // Phone (approved design, 6 Dec 2026): banner, tabs, numbers, lists, brand settings.
+  if (isMobile) {
+    const P = sellerPalette();
+    const internalRiders = !isExternalRiderSystemEnabled;
+    const kv = (k: string, v: ReactNode, last = false) => (
+      <div style={{ display: "flex", justifyContent: "space-between", gap: 12, padding: "12px 0", borderBottom: last ? "none" : `1px solid ${P.line}`, fontSize: 15 }}>
+        <span style={{ color: P.soft }}>{k}</span><span style={{ textAlign: "right", wordBreak: "break-word" }}>{v}</span>
+      </div>
+    );
+    return (
+      <MobileSellerShell title="Shop" testId="m-admin-shop" back="/admin/stores">
+        <div style={{ margin: "4px 24px 0", height: 120, borderRadius: 16, overflow: "hidden", background: store.brandingConfig?.primaryColor || P.chip }}>
+          {store.banner && <img src={store.banner} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />}
+        </div>
+        <div style={{ padding: "12px 24px 0", display: "flex", gap: 12, alignItems: "center" }}>
+          {store.logo ? <Thumb src={store.logo} size={48} round /> : <Initial name={store.name} />}
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontSize: 18, fontWeight: 700 }}>{store.name}</div>
+            <div style={{ fontSize: 13, color: P.soft, marginTop: 2 }}>{seller?.name ? `Owner ${seller.name} · ` : ""}<StatusBadge tone={store.isActive === false ? "no" : store.isApproved ? "ok" : "act"}>{store.isActive === false ? "Closed" : store.isApproved ? "Approved" : "Waiting for approval"}</StatusBadge></div>
+          </div>
+        </div>
+        <Pills items={[{ value: "overview", label: "Overview" }, { value: "products", label: "Products", count: products.length }, { value: "orders", label: "Orders", count: orders.length }, { value: "money", label: "Money" }, { value: "brand", label: "Brand" }]} value={phoneTab} onChange={setPhoneTab} />
+        {phoneTab === "overview" && (<>
+          <StatRow items={[{ value: ghs(summary.totalRevenue), label: "Sales" }, { value: ghs(summary.averageOrderValue), label: "Average order" }]} />
+          <StatRow items={[{ value: summary.completedOrders, label: "Completed" }, { value: summary.activeOrders, label: "Active" }, { value: `${summary.activeProducts}/${summary.totalProducts}`, label: "Products on sale" }]} />
+          {topProducts.length > 0 && (<><SectionLabel>Top products</SectionLabel>
+            <div style={{ padding: "0 24px" }}>{topProducts.slice(0, 5).map((t, i, arr) => <ListRow key={t.productId} last={i === arr.length - 1} lead={t.image ? <Thumb src={t.image} size={44} /> : <Initial name={t.name} />} title={t.name} sub={`${t.unitsSold} sold`} right={<span style={{ fontWeight: 600 }}>{ghs(t.revenue)}</span>} />)}</div></>)}
+          <SectionLabel>Shop</SectionLabel>
+          <div style={{ padding: "0 24px" }}>
+            {kv("About", store.description || "No description")}
+            {seller?.phone && kv("Owner phone", <a href={`tel:${seller.phone}`} style={{ color: "#00796B" }}>{seller.phone}</a>)}
+            {seller?.email && kv("Owner email", seller.email)}
+            {kv("Opened", store.createdAt ? shortDate(store.createdAt) : "—", true)}
+          </div>
+          {recentActivity.length > 0 && (<><SectionLabel>Recent activity</SectionLabel>
+            <div style={{ padding: "0 24px" }}>{recentActivity.slice(0, 6).map((a, i, arr) => <ListRow key={`${a.at}-${i}`} last={i === arr.length - 1} title={a.title} sub={`${a.description}${a.at ? ` · ${shortDate(a.at)}` : ""}`} />)}</div></>)}
+        </>)}
+        {phoneTab === "products" && (products.length === 0 ? <EmptyState icon={MI.package} title="No products yet" /> : (
+          <div style={{ padding: "4px 24px 0" }}>
+            {products.map((pr, i) => <ListRow key={pr.id} last={i === products.length - 1} onClick={() => navigate(`/admin/products/${pr.id}/edit`)}
+              lead={pr.images?.[0] ? <Thumb src={pr.images[0]} size={44} /> : <Initial name={pr.name} />} title={pr.name}
+              sub={`${pr.stock ?? 0} in stock${pr.isActive === false ? " · hidden" : ""}`} right={<span style={{ fontWeight: 600 }}>{ghs(pr.price)}</span>} />)}
+          </div>
+        ))}
+        {phoneTab === "orders" && (orders.length === 0 ? <EmptyState icon={MI.orders} title="No orders yet" /> : (
+          <div style={{ padding: "4px 24px 0" }}>
+            {orders.map((o, i) => { const st = staffOrderStatus(o, internalRiders); return (
+              <ListRow key={o.id} last={i === orders.length - 1} onClick={() => navigate(`/admin/orders/${o.id}/action`)}
+                lead={o.items?.[0]?.image ? <Thumb src={o.items[0].image} size={44} /> : <Initial name={o.buyer?.name || "O"} />}
+                title={<span style={{ fontSize: 14 }}>{displayOrderNumber(o)}</span>} sub={`${o.buyer?.name || "Buyer"}${o.createdAt ? ` · ${shortDate(o.createdAt)}` : ""} · ${ghs(o.total)}`}
+                right={<StatusBadge tone={st.tone}>{st.label}</StatusBadge>} />); })}
+          </div>
+        ))}
+        {phoneTab === "money" && (<>
+          <StatRow items={[{ value: ghs(summary.completedPayoutValue), label: "Paid to the shop" }, { value: ghs(summary.pendingPayoutValue), label: "Waiting to be paid" }]} />
+          <StatRow items={[{ value: ghs(summary.totalCommissionCharged), label: "KiyuMart commission" }]} />
+          <SectionLabel>Payouts</SectionLabel>
+          <div style={{ padding: "0 24px" }}>
+            {payouts.length === 0 ? <div style={{ fontSize: 14, color: P.soft }}>No payouts yet.</div> : payouts.map((po, i) => (
+              <ListRow key={po.id} last={i === payouts.length - 1} title={ghs(po.amount)} sub={`${po.method ? String(po.method).replace(/_/g, " ") : "Payout"}${po.createdAt ? ` · ${shortDate(po.createdAt)}` : ""}`}
+                right={<StatusBadge tone={po.status === "completed" ? "ok" : po.status === "failed" ? "no" : "wait"}>{po.status === "completed" ? "Paid" : po.status === "failed" ? "Failed" : "Waiting"}</StatusBadge>} />
+            ))}
+          </div>
+          <SectionLabel>Commission per order</SectionLabel>
+          <div style={{ padding: "0 24px" }}>
+            {commissions.length === 0 ? <div style={{ fontSize: 14, color: P.soft }}>Nothing yet.</div> : commissions.slice(0, 20).map((c, i, arr) => (
+              <ListRow key={c.id} last={i === arr.length - 1} title={`${ghs(c.commissionAmount)} of ${ghs(c.orderAmount)}`} sub={`Shop gets ${ghs(c.sellerAmount)} · ${c.commissionRate}%${c.createdAt ? ` · ${shortDate(c.createdAt)}` : ""}`} />
+            ))}
+          </div>
+        </>)}
+        {phoneTab === "brand" && (<>
+          <div style={{ padding: "4px 24px 0" }}>
+            <ColourRow label="Main colour" value={primaryColor} onChange={setPrimaryColor} />
+            <ColourRow label="Accent colour" value={accentColor} onChange={setAccentColor} last />
+          </div>
+          <FormRow label="Logo"><PictureField value={logoOverride} onChange={setLogoOverride} label="Logo" round /></FormRow>
+          <FormRow label="Tagline"><PlainInput value={tagline} onChange={setTagline} placeholder="e.g. Abayas made in Accra" /></FormRow>
+          <FormRow label="WhatsApp number"><PlainInput type="tel" value={whatsappNum} onChange={setWhatsappNum} placeholder="+233201234567" /></FormRow>
+          <div style={{ padding: "14px 24px 6px", fontSize: 13, fontWeight: 600, color: P.soft }}>Shop kind</div>
+          <Pills items={[{ value: "", label: "None" }, ...MERCHANT_CATEGORIES]} value={merchantCat} onChange={setMerchantCat} />
+          <FormRow label="Average prep time (minutes)"><PlainInput type="tel" value={prepTimeMins} onChange={(v) => setPrepTimeMins(v.replace(/\D/g, ""))} /></FormRow>
+          <FormRow label="Minimum order (GH₵)"><PlainInput value={minOrderAmount} onChange={(v) => setMinOrderAmount(v.replace(/[^\d.]/g, ""))} /></FormRow>
+          <div style={{ padding: "18px 24px 0" }}><PrimaryButton disabled={saveBrandingMutation.isPending} onClick={() => saveBrandingMutation.mutate()}>{saveBrandingMutation.isPending ? "Saving…" : "Save"}</PrimaryButton></div>
+        </>)}
+      </MobileSellerShell>
+    );
+  }
 
   return (
     <DashboardLayout role={user?.role as any}>

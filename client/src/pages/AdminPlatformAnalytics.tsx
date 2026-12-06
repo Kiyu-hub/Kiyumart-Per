@@ -1,4 +1,7 @@
 import { useState } from "react";
+import { useMobileDevice } from "@/hooks/useMobileDevice";
+import { MobileSellerShell, Pills, EmptyState, Spinner, SectionLabel, MI, sellerPalette } from "@/components/mobile/MobileSellerShell";
+import { StatRow, ListRow, SmallButton, Muted, ghs } from "@/components/mobile/AdminPhone";
 import { useQuery } from "@tanstack/react-query";
 import DashboardLayout from "@/components/DashboardLayout";
 import { useAuth } from "@/lib/auth";
@@ -64,6 +67,7 @@ const fmtDate = (v: string | undefined) => {
 export default function AdminPlatformAnalytics() {
   const { user } = useAuth();
   const [range, setRange] = useState<Range>("28daysAgo");
+  const { isMobile } = useMobileDevice();
 
   const { data: analyticsConfig } = useQuery<{ googleAnalyticsId: string | null; microsoftClarityId: string | null }>({
     queryKey: ["/api/public/analytics-config"],
@@ -97,6 +101,46 @@ export default function AdminPlatformAnalytics() {
     : "—";
 
   const clarityProjectId = analyticsConfig?.microsoftClarityId;
+  // Phone (approved design, 6 Dec 2026): numbers, a simple chart, top pages.
+  if (isMobile) {
+    const P = sellerPalette();
+    const notSet = data && !data.configured;
+    const max = Math.max(1, ...timeSeries.map((r) => r.users));
+    const bars = timeSeries.slice(-14);
+    return (
+      <MobileSellerShell title="Tracking & analytics" testId="m-admin-tracking">
+        <Pills items={(Object.keys(RANGE_LABELS) as Range[]).map((r) => ({ value: r, label: RANGE_LABELS[r].replace("Last ", "") }))} value={range} onChange={(v) => setRange(v as Range)} />
+        {isLoading ? <Spinner /> : notSet ? (
+          <EmptyState icon={MI.chart} title="Google Analytics isn't connected" text="Ask the developer to connect it. Your data will show here once it's set up." />
+        ) : (<>
+          <StatRow items={[{ value: fmt(totals.totalUsers), label: "Visitors" }, { value: fmt(totals.sessions), label: "Visits" }, { value: fmt(totals.screenPageViews), label: "Page views" }]} />
+          <StatRow items={[{ value: avgDuration === "—" ? "0m" : avgDuration, label: "Time per visit" }, { value: `${fmt(totals.bounceRate ? String(Number(totals.bounceRate) * 100) : undefined)}%`, label: "Left quickly" }, { value: ghs(totals.purchaseRevenue || 0), label: "Sales (GA4)" }]} />
+          {bars.length > 0 && (<>
+            <SectionLabel>Visitors per day</SectionLabel>
+            <div style={{ margin: "0 24px", height: 120, display: "flex", alignItems: "flex-end", gap: 4, borderBottom: `1px solid ${P.line}` }}>
+              {bars.map((r) => <div key={r.date} title={`${r.date}: ${r.users}`} style={{ flex: 1, height: `${Math.max(3, (r.users / max) * 116)}px`, background: "#DDE9E7", borderRadius: "4px 4px 0 0" }} />)}
+            </div>
+            <div style={{ display: "flex", justifyContent: "space-between", padding: "4px 24px 0", fontSize: 11.5, color: P.faint }}><span>{bars[0]?.date}</span><span>{bars[bars.length - 1]?.date}</span></div>
+          </>)}
+          <SectionLabel>Top pages</SectionLabel>
+          <div style={{ padding: "0 24px" }}>
+            {topPages.length === 0 ? <Muted>No page data yet.</Muted> : topPages.map((pg, i) => (
+              <ListRow key={`${pg.pagePath}-${i}`} last={i === topPages.length - 1} title={pg.pageTitle || pg.pagePath || "Page"} sub={pg.pagePath}
+                right={<span style={{ fontSize: 13, color: P.soft }}>{fmt(pg.screenPageViews)} views</span>} />
+            ))}
+          </div>
+        </>)}
+        <SectionLabel>Recordings and heatmaps</SectionLabel>
+        <div style={{ padding: "0 24px" }}>
+          {clarityProjectId
+            ? <ListRow last title="Open Microsoft Clarity" sub="See how people use the site" onClick={() => window.open(`https://clarity.microsoft.com/projects/view/${clarityProjectId}/dashboard`, "_blank", "noopener")} right={<span style={{ color: P.faint }}>›</span>} />
+            : <Muted>Microsoft Clarity isn't connected. Add it in Settings.</Muted>}
+        </div>
+        <div style={{ padding: "16px 24px 0" }}><SmallButton onClick={() => refetch()} disabled={isFetching}>{isFetching ? "Refreshing…" : "Refresh"}</SmallButton></div>
+      </MobileSellerShell>
+    );
+  }
+
 
   return (
     <DashboardLayout role={user?.role === "super_admin" ? "super_admin" : "admin"}>

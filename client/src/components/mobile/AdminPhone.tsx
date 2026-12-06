@@ -2,7 +2,7 @@
  * Small shared pieces for the phone admin pages (approved designs, 6 Dec 2026).
  * Same look as the seller phone pages: white, thin lines, teal for actions.
  */
-import { useEffect, useRef, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useRef, useState as useStateAP, type CSSProperties, type ReactNode } from "react";
 import { Ico, MI, MTEAL, MF, sellerPalette } from "@/components/mobile/MobileSellerShell";
 
 export const ghs = (n?: number | string | null) =>
@@ -237,6 +237,90 @@ export function ChatComposer({ value, onChange, onSend, sending, placeholder = "
           <Ico d={MI.send} size={19} color="#fff" />
         </button>
       ) : whenEmpty}
+    </div>
+  );
+}
+
+/* ── Phone form pieces (admin batch 3) ─────────────────────────────── */
+
+/** A labelled form row with the page's side padding. */
+export function FormRow({ label, hint, error, children }: { label: string; hint?: ReactNode; error?: string | null; children: ReactNode }) {
+  const p = sellerPalette();
+  return (
+    <div style={{ padding: "14px 24px 0" }}>
+      <div style={{ fontSize: 13, fontWeight: 600, color: p.soft, marginBottom: 6 }}>{label}</div>
+      {children}
+      {error ? <div style={{ fontSize: 12.5, color: "#B3261E", marginTop: 6 }}>{error}</div>
+        : hint ? <div style={{ fontSize: 12.5, color: p.faint, marginTop: 6, lineHeight: 1.45 }}>{hint}</div> : null}
+    </div>
+  );
+}
+
+export function PlainInput({ value, onChange, placeholder, type = "text", testId, disabled }: { value: string; onChange: (v: string) => void; placeholder?: string; type?: string; testId?: string; disabled?: boolean }) {
+  const p = sellerPalette();
+  return (
+    <input value={value ?? ""} type={type} disabled={disabled} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} data-testid={testId}
+      style={{ width: "100%", boxSizing: "border-box", height: 48, borderRadius: 12, border: `1px solid ${p.line}`, background: "transparent", color: p.ink, padding: "0 14px", fontSize: 16, fontFamily: "inherit", outline: "none", opacity: disabled ? 0.6 : 1 }} />
+  );
+}
+
+/** Colour row: a round swatch that opens the colour picker, plus the code. */
+export function ColourRow({ label, value, onChange, last }: { label: string; value: string; onChange: (v: string) => void; last?: boolean }) {
+  const p = sellerPalette();
+  return (
+    <label style={{ display: "flex", alignItems: "center", gap: 14, padding: "13px 0", borderBottom: last ? "none" : `1px solid ${p.line}`, cursor: "pointer" }}>
+      <span style={{ position: "relative", width: 34, height: 34, borderRadius: 17, background: value || "#ffffff", boxShadow: "0 0 0 1px rgba(0,0,0,.12)", flexShrink: 0, overflow: "hidden" }}>
+        <input type="color" aria-label={label} value={/^#[0-9a-f]{6}$/i.test(value || "") ? value : "#000000"} onChange={(e) => onChange(e.target.value)}
+          style={{ position: "absolute", inset: 0, opacity: 0, width: "100%", height: "100%", cursor: "pointer" }} />
+      </span>
+      <span style={{ flex: 1, fontSize: 15 }}>{label}</span>
+      <input value={value || ""} onChange={(e) => onChange(e.target.value)} aria-label={`${label} code`}
+        style={{ width: 96, border: "none", background: "transparent", color: p.soft, fontSize: 14, fontFamily: "monospace", textAlign: "right", outline: "none" }} />
+    </label>
+  );
+}
+
+/** Switch row inside a padded list. */
+export function SwitchRow({ title, sub, on, onChange, last, disabled }: { title: string; sub?: string; on: boolean; onChange: (v: boolean) => void; last?: boolean; disabled?: boolean }) {
+  const p = sellerPalette();
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: 14, padding: "13px 0", borderBottom: last ? "none" : `1px solid ${p.line}` }}>
+      <span style={{ flex: 1, minWidth: 0 }}>
+        <span style={{ display: "block", fontSize: 15 }}>{title}</span>
+        {sub && <span style={{ display: "block", fontSize: 12.5, color: p.soft, marginTop: 2 }}>{sub}</span>}
+      </span>
+      <Switch on={on} onChange={onChange} label={title} disabled={disabled} />
+    </div>
+  );
+}
+
+/** Upload a picture to /api/upload/image (or keep a link). Shows a small preview. */
+export function PictureField({ value, onChange, label = "Picture", round }: { value: string; onChange: (v: string) => void; label?: string; round?: boolean }) {
+  const p = sellerPalette();
+  const [busy, setBusy] = useStateAP(false);
+  const [err, setErr] = useStateAP("");
+  const upload = async (file: File) => {
+    setBusy(true); setErr("");
+    try {
+      const fd = new FormData(); fd.append("file", file);
+      const res = await fetch("/api/upload/image", { method: "POST", body: fd, credentials: "include" });
+      if (!res.ok) throw new Error("Upload failed");
+      const j = await res.json();
+      if (j?.url) onChange(j.url); else throw new Error("Upload failed");
+    } catch { setErr("Upload failed. Try again."); } finally { setBusy(false); }
+  };
+  return (
+    <div>
+      <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
+        {value ? <img src={value} alt="" style={{ width: 64, height: 64, borderRadius: round ? 32 : 12, objectFit: "cover", border: `1px solid ${p.line}` }} />
+          : <span style={{ width: 64, height: 64, borderRadius: round ? 32 : 12, border: `1px dashed ${p.line}`, display: "grid", placeItems: "center" }}><Ico d={MI.image} color={p.faint} /></span>}
+        <label style={{ flex: 1, height: 44, borderRadius: 22, border: `1px solid ${p.line}`, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 14.5, fontWeight: 600, cursor: "pointer" }}>
+          {busy ? "Uploading…" : value ? `Change ${label.toLowerCase()}` : `Upload ${label.toLowerCase()}`}
+          <input type="file" accept="image/*" style={{ display: "none" }} disabled={busy} onChange={(e) => { const f = e.target.files?.[0]; if (f) void upload(f); }} />
+        </label>
+        {value && <SmallButton tone="danger" onClick={() => onChange("")}>Remove</SmallButton>}
+      </div>
+      {err && <div style={{ fontSize: 12.5, color: "#B3261E", marginTop: 6 }}>{err}</div>}
     </div>
   );
 }

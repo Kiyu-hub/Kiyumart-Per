@@ -56,7 +56,8 @@ export function Ico({ d, size = 22, color = "currentColor", w = 1.8 }: { d: Icon
 export function MobileSellerShell({ title, back, right, children, testId, bottom, noPadBottom }: {
   title: string;
   /** Show a back arrow instead of the menu; string = fallback path. */
-  back?: string | boolean;
+  /** A path, true (go back), or a function for in-page screens (close the editor). */
+  back?: string | boolean | (() => void);
   right?: ReactNode;
   children: ReactNode;
   testId?: string;
@@ -79,7 +80,7 @@ export function MobileSellerShell({ title, back, right, children, testId, bottom
       <header style={{ position: "sticky", top: 0, zIndex: 30, background: p.bg, display: "flex", alignItems: "center", height: 56, padding: "max(6px, env(safe-area-inset-top, 0px)) 8px 0", boxSizing: "content-box" }}>
         {back ? (
           <button type="button" aria-label="Back" style={btn} data-testid="m-seller-back"
-            onClick={() => goBack(typeof back === "string" ? back : isAdminViewer ? staffHome : "/seller")}>
+            onClick={() => (typeof back === "function" ? back() : goBack(typeof back === "string" ? back : isAdminViewer ? staffHome : "/seller"))}>
             <Ico d={MI.back} size={24} w={2} />
           </button>
         ) : (

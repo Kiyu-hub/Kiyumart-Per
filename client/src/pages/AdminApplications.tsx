@@ -1,5 +1,8 @@
 import { goBack } from "@/lib/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useMobileDevice } from "@/hooks/useMobileDevice";
+import { MobileSellerShell, Pills, StatusBadge, EmptyState, Spinner, PrimaryButton, SectionLabel, MI, sellerPalette } from "@/components/mobile/MobileSellerShell";
+import { PhoneSearch, ListRow, Thumb, Initial, SmallButton, Sheet, TextArea, shortDate } from "@/components/mobile/AdminPhone";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import DashboardLayout from "@/components/DashboardLayout";
@@ -78,6 +81,9 @@ export default function AdminApplications() {
   const [zoomedImage, setZoomedImage] = useState<{ label: string; url: string; rotation: number } | null>(null);
   const [zoomScale, setZoomScale] = useState(1);
   const [zoomRotation, setZoomRotation] = useState(0);
+  const { isMobile } = useMobileDevice();
+  const [phoneQuery, setPhoneQuery] = useState("");
+  const [phoneZoom, setPhoneZoom] = useState<{ label: string; url: string } | null>(null);
   const isTestingPurgeEnabled = (import.meta.env.MODE || "development") !== "production";
   const { isExternalRiderSystemEnabled, hasResolvedSettings } = usePlatformSettings();
   const showInternalRiderFeatures = hasResolvedSettings ? !isExternalRiderSystemEnabled : false;
@@ -496,7 +502,8 @@ export default function AdminApplications() {
     setDetailsLoading(true);
     try {
       const full = await requestJsonWithFallback<Application>("GET", `/api/users/${application.id}`, undefined, "Application details");
-      setSelectedApplication(full);
+      // Keep what the list already had if the details come back incomplete.
+      setSelectedApplication(full && (full as any).id === application.id ? { ...application, ...full } : application);
     } catch {
       // Keep list payload as fallback.
     } finally {
@@ -616,6 +623,157 @@ export default function AdminApplications() {
   const interviewFoodCount = interviewSellerApplications.filter((a) => isFoodStoreType(a.storeType)).length;
   const rejectedGeneralCount = rejectedSellerApplications.filter((a) => !isFoodStoreType(a.storeType)).length;
   const rejectedFoodCount = rejectedSellerApplications.filter((a) => isFoodStoreType(a.storeType)).length;
+
+  // Phone (approved design, 6 Dec 2026): list with tabs, then one application full screen.
+  if (isMobile) {
+    const P = sellerPalette();
+    const lists: Record<string, Application[]> = {
+      pending_sellers: pendingSellerApplications,
+      pending_riders: showInternalRiderFeatures ? pendingRiderApplications : [],
+      interview: [...interviewSellerApplications, ...(showInternalRiderFeatures ? interviewRiderApplications : [])],
+      rejected: [...rejectedSellerApplications, ...(showInternalRiderFeatures ? rejectedRiderApplications : [])],
+    };
+    const q = phoneQuery.trim().toLowerCase();
+    const shown = (lists[applicationTab] || []).filter((a) => !q || `${a.name} ${a.storeName || ""} ${a.phone || ""} ${a.email}`.toLowerCase().includes(q));
+    const loading = pendingSellersLoading || interviewSellersLoading || rejectedSellersLoading;
+    const ago = (d?: string | null) => (d ? shortDate(d) : "");
+    const kv = (k: string, v: ReactNode, last = false) => (v === null || v === undefined || v === "" ? null : (
+      <div style={{ display: "flex", justifyContent: "space-between", gap: 12, padding: "12px 0", borderBottom: last ? "none" : `1px solid ${P.line}`, fontSize: 15 }}>
+        <span style={{ color: P.soft, flexShrink: 0 }}>{k}</span><span style={{ textAlign: "right", wordBreak: "break-word" }}>{v}</span>
+      </div>
+    ));
+    const tile = (lbl: string, url?: string | null) => (
+      <button type="button" key={lbl} disabled={!url} onClick={() => url && setPhoneZoom({ label: lbl, url })}
+        style={{ flex: 1, minWidth: 0, height: 96, borderRadius: 12, border: `1px solid ${P.line}`, background: P.chip, color: P.soft, fontSize: 12.5, fontFamily: "inherit", cursor: url ? "pointer" : "default" }}>
+        {url ? `${lbl} · tap to view` : `${lbl} · not sent`}
+      </button>
+    );
+
+    const a = viewDetailsOpen ? selectedApplication : null;
+    if (a) {
+      const role = getEffectiveRole(a);
+      const checks = getApplicationChecklist(a, role);
+      const missing = checks.filter((c) => !c.ok);
+      const status = a.applicationStatus === "rejected" ? <StatusBadge tone="no">Not approved</StatusBadge>
+        : a.applicationStatus === "interview_scheduled" ? <StatusBadge tone="info">Interview booked</StatusBadge>
+        : missing.length ? <StatusBadge tone="wait">Details missing</StatusBadge> : <StatusBadge tone="act">New</StatusBadge>;
+      const sa = a.sellerApplication || null;
+      return (
+        <MobileSellerShell title="Application" testId="m-admin-application" back={() => { setViewDetailsOpen(false); setSelectedApplication(null); }}>
+          <div style={{ padding: "4px 24px 0", display: "flex", gap: 14, alignItems: "center" }}>
+            {a.profileImage ? <Thumb src={a.profileImage} size={52} round /> : <Initial name={a.storeName || a.name} />}
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontSize: 18, fontWeight: 700 }}>{role === "seller" ? a.storeName || a.name : a.name}</div>
+              <div style={{ fontSize: 13, color: P.soft, marginTop: 2 }}>{role === "seller" ? "Seller" : "Rider"} · applied {ago(a.createdAt)} · {status}</div>
+            </div>
+          </div>
+          {detailsLoading && <Spinner />}
+          {a.applicationStatus === "interview_scheduled" && a.interviewScheduledAt && (
+            <div style={{ margin: "14px 24px 0", padding: 14, border: `1px solid ${P.line}`, borderRadius: 14, fontSize: 14 }}>
+              Interview {new Date(a.interviewScheduledAt).toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true })}
+              <div style={{ marginTop: 10, display: "flex", gap: 8 }}>
+                <SmallButton tone="teal" disabled={jitsiCall.isStarting || jitsiCall.inCall} onClick={() => jitsiCall.startCall(a.id, "video")}>Video call</SmallButton>
+                <SmallButton onClick={() => openScheduleDialog(a)}>Change time</SmallButton>
+              </div>
+            </div>
+          )}
+          {a.applicationStatus === "rejected" && a.rejectionReason && (
+            <div style={{ margin: "14px 24px 0", fontSize: 14, color: "#B3261E" }}>Reason: {a.rejectionReason}</div>
+          )}
+          {role === "seller" ? (<>
+            <SectionLabel>Shop</SectionLabel>
+            {a.storeBanner && <div style={{ margin: "0 24px 6px", height: 110, borderRadius: 16, overflow: "hidden" }}><img src={a.storeBanner} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition: sa?.coverPosition || "center" }} /></div>}
+            <div style={{ padding: "0 24px" }}>
+              {kv("Shop name", a.storeName)}{kv("Shop type", a.storeType ? String(a.storeType).replace(/_/g, " ") : "")}
+              {kv("Tagline", sa?.tagline)}{kv("About", a.storeDescription)}{kv("Business days", sa ? formatBusinessDays(sa.businessDays) : "")}
+              {kv("Address", a.businessAddress, true)}
+            </div>
+          </>) : (<>
+            <SectionLabel>Rider</SectionLabel>
+            <div style={{ padding: "0 24px" }}>
+              {kv("City", a.riderCity)}{kv("Region", a.riderRegion)}{kv("Vehicle", a.vehicleInfo?.type)}{kv("Plate", a.vehicleInfo?.plateNumber)}{kv("Licence", a.vehicleInfo?.license, true)}
+            </div>
+          </>)}
+          <SectionLabel>Owner</SectionLabel>
+          <div style={{ padding: "0 24px" }}>
+            {kv("Full name", a.name)}{kv("Email", a.email)}
+            {kv("Phone", a.phone ? <a href={`tel:${a.phone}`} style={{ color: "#00796B" }}>{a.phone}</a> : "")}
+            {kv("WhatsApp", sa?.whatsappNumber)}{kv("Backup number", sa?.backupPhone)}{kv("Best way to reach", sa?.preferredContact)}
+            {kv("Ghana Card number", a.nationalIdCard ? `${String(a.nationalIdCard).slice(0, 4)}•••••${String(a.nationalIdCard).slice(-2)}` : "", true)}
+          </div>
+          <SectionLabel>Ghana Card and photo</SectionLabel>
+          <div style={{ display: "flex", gap: 10, padding: "0 24px" }}>{tile("Front", a.ghanaCardFront)}{tile("Back", a.ghanaCardBack)}{tile("Photo", a.profileImage)}</div>
+          {missing.length > 0 && <div style={{ padding: "12px 24px 0", fontSize: 13, color: P.soft }}>Missing: {missing.map((m) => m.label).join(", ")}</div>}
+          {a.applicationStatus !== "rejected" ? (
+            <div style={{ padding: "22px 24px 0", display: "flex", flexDirection: "column", gap: 10 }}>
+              <PrimaryButton testId="m-app-approve" disabled={approveApplicationMutation.isPending} onClick={() => approveApplicationMutation.mutate({ userId: a.id })}>
+                {approveApplicationMutation.isPending ? "Approving…" : "Approve"}
+              </PrimaryButton>
+              <div style={{ display: "flex", gap: 10 }}>
+                {a.applicationStatus !== "interview_scheduled" && <div style={{ flex: 1 }}><PrimaryButton outline onClick={() => openScheduleDialog(a)}>Book interview</PrimaryButton></div>}
+                <div style={{ flex: 1 }}><SmallButton tone="danger" onClick={() => openRejectDialog(a)}>Say no</SmallButton></div>
+              </div>
+            </div>
+          ) : user?.role === "super_admin" && (
+            <div style={{ padding: "22px 24px 0" }}><SmallButton tone="danger" disabled={deleteApplicantMutation.isPending} onClick={() => handleDeleteApplicant(a)}>Remove from this list</SmallButton></div>
+          )}
+          <Sheet open={rejectDialogOpen} onClose={() => setRejectDialogOpen(false)} title="Say no to this application">
+            <div style={{ fontSize: 14, color: P.soft, marginBottom: 8 }}>The applicant sees this reason and can apply again.</div>
+            <TextArea value={rejectionReason} onChange={setRejectionReason} placeholder="e.g. The Ghana Card photo is not clear" />
+            <div style={{ marginTop: 12 }}><PrimaryButton disabled={rejectApplicationMutation.isPending} onClick={handleReject}>{rejectApplicationMutation.isPending ? "Saving…" : "Send"}</PrimaryButton></div>
+          </Sheet>
+          <Sheet open={scheduleDialogOpen} onClose={() => setScheduleDialogOpen(false)} title="Book an interview">
+            <div style={{ fontSize: 14, color: P.soft, marginBottom: 8 }}>We'll tell the applicant the time. You call them from this page.</div>
+            <input type="datetime-local" value={interviewDateTime} onChange={(e) => setInterviewDateTime(e.target.value)}
+              style={{ width: "100%", boxSizing: "border-box", height: 48, borderRadius: 12, border: `1px solid ${P.line}`, padding: "0 12px", fontSize: 16, background: "transparent", color: P.ink, fontFamily: "inherit" }} />
+            <div style={{ marginTop: 12 }}><PrimaryButton disabled={scheduleInterviewMutation.isPending} onClick={handleScheduleInterview}>{scheduleInterviewMutation.isPending ? "Saving…" : "Book interview"}</PrimaryButton></div>
+          </Sheet>
+          {phoneZoom && (
+            <div role="dialog" aria-label={phoneZoom.label} onClick={() => setPhoneZoom(null)}
+              style={{ position: "fixed", inset: 0, zIndex: 80, background: "rgba(0,0,0,.92)", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: 16 }}>
+              <img src={phoneZoom.url} alt={phoneZoom.label} style={{ maxWidth: "100%", maxHeight: "80vh", objectFit: "contain" }} />
+              <div style={{ color: "#fff", marginTop: 12, fontSize: 14 }}>{phoneZoom.label} · tap to close</div>
+            </div>
+          )}
+        </MobileSellerShell>
+      );
+    }
+    const tabs = [
+      { value: "pending_sellers", label: "To review", count: pendingSellerApplications.length },
+      ...(showInternalRiderFeatures ? [{ value: "pending_riders", label: "Riders", count: pendingRiderApplications.length }] : []),
+      { value: "interview", label: "Interviews", count: interviewTotal },
+      { value: "rejected", label: "Not approved", count: rejectedTotal },
+    ];
+    return (
+      <MobileSellerShell title="Applications" testId="m-admin-applications">
+        <Pills items={tabs} value={applicationTab} onChange={(v) => setApplicationTab(v as typeof applicationTab)} />
+        <PhoneSearch value={phoneQuery} onChange={setPhoneQuery} placeholder="Search by name or phone" />
+        {loading ? <Spinner /> : shown.length === 0 ? (
+          <EmptyState icon={MI.store} title="Nothing here" text={applicationTab === "interview" ? "No interviews booked." : applicationTab === "rejected" ? "No applications turned down." : "No new applications."} />
+        ) : (
+          <div style={{ padding: "4px 24px 0" }}>
+            {shown.map((app, i) => {
+              const role = getEffectiveRole(app);
+              const missing = getApplicationChecklist(app, role).some((c) => !c.ok);
+              const right = app.applicationStatus === "rejected" ? <StatusBadge tone="no">Not approved</StatusBadge>
+                : app.applicationStatus === "interview_scheduled" ? <StatusBadge tone="info">{app.interviewScheduledAt ? shortDate(app.interviewScheduledAt) : "Interview"}</StatusBadge>
+                : missing ? <StatusBadge tone="wait">Details missing</StatusBadge> : <StatusBadge tone="act">New</StatusBadge>;
+              return (
+                <ListRow key={app.id} last={i === shown.length - 1} onClick={() => openDetails(app)} testId={`m-app-${app.id}`}
+                  lead={app.profileImage ? <Thumb src={app.profileImage} size={42} round /> : <Initial name={app.storeName || app.name} />}
+                  title={role === "seller" ? app.storeName || app.name : app.name}
+                  sub={`${role === "seller" ? "Seller" : "Rider"}${app.riderCity || app.businessAddress ? ` · ${(app.riderCity || app.businessAddress || "").split(",").slice(-1)[0].trim()}` : ""} · applied ${ago(app.createdAt)}`}
+                  right={right} />
+              );
+            })}
+          </div>
+        )}
+        {user?.role === "super_admin" && isTestingPurgeEnabled && pendingTotal > 0 && (
+          <div style={{ padding: "18px 24px 0" }}><SmallButton tone="danger" onClick={handlePurgePendingQueue}>Clear test queue</SmallButton></div>
+        )}
+      </MobileSellerShell>
+    );
+  }
 
   const SellerKindTabs = () => (
     <div data-fashion-only="hidden" className="!hidden mb-4 flex flex-wrap gap-2" data-testid="seller-kind-tabs">

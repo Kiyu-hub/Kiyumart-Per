@@ -1,5 +1,8 @@
 import { goBack } from "@/lib/navigation";
 import { useState, useEffect } from "react";
+import { useMobileDevice } from "@/hooks/useMobileDevice";
+import { MobileSellerShell, Pills, EmptyState, Spinner, PrimaryButton, SectionLabel, Ico, MI, sellerPalette } from "@/components/mobile/MobileSellerShell";
+import { ListRow, SmallButton, FormRow, PlainInput, TextArea, SwitchRow, Switch as PhoneSwitch } from "@/components/mobile/AdminPhone";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -59,6 +62,7 @@ export default function AdminFooterPagesManager() {
   const [editingPage, setEditingPage] = useState<FooterPage | null>(null);
   const [storeModeFilter, setStoreModeFilter] = useState<string | null>(null);
   const [groupFilter, setGroupFilter] = useState<string>("all");
+  const { isMobile } = useMobileDevice();
   const { user, isAuthenticated, isLoading: authLoading } = useAuth();
 
   const { data: pages = [], isLoading } = useQuery<FooterPage[]>({
@@ -240,6 +244,54 @@ export default function AdminFooterPagesManager() {
     if (m === "multivendor") return "bg-purple-500/10 text-purple-600 dark:text-purple-400 border-purple-500/20";
     return "bg-green-500/10 text-green-600 dark:text-green-400 border-green-500/20";
   };
+
+  // Phone (approved design, 6 Dec 2026): list by section with show/hide; tap to edit full screen.
+  if (isMobile && !authLoading) {
+    const P = sellerPalette();
+    if (isDialogOpen) {
+      const w = form.watch;
+      const err = (k: keyof FooterPageFormData) => (form.formState.errors as any)?.[k]?.message as string | undefined;
+      const setV = (k: keyof FooterPageFormData, v: any) => form.setValue(k as any, v, { shouldDirty: true, shouldValidate: form.formState.isSubmitted });
+      return (
+        <MobileSellerShell title={editingPage ? "Edit footer page" : "New footer page"} testId="m-footer-edit" back={() => { setIsDialogOpen(false); setEditingPage(null); }}>
+          <FormRow label="Title" error={err("title")}><PlainInput value={w("title") || ""} onChange={(v) => { setV("title", v); handleTitleChange(v); }} placeholder="e.g. Returns & refunds" testId="m-footer-title" /></FormRow>
+          <FormRow label="Web address" hint={`kiyumart.com/pages/${w("slug") || "…"}`} error={err("slug")}><PlainInput value={w("slug") || ""} onChange={(v) => setV("slug", v.toLowerCase().replace(/[^a-z0-9-]/g, "-"))} /></FormRow>
+          <div style={{ padding: "14px 24px 6px", fontSize: 13, fontWeight: 600, color: P.soft }}>Section</div>
+          <Pills items={FOOTER_GROUPS.map((g) => ({ value: g.value, label: g.label.split(" /")[0] }))} value={w("group") || "general"} onChange={(v) => setV("group", v)} />
+          <FormRow label="Text"><TextArea value={w("content") || ""} onChange={(v) => setV("content", v)} rows={6} placeholder="What the page says" /></FormRow>
+          <FormRow label="Or open a link" hint="Leave empty to show the text above."><PlainInput value={w("url") || ""} onChange={(v) => setV("url", v)} placeholder="https://…" /></FormRow>
+          <div style={{ padding: "6px 24px 0" }}>
+            <SwitchRow title="Show in the footer" on={!!w("isActive")} onChange={(v) => setV("isActive", v)} />
+            <SwitchRow title="Open the link in a new tab" on={!!w("openInNewTab")} onChange={(v) => setV("openInNewTab", v)} last />
+          </div>
+          <div style={{ padding: "18px 24px 0", display: "flex", flexDirection: "column", gap: 10 }}>
+            <PrimaryButton testId="m-footer-save" disabled={createMutation.isPending || updateMutation.isPending} onClick={form.handleSubmit(onSubmit)}>{createMutation.isPending || updateMutation.isPending ? "Saving…" : "Save"}</PrimaryButton>
+            <SmallButton onClick={() => { setIsDialogOpen(false); setEditingPage(null); }}>Cancel</SmallButton>
+            {editingPage && <SmallButton tone="danger" onClick={() => { handleDelete(editingPage.id); setIsDialogOpen(false); setEditingPage(null); }}>Delete page</SmallButton>}
+          </div>
+        </MobileSellerShell>
+      );
+    }
+    const groups = groupFilter === "all" ? FOOTER_GROUPS.filter((g) => groupedPages[g.value]?.length) : FOOTER_GROUPS.filter((g) => g.value === groupFilter);
+    return (
+      <MobileSellerShell title="Footer pages" testId="m-admin-footer"
+        right={<button type="button" aria-label="Add page" onClick={handleOpenDialog} style={{ width: 44, height: 44, border: "none", background: "transparent", display: "grid", placeItems: "center", cursor: "pointer", color: P.ink }}><Ico d={Plus} size={24} /></button>}>
+        <Pills items={[{ value: "all", label: "All" }, ...FOOTER_GROUPS.map((g) => ({ value: g.value, label: g.label.split(" /")[0] }))]} value={groupFilter} onChange={setGroupFilter} />
+        {isLoading ? <Spinner /> : filteredPages.length === 0 ? <EmptyState icon={MI.layers} title="No footer pages" text="Add one with the + button." /> : groups.map((g) => (
+          <div key={g.value}>
+            <SectionLabel>{g.label}</SectionLabel>
+            <div style={{ padding: "0 24px" }}>
+              {(groupedPages[g.value] || []).sort((a, b) => (a.displayOrder || 0) - (b.displayOrder || 0)).map((pg, i, arr) => (
+                <ListRow key={pg.id} last={i === arr.length - 1} onClick={() => handleEdit(pg)} testId={`m-footer-${pg.id}`}
+                  title={pg.title} sub={pg.url ? "Opens a link" : `/${pg.slug}`}
+                  right={<span onClick={(e) => e.stopPropagation()}><PhoneSwitch on={pg.isActive ?? true} label={`Show ${pg.title}`} onChange={(v) => toggleVisibilityMutation.mutate({ id: pg.id, isActive: v })} /></span>} />
+              ))}
+            </div>
+          </div>
+        ))}
+      </MobileSellerShell>
+    );
+  }
 
   if (authLoading || isLoading || !isAuthenticated || (user?.role !== "admin" && user?.role !== "super_admin")) {
     return (

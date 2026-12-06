@@ -1,4 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
+import type { ReactNode } from "react";
+import { useMobileDevice } from "@/hooks/useMobileDevice";
+import { MobileSellerShell, EmptyState, Spinner, SectionLabel, MI, sellerPalette } from "@/components/mobile/MobileSellerShell";
+import { ghs } from "@/components/mobile/AdminPhone";
 import { useEffect, useRef, useState } from "react";
 import DashboardLayout from "@/components/DashboardLayout";
 import { useAuth } from "@/lib/auth";
@@ -73,6 +77,7 @@ export default function AdminPlatformHealth() {
   const { user } = useAuth();
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const { isMobile } = useMobileDevice();
 
   const { data, isLoading, isFetching, refetch } = useQuery<HealthData>({
     queryKey: ["/api/admin/platform-health"],
@@ -100,6 +105,45 @@ export default function AdminPlatformHealth() {
       : 100
     : 0;
   const criticalErrors = data?.errors?.criticalLast24h ?? 0;
+
+  // Phone (approved design, 6 Dec 2026): one status line, systems, today's payments.
+  if (isMobile) {
+    const P = sellerPalette();
+    const allOk = !!data && dbOk && criticalErrors === 0;
+    const row = (k: string, v: ReactNode, last = false) => (
+      <div key={k} style={{ display: "flex", justifyContent: "space-between", gap: 12, padding: "12px 0", borderBottom: last ? "none" : `1px solid ${P.line}`, fontSize: 15 }}>
+        <span style={{ color: P.soft }}>{k}</span><span style={{ textAlign: "right" }}>{v}</span>
+      </div>
+    );
+    const txt = (t: string, c: string) => <span style={{ fontWeight: 700, color: c }}>{t}</span>;
+    return (
+      <MobileSellerShell title="Platform health" testId="m-admin-health"
+        right={<button type="button" onClick={() => refetch()} disabled={isFetching} style={{ border: "none", background: "transparent", color: "#00796B", fontSize: 14, fontWeight: 600, padding: "0 8px", cursor: "pointer", fontFamily: "inherit" }}>{isFetching ? "…" : "Refresh"}</button>}>
+        {isLoading ? <Spinner /> : !data ? <EmptyState icon={MI.settings} title="Couldn't check the platform" text="Try Refresh in a moment." /> : (<>
+          <div style={{ margin: "8px 24px 0", padding: 16, border: `1px solid ${P.line}`, borderRadius: 16 }}>
+            {allOk ? txt("Everything is working", "#1E7E34") : txt("Something needs attention", "#B3261E")}
+            <div style={{ fontSize: 13, color: P.soft, marginTop: 4 }}>Checked {lastUpdated ? lastUpdated.toLocaleTimeString("en-GB", { hour: "numeric", minute: "2-digit", hour12: true }) : "now"} · updates every 30 seconds</div>
+          </div>
+          <SectionLabel>Systems</SectionLabel>
+          <div style={{ padding: "0 24px" }}>
+            {row("Database", dbOk ? txt(`Working · ${dbLatency} ms`, latencyStatus === "error" ? "#B3261E" : latencyStatus === "warn" ? "#B25E00" : "#1E7E34") : txt("Not working", "#B3261E"))}
+            {row("Live updates", `${data.sockets?.activeConnections ?? 0} connected`)}
+            {row("People online", `${data.sessions?.active30Min ?? 0} in the last 30 min`)}
+            {row("Server running for", data.uptime?.label || "")}
+            {row("Memory", `${data.memoryMb ?? 0} MB`)}
+            {row("Serious errors today", criticalErrors > 0 ? txt(String(criticalErrors), "#B3261E") : "0", true)}
+          </div>
+          <SectionLabel>Payments, last 24 hours</SectionLabel>
+          <div style={{ padding: "0 24px" }}>
+            {row("Tried", String(data.payments?.last24hTotal ?? 0))}
+            {row("Went through", `${data.payments?.successful ?? 0} (${paymentSuccessRate}%)`)}
+            {row("Failed", (data.payments?.failed ?? 0) > 0 ? txt(String(data.payments.failed), "#B3261E") : "0")}
+            {row("Money in", ghs(data.payments?.totalRevenue24h ?? 0), true)}
+          </div>
+        </>)}
+      </MobileSellerShell>
+    );
+  }
 
   return (
     <DashboardLayout role={user?.role === "super_admin" ? "super_admin" : "admin"}>

@@ -3,6 +3,9 @@ import { useState, useEffect } from "react";
 import { useLocation } from "wouter";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
+import { useMobileDevice } from "@/hooks/useMobileDevice";
+import { MobileSellerShell, Pills, PrimaryButton, SectionLabel, sellerPalette } from "@/components/mobile/MobileSellerShell";
+import { FormRow, PlainInput, TextArea, PictureField, SwitchRow, ColourRow } from "@/components/mobile/AdminPhone";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { queryClient, apiRequest } from "@/lib/queryClient";
@@ -56,6 +59,7 @@ export default function AdminStoreManager() {
   const [, navigate] = useLocation();
   const { toast } = useToast();
   const [activeTab, setActiveTab] = useState("profile");
+  const { isMobile } = useMobileDevice();
   const { user, isAuthenticated, isLoading: authLoading } = useAuth();
 
   const { data: settings, isLoading } = useQuery<PlatformSettings>({
@@ -147,6 +151,46 @@ export default function AdminStoreManager() {
       <div className="min-h-screen bg-background flex items-center justify-center">
         <Loader2 className="h-8 w-8 animate-spin text-primary" />
       </div>
+    );
+  }
+
+  // Phone (approved design, 6 Dec 2026): one simple form, same fields as desktop.
+  if (isMobile) {
+    const P = sellerPalette();
+    const w = form.watch;
+    const err = (k: keyof StoreSettingsFormData) => (form.formState.errors as any)?.[k]?.message as string | undefined;
+    const setV = (k: keyof StoreSettingsFormData, v: any) => form.setValue(k as any, v, { shouldDirty: true, shouldValidate: form.formState.isSubmitted });
+    return (
+      <MobileSellerShell title="My shop" testId="m-admin-myshop">
+        <SectionLabel>Shop</SectionLabel>
+        <FormRow label="Shop name" error={err("platformName")}><PlainInput value={w("platformName") || ""} onChange={(v) => setV("platformName", v)} testId="m-myshop-name" /></FormRow>
+        <FormRow label="About the shop" error={err("footerDescription")}><TextArea value={w("footerDescription") || ""} onChange={(v) => setV("footerDescription", v)} rows={3} /></FormRow>
+        <FormRow label="Logo" error={err("logo")}><PictureField value={w("logo") || ""} onChange={(v) => setV("logo", v)} label="Logo" round /></FormRow>
+        <FormRow label="Address" error={err("contactAddress")}><PlainInput value={w("contactAddress") || ""} onChange={(v) => setV("contactAddress", v)} /></FormRow>
+        <FormRow label="Phone" error={err("contactPhone")}><PlainInput type="tel" value={w("contactPhone") || ""} onChange={(v) => setV("contactPhone", v)} /></FormRow>
+        <FormRow label="Email" error={err("contactEmail")}><PlainInput type="email" value={w("contactEmail") || ""} onChange={(v) => setV("contactEmail", v)} /></FormRow>
+        <SectionLabel>Opening hours</SectionLabel>
+        <div style={{ display: "flex", gap: 12, padding: "0 24px" }}>
+          <div style={{ flex: 1 }}><div style={{ fontSize: 13, color: P.soft, marginBottom: 6 }}>Opens</div><PlainInput type="time" value={w("businessHoursOpen") || ""} onChange={(v) => setV("businessHoursOpen", v)} /></div>
+          <div style={{ flex: 1 }}><div style={{ fontSize: 13, color: P.soft, marginBottom: 6 }}>Closes</div><PlainInput type="time" value={w("businessHoursClose") || ""} onChange={(v) => setV("businessHoursClose", v)} /></div>
+        </div>
+        <SectionLabel>Home page</SectionLabel>
+        <div style={{ padding: "0 24px", fontSize: 13, color: P.soft, marginBottom: 6 }}>How buyers browse</div>
+        <Pills items={[{ value: "by-store", label: "By shop" }, { value: "by-category", label: "By category" }]} value={w("shopDisplayMode") || "by-store"} onChange={(v) => setV("shopDisplayMode", v)} />
+        <div style={{ padding: "0 24px" }}>
+          <SwitchRow title="Delivery zones" sub="Delivery prices by area" on={!!w("shippingZonesEnabled")} onChange={(v) => setV("shippingZonesEnabled", v)} />
+          <SwitchRow title="Own brand colours" sub="Use the colours below on the site" on={!!w("useCustomBranding")} onChange={(v) => setV("useCustomBranding", v)} last={!w("useCustomBranding")} />
+          {w("useCustomBranding") && (<>
+            <ColourRow label="Main colour" value={w("primaryColor") || ""} onChange={(v) => setV("primaryColor", v)} />
+            <ColourRow label="Second colour" value={w("secondaryColor") || ""} onChange={(v) => setV("secondaryColor", v)} last />
+          </>)}
+        </div>
+        <div style={{ padding: "6px 24px 0", fontSize: 13, color: P.faint }}>Money is shown in Ghana cedis (GH₵). Many shops on one site is always on.</div>
+        <div style={{ padding: "20px 24px 0" }}>
+          <PrimaryButton testId="m-myshop-save" disabled={updateSettingsMutation.isPending} onClick={form.handleSubmit(onSubmit)}>{updateSettingsMutation.isPending ? "Saving…" : "Save"}</PrimaryButton>
+          {Object.keys(form.formState.errors).length > 0 && <div style={{ textAlign: "center", fontSize: 13, color: "#B3261E", marginTop: 8 }}>Check the fields marked in red.</div>}
+        </div>
+      </MobileSellerShell>
     );
   }
 
