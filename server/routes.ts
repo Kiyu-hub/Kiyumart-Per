@@ -115,7 +115,7 @@ import { canonicalizeOrderStatus } from "./services/orderStateMachine";
 import { getRiderRiskScore, listRiderRiskScores, recordRiderRiskSignal } from "./services/riderRiskEngine";
 import { logSystemActivity } from "./observability";
 import { toPublicStore, toPublicStores, toAdminStoreView, resolveAdminStoreViewer } from "./publicStore";
-import { limitBuyerContactForSeller } from "./buyerContact";
+import { limitBuyerContactForSeller, sellerMaySeeBuyerPhone } from "./buyerContact";
 import { contactInfoMessage, findContactInfo, maskContactInfo } from "@shared/contactFilter";
 import { parseSellerApplicationExtras, type SellerApplicationExtras } from "@shared/sellerApplication";
 
@@ -11920,7 +11920,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
           } : null
         });
       } else {
-        // Return order with rider metadata but without customer PII.
+        // Sellers get the buyer's name, phone and delivery address for paid, open
+        // orders so they can label the parcel (owner, 6 Dec 2026). Never the email.
+        let parcelLabel: { name: string | null; phone: string | null; address: string | null; city: string | null } | null = null;
+        if (isSeller && sellerMaySeeBuyerPhone(securedOrder as any)) {
+          const buyer = finalOrder.buyerId ? await storage.getUser(finalOrder.buyerId).catch(() => null) : null;
+          parcelLabel = {
+            name: (securedOrder as any).deliveryName || buyer?.name || null,
+            phone: (securedOrder as any).deliveryPhone || buyer?.phone || null,
+            address: (securedOrder as any).deliveryAddress || null,
+            city: (securedOrder as any).deliveryCity || null,
+          };
+        }
+        // Return order with rider metadata but without other customer PII.
         res.json({
           ...sellerLimitedOrderPayload,
           items,
@@ -11929,6 +11941,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           pickupStationInfo,
           verificationSummary: normalizedVerificationSummary,
           busDeliveryWorkflow,
+          parcelLabel,
         });
       }
     } catch (error: any) {

@@ -155,7 +155,7 @@ if (process.env.MOCK_SELLER === "1") {
     }
   }
   app.get("/api/orders", (_q, r) => send(r, sellerOrders));
-  app.get("/api/orders/:id", (q, r) => { const o = sellerOrders.find((x) => x.id === q.params.id); o ? send(r, o) : r.status(404).json({ error: "Order not found" }); });
+  app.get("/api/orders/:id", (q, r) => { const o = sellerOrders.find((x) => x.id === q.params.id); o ? send(r, { ...o, parcelLabel: { name: "Abena Kyei", phone: "0244 123 456", address: "House 12, Ring Road East, near Danquah Circle", city: "Accra" } }) : r.status(404).json({ error: "Order not found" }); });
   app.patch("/api/orders/:id/status", (q, r) => { const o = sellerOrders.find((x) => x.id === q.params.id); if (o) o.status = q.body.status; send(r, o || {}); });
   app.get("/api/analytics", (_q, r) => send(r, { totalRevenue: 12480, totalOrders: 86 }));
   app.get("/api/seller/tier-info", (_q, r) => send(r, { sellerMonetizationEnabled: process.env.MOCK_PLANS_OFF !== "1", isPremiumSeller: false, sellerUpgradePlan: null, productCount: 5, effectiveLimit: process.env.MOCK_PLANS_OFF === "1" ? 0 : 20, freeTierLimit: process.env.MOCK_PLANS_OFF === "1" ? 0 : 20, hardMax: 100, upgradePlanAPrice: 50, upgradePlanASlots: 10, upgradePlanBPrice: 100, upgradePlanCPrice: 500, sellerBonusSlots: 0, planBExpired: false }));

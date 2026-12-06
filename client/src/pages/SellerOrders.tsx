@@ -54,6 +54,8 @@ interface Order {
     selectedSize?: string | null;
     image?: string | null;
   }>;
+  /** Buyer name, phone and address for the parcel (seller view, paid open orders). */
+  parcelLabel?: { name?: string | null; phone?: string | null; address?: string | null; city?: string | null } | null;
   customerInfo?: {
     name?: string;
     email?: string;
@@ -105,6 +107,44 @@ type SellerOrderFlowFilter =
 /** VIP bus delivery (bus to other regions), booked by the shop like Yango/Bolt. */
 const isVipBusOrder = (order: any) =>
   String(order?.externalDeliveryType || "").toLowerCase().trim() === "bus" || order?.externalDeliveryByBus === true;
+
+/** Statuses from packing onward: the seller needs the buyer's details on the parcel. */
+const PARCEL_LABEL_STATUSES = new Set(["packaged", "ready", "searching_rider", "assigned", "rider_arrived", "external_dispatch_arranged", "picked_up", "in_transit", "en_route"]);
+
+/** "Write on the parcel" card: buyer full name, phone and delivery address (owner, 6 Dec 2026). */
+function ParcelLabelCard({ order, pickup, dark }: { order: { orderNumber?: string; displayOrderNumber?: string; status?: string; parcelLabel?: Order["parcelLabel"] } & Record<string, any>; pickup: boolean; dark?: boolean }) {
+  const label = order.parcelLabel;
+  const [copied, setCopied] = useState(false);
+  if (!label || !PARCEL_LABEL_STATUSES.has(String(order.status || "").toLowerCase())) return null;
+  const line = "rgba(127,127,127,.25)";
+  const soft = dark ? "rgba(255,255,255,.65)" : "#5F5F5F";
+  const where = [label.address, label.city].filter(Boolean).join(", ");
+  const text = [`Order ${displayOrderNumber(order as any)}`, label.name, label.phone, pickup ? "Collecting at the shop" : where].filter(Boolean).join("\n");
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(text); setCopied(true); setTimeout(() => setCopied(false), 2000); } catch { /* clipboard blocked */ }
+  };
+  const row = (k: string, v: React.ReactNode) => (
+    <div style={{ display: "flex", gap: 12, padding: "8px 0", borderTop: `1px solid ${line}`, fontSize: 15 }}>
+      <span style={{ width: 82, flexShrink: 0, color: soft, fontSize: 13, paddingTop: 2 }}>{k}</span>
+      <span style={{ flex: 1, minWidth: 0, wordBreak: "break-word", fontWeight: 600 }}>{v}</span>
+    </div>
+  );
+  return (
+    <div data-testid="parcel-label" style={{ border: `1.5px dashed ${line}`, borderRadius: 14, padding: "12px 14px" }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+        <span style={{ fontSize: 14, fontWeight: 700 }}>{pickup ? "Buyer collecting" : "Write on the parcel"}</span>
+        <button type="button" onClick={copy} style={{ border: "none", background: "transparent", color: "#00796B", fontWeight: 700, fontSize: 14, cursor: "pointer", padding: 4 }}>
+          {copied ? "Copied" : "Copy"}
+        </button>
+      </div>
+      {row("Name", label.name || "—")}
+      {row("Phone", label.phone ? <a href={`tel:${label.phone}`} style={{ color: "#00796B", textDecoration: "none" }}>{label.phone}</a> : "—")}
+      {!pickup && row("Address", where || "—")}
+      {row("Order", <span style={{ wordBreak: "break-all" }}>{displayOrderNumber(order as any)}</span>)}
+      <div style={{ fontSize: 12, color: soft, marginTop: 6 }}>Only for this delivery. Don't share or reuse the buyer's details.</div>
+    </div>
+  );
+}
 
 export default function SellerOrders() {
   const { user } = useAuth();
@@ -731,6 +771,9 @@ export default function SellerOrders() {
             </>
           )}
 
+          {orderContext === "seller" && o.parcelLabel && PARCEL_LABEL_STATUSES.has(st) && (
+            <div style={{ padding: "16px 24px 0" }}><ParcelLabelCard order={o} pickup={isPickupMethod(o.deliveryMethod)} dark={p.dark} /></div>
+          )}
           <SectionLabel>Delivery</SectionLabel>
           <div style={{ padding: "0 24px", display: "flex", gap: 16, alignItems: "flex-start" }}>
             <Ico d={isPickupMethod(o.deliveryMethod) ? MI.store : MI.truck} />
@@ -1147,6 +1190,9 @@ export default function SellerOrders() {
 
               <div className="grid gap-4 md:grid-cols-2">
                 <div className="space-y-1 rounded-lg border border-border/70 p-4">
+                  {orderContext === "seller" && (
+                    <div className="mb-3"><ParcelLabelCard order={orderDetails} pickup={isPickupMethod(orderDetails.deliveryMethod)} /></div>
+                  )}
                   <p className="text-sm font-medium text-muted-foreground">Delivery Method</p>
                   <p className="font-semibold">{getDisplayDeliveryMethod(orderDetails)}</p>
                   {orderDetails.deliveryAddress && (
