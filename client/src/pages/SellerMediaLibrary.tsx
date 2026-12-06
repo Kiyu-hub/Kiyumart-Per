@@ -1,4 +1,6 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { useMobileDevice } from "@/hooks/useMobileDevice";
+import { MobileSellerShell, PrimaryButton, EmptyState, Spinner, Ico, MI, MTEAL, sellerPalette } from "@/components/mobile/MobileSellerShell";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import DashboardLayout from "@/components/DashboardLayout";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -37,6 +39,11 @@ export default function SellerMediaLibrary() {
   const [selectedImages, setSelectedImages] = useState<Set<string>>(new Set());
   const [isUploading, setIsUploading] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
+  const { isMobile } = useMobileDevice();
+  const [phoneSearch, setPhoneSearch] = useState("");
+  const [phoneOpenId, setPhoneOpenId] = useState<string | null>(null);
+  const [selectMode, setSelectMode] = useState(false);
+  const phoneFileRef = useRef<HTMLInputElement>(null);
 
   const { data: mediaItems = [], isLoading } = useQuery<MediaLibrary[]>({
     queryKey: ["/api/media-library", "product"],
@@ -233,6 +240,101 @@ export default function SellerMediaLibrary() {
       void handleFileUpload(file);
     }
   };
+
+  // ── Phone layout (approved design, 6 Dec 2026): same upload, copy and delete as desktop ──
+  if (isMobile) {
+    const p = sellerPalette();
+    const q = phoneSearch.trim().toLowerCase();
+    const shown = !q ? mediaItems : mediaItems.filter((m: any) =>
+      String(m.filename || "").toLowerCase().includes(q) || (Array.isArray(m.tags) ? m.tags.join(" ") : String(m.tags || "")).toLowerCase().includes(q));
+    const openItem = phoneOpenId ? mediaItems.find((m) => m.id === phoneOpenId) as any : null;
+    const tagsText = (m: any) => (Array.isArray(m?.tags) ? m.tags.filter(Boolean).join(", ") : String(m?.tags || ""));
+    const pickFile = () => phoneFileRef.current?.click();
+    return (
+      <MobileSellerShell title="Media" testId="m-seller-media"
+        right={selectMode ? <button type="button" onClick={() => { setSelectMode(false); setSelectedImages(new Set()); }} style={{ border: "none", background: "transparent", color: MTEAL, font: "700 15px inherit", fontFamily: "inherit", padding: "0 12px", cursor: "pointer" }}>Done</button> : undefined}>
+        <input ref={phoneFileRef} type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) { setUploadForm({ url: "", filename: f.name, altText: "", tags: "" }); setUploadDialogOpen(true); void handleFileUpload(f); } }} />
+        <label style={{ margin: "8px 24px 0", height: 44, borderRadius: 22, background: p.chip, display: "flex", alignItems: "center", gap: 10, padding: "0 16px" }}>
+          <Ico d={MI.search} size={18} color={p.faint} />
+          <input value={phoneSearch} onChange={(e) => setPhoneSearch(e.target.value)} placeholder="Search by name or tag" inputMode="search"
+            style={{ flex: 1, minWidth: 0, border: "none", outline: "none", background: "transparent", fontSize: 16, color: p.ink, fontFamily: "inherit" }} />
+        </label>
+        {isLoading ? <Spinner /> : mediaItems.length === 0 ? (
+          <EmptyState icon={ImageIcon} title="No product photos yet" text="Upload photos once and use them in any product." />
+        ) : (
+          <>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "14px 24px 0", minHeight: 22 }}>
+              <span style={{ fontSize: 13, color: p.soft }}>{selectMode ? `${selectedImages.size} selected` : `${mediaItems.length} photo${mediaItems.length === 1 ? "" : "s"}`}</span>
+              {!selectMode
+                ? <button type="button" onClick={() => setSelectMode(true)} style={{ border: "none", background: "transparent", color: MTEAL, font: "700 14px inherit", fontFamily: "inherit", padding: 0, cursor: "pointer" }}>Select</button>
+                : <button type="button" onClick={toggleSelectAll} style={{ border: "none", background: "transparent", color: MTEAL, font: "700 14px inherit", fontFamily: "inherit", padding: 0, cursor: "pointer" }}>{selectedImages.size === mediaItems.length ? "Clear" : "Select all"}</button>}
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 6, padding: "10px 24px 0" }}>
+              {shown.map((m: any) => {
+                const sel = selectedImages.has(m.id);
+                return (
+                  <button key={m.id} type="button" data-testid={`m-media-${m.id}`} aria-pressed={selectMode ? sel : undefined}
+                    onClick={() => (selectMode ? toggleImageSelection(m.id) : setPhoneOpenId(m.id))}
+                    style={{ position: "relative", aspectRatio: "1", padding: 0, border: sel ? `3px solid ${MTEAL}` : "none", borderRadius: 12, overflow: "hidden", background: p.chip, cursor: "pointer", boxSizing: "border-box" }}>
+                    <img src={m.url} alt={m.altText || m.filename || ""} loading="lazy" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
+                    {selectMode && sel && <span style={{ position: "absolute", top: 6, right: 6, width: 22, height: 22, borderRadius: 11, background: MTEAL, display: "grid", placeItems: "center" }}><Ico d={MI.check} size={14} color="#fff" w={3} /></span>}
+                  </button>
+                );
+              })}
+            </div>
+            {shown.length === 0 && <div style={{ textAlign: "center", fontSize: 14, color: p.soft, padding: "20px 0" }}>No photos match your search.</div>}
+          </>
+        )}
+        <div style={{ padding: "18px 24px 0" }}>
+          {selectMode
+            ? <PrimaryButton disabled={selectedImages.size === 0 || bulkDeleteMutation.isPending} onClick={handleBulkDelete}>{bulkDeleteMutation.isPending ? "Deleting…" : selectedImages.size ? `Delete ${selectedImages.size} selected` : "Select photos to delete"}</PrimaryButton>
+            : <PrimaryButton testId="m-media-upload" disabled={isUploading} onClick={pickFile}><Ico d={Upload} size={20} color="#fff" /> {isUploading ? "Uploading…" : "Upload photo"}</PrimaryButton>}
+        </div>
+
+        {openItem && (
+          <div role="dialog" aria-modal="true" aria-label="Photo details" data-fullscreen="" onClick={() => setPhoneOpenId(null)}
+            style={{ position: "fixed", inset: 0, zIndex: 60, background: "rgba(0,0,0,.4)", display: "flex", alignItems: "flex-end" }}>
+            <div onClick={(e) => e.stopPropagation()} style={{ width: "100%", background: p.bg, color: p.ink, borderRadius: "22px 22px 0 0", padding: "16px 20px calc(20px + env(safe-area-inset-bottom, 0px))", boxSizing: "border-box" }}>
+              <img src={openItem.url} alt={openItem.altText || ""} style={{ width: "100%", maxHeight: "46dvh", objectFit: "contain", borderRadius: 14, background: p.chip, display: "block" }} />
+              <div style={{ fontSize: 16, fontWeight: 700, marginTop: 12, wordBreak: "break-all" }}>{openItem.filename}</div>
+              {tagsText(openItem) && <div style={{ fontSize: 13, color: p.soft, marginTop: 2 }}>{tagsText(openItem)}</div>}
+              <div style={{ display: "flex", gap: 8, marginTop: 14 }}>
+                <div style={{ flex: 1 }}><PrimaryButton outline onClick={() => copyToClipboard(openItem.url, openItem.id)}><Ico d={Copy} size={18} color={MTEAL} /> {copiedId === openItem.id ? "Copied" : "Copy link"}</PrimaryButton></div>
+                <button type="button" disabled={deleteMutation.isPending}
+                  onClick={() => { if (window.confirm("Delete this photo from your media?")) { deleteMutation.mutate(openItem.id); setPhoneOpenId(null); } }}
+                  style={{ height: 48, padding: "0 18px", borderRadius: 24, border: `1.5px solid ${p.border}`, background: p.bg, color: "#B3261E", font: "600 15px inherit", fontFamily: "inherit", cursor: "pointer" }}>Delete</button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {uploadDialogOpen && (
+          <div role="dialog" aria-modal="true" aria-label="Save photo" data-fullscreen=""
+            style={{ position: "fixed", inset: 0, zIndex: 60, background: "rgba(0,0,0,.4)", display: "flex", alignItems: "flex-end" }}>
+            <div style={{ width: "100%", background: p.bg, color: p.ink, borderRadius: "22px 22px 0 0", padding: "16px 20px calc(20px + env(safe-area-inset-bottom, 0px))", boxSizing: "border-box" }}>
+              <div style={{ fontSize: 18, fontWeight: 800 }}>New photo</div>
+              <div style={{ marginTop: 12, height: 160, borderRadius: 14, background: p.chip, display: "grid", placeItems: "center", overflow: "hidden" }}>
+                {uploadForm.url ? <img src={uploadForm.url} alt="" style={{ width: "100%", height: "100%", objectFit: "contain" }} /> : <Spinner />}
+              </div>
+              {[["Name", "filename", "elegant-abaya.jpg"], ["Description (optional)", "altText", "What's in the photo"], ["Tags (optional, comma separated)", "tags", "abaya, modest"]].map(([label, key, ph]) => (
+                <label key={key} style={{ display: "block", marginTop: 12 }}>
+                  <span style={{ fontSize: 13, color: p.soft }}>{label}</span>
+                  <input value={(uploadForm as any)[key]} placeholder={ph} onChange={(e) => setUploadForm((f) => ({ ...f, [key]: e.target.value }))}
+                    style={{ display: "block", width: "100%", boxSizing: "border-box", height: 46, marginTop: 4, border: `1px solid ${p.border}`, borderRadius: 12, padding: "0 12px", fontSize: 16, color: p.ink, background: p.bg, fontFamily: "inherit" }} />
+                </label>
+              ))}
+              <div style={{ marginTop: 16, display: "flex", flexDirection: "column", gap: 8 }}>
+                <PrimaryButton testId="m-media-save" disabled={!uploadForm.url || !uploadForm.filename.trim() || uploadMutation.isPending || isUploading} onClick={() => uploadMutation.mutate(uploadForm)}>
+                  {uploadMutation.isPending ? "Saving…" : isUploading ? "Uploading…" : "Save photo"}
+                </PrimaryButton>
+                <button type="button" onClick={() => setUploadDialogOpen(false)} style={{ height: 44, border: "none", background: "transparent", color: p.ink, font: "600 15px inherit", fontFamily: "inherit" }}>Cancel</button>
+              </div>
+            </div>
+          </div>
+        )}
+      </MobileSellerShell>
+    );
+  }
 
   return (
     <DashboardLayout role="seller" showBackButton>

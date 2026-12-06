@@ -11,6 +11,8 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Star, MessageSquare, Loader2, Package } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
+import { useMobileDevice } from "@/hooks/useMobileDevice";
+import { MobileSellerShell, Pills, PrimaryButton, EmptyState, Spinner, MI, MTEAL, sellerPalette, shortWhen } from "@/components/mobile/MobileSellerShell";
 
 interface Review {
   id: string;
@@ -45,6 +47,8 @@ export default function SellerRatings() {
   const { toast } = useToast();
   const [replyingTo, setReplyingTo] = useState<string | null>(null);
   const [replyText, setReplyText] = useState("");
+  const [phoneFilter, setPhoneFilter] = useState<"all" | "awaiting" | "five" | "low">("all");
+  const { isMobile } = useMobileDevice();
 
   const { data: reviews = [], isLoading } = useQuery<Review[]>({
     queryKey: ["/api/seller/reviews"],
@@ -79,6 +83,89 @@ export default function SellerRatings() {
     star,
     count: reviews.filter((r) => r.rating === star).length,
   }));
+
+  // ── Phone layout (approved design, 6 Dec 2026) ──
+  if (isMobile) {
+    const p = sellerPalette();
+    const awaiting = reviews.filter((r) => !r.sellerReply);
+    const shown = phoneFilter === "awaiting" ? awaiting
+      : phoneFilter === "five" ? reviews.filter((r) => r.rating === 5)
+      : phoneFilter === "low" ? reviews.filter((r) => r.rating <= 3)
+      : reviews;
+    const stars = (n: number, size = 14) => (
+      <span style={{ display: "inline-flex", gap: 2, verticalAlign: "middle" }} aria-label={`${n} out of 5 stars`}>
+        {[1, 2, 3, 4, 5].map((s) => <Star key={s} size={size} strokeWidth={1.8} color={s <= n ? "#FBBF24" : "#CFCFCF"} fill={s <= n ? "#FBBF24" : "none"} />)}
+      </span>
+    );
+    return (
+      <MobileSellerShell title="Reviews" testId="m-seller-reviews">
+        {isLoading ? <Spinner /> : reviews.length === 0 ? (
+          <EmptyState icon={MI.star} title="No reviews yet" text="Reviews from buyers who bought your products show here." />
+        ) : (
+          <>
+            <div style={{ display: "flex", gap: 20, alignItems: "center", padding: "8px 24px 0" }}>
+              <div style={{ textAlign: "center", flexShrink: 0 }}>
+                <div style={{ fontSize: 40, fontWeight: 800, lineHeight: 1 }}>{avgRating.toFixed(1)}</div>
+                <div style={{ marginTop: 6 }}>{stars(Math.round(avgRating), 13)}</div>
+                <div style={{ fontSize: 12, color: p.soft, marginTop: 4 }}>{reviews.length} review{reviews.length === 1 ? "" : "s"}</div>
+              </div>
+              <div style={{ flex: 1, display: "grid", gap: 6 }}>
+                {ratingCounts.map(({ star, count }) => {
+                  const pct = reviews.length ? Math.round((count / reviews.length) * 100) : 0;
+                  return (
+                    <div key={star} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: p.soft }}>
+                      <span style={{ width: 10 }}>{star}</span>
+                      <div style={{ flex: 1, height: 6, borderRadius: 3, background: p.dark ? "#262626" : "#EFEFEF" }}><div style={{ width: `${pct}%`, height: "100%", borderRadius: 3, background: "#FBBF24" }} /></div>
+                      <span style={{ width: 32, textAlign: "right" }}>{pct}%</span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+            <Pills items={[
+              { value: "all", label: "All", count: reviews.length },
+              { value: "awaiting", label: "Awaiting reply", count: awaiting.length },
+              { value: "five", label: "5 stars" },
+              { value: "low", label: "1–3 stars" },
+            ]} value={phoneFilter} onChange={setPhoneFilter} />
+            <div style={{ padding: "4px 24px 0" }}>
+              {shown.length === 0 && <div style={{ fontSize: 14, color: p.soft, padding: "20px 0", textAlign: "center" }}>No reviews here.</div>}
+              {shown.map((r, i) => (
+                <div key={r.id} data-testid={`m-review-${r.id}`} style={{ padding: "16px 0", borderBottom: i === shown.length - 1 ? "none" : `1px solid ${p.line}` }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+                    <span style={{ fontSize: 15, fontWeight: 700 }}>{r.userName}</span>
+                    <span style={{ fontSize: 12, color: p.faint, flexShrink: 0 }}>{shortWhen(r.createdAt)}</span>
+                  </div>
+                  <div style={{ marginTop: 4, display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                    {stars(r.rating)}
+                    <span style={{ fontSize: 12, color: p.soft }}>{r.productName}{r.isVerifiedPurchase ? " · Verified purchase" : ""}</span>
+                  </div>
+                  {r.comment && <div style={{ fontSize: 15, lineHeight: 1.5, marginTop: 8 }}>{r.comment}</div>}
+                  {r.sellerReply ? (
+                    <div style={{ marginTop: 10, padding: "10px 12px", borderLeft: `2px solid ${MTEAL}`, background: p.dark ? "#161616" : "#FAFAFA", borderRadius: "0 10px 10px 0", fontSize: 14, lineHeight: 1.45 }}>
+                      <b>Your reply</b><br />{r.sellerReply}
+                    </div>
+                  ) : replyingTo === r.id ? (
+                    <div style={{ marginTop: 10 }}>
+                      <textarea value={replyText} onChange={(e) => setReplyText(e.target.value)} rows={3} autoFocus placeholder="Write a helpful, professional reply…"
+                        style={{ width: "100%", boxSizing: "border-box", border: `1px solid ${p.border}`, borderRadius: 12, padding: 12, fontSize: 16, fontFamily: "inherit", color: p.ink, background: p.bg, resize: "vertical" }} />
+                      <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
+                        <div style={{ flex: 1 }}><PrimaryButton disabled={!replyText.trim() || replyMutation.isPending} onClick={() => replyMutation.mutate({ id: r.id, reply: replyText.trim() })}>{replyMutation.isPending ? "Posting…" : "Post reply"}</PrimaryButton></div>
+                        <div style={{ width: 110 }}><PrimaryButton outline onClick={() => { setReplyingTo(null); setReplyText(""); }}>Cancel</PrimaryButton></div>
+                      </div>
+                    </div>
+                  ) : (
+                    <button type="button" onClick={() => { setReplyingTo(r.id); setReplyText(""); }} data-testid={`m-review-reply-${r.id}`}
+                      style={{ marginTop: 10, padding: 0, border: "none", background: "transparent", color: MTEAL, font: "700 14px inherit", fontFamily: "inherit", cursor: "pointer" }}>Reply</button>
+                  )}
+                </div>
+              ))}
+            </div>
+          </>
+        )}
+      </MobileSellerShell>
+    );
+  }
 
   return (
     <DashboardLayout role="seller">

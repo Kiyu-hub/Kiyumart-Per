@@ -5,6 +5,9 @@ import DashboardLayout from "@/components/DashboardLayout";
 import { useAuth } from "@/lib/auth";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { usePlatformSettings } from "@/hooks/usePlatformSettings";
+import { useMobileDevice } from "@/hooks/useMobileDevice";
+import type { IconSource } from "@/components/mobile/MobileSellerDrawer";
+import { MobileSellerShell, SectionLabel, Pills, NavRow, PrimaryButton, Spinner, Ico, MI, MTEAL, sellerPalette, shortWhen } from "@/components/mobile/MobileSellerShell";
 import {
   buildCsv,
   logReportActivity,
@@ -96,6 +99,7 @@ export default function SellerAnalytics() {
   const [range, setRange] = useState<"7d" | "30d" | "90d" | "all">("all");
   const [exporting, setExporting] = useState<"none" | "csv" | "pdf">("none");
   const [, navigate] = useLocation();
+  const { isMobile } = useMobileDevice();
 
   const { data: stats, isLoading: statsLoading, isFetching: statsFetching } = useQuery<Analytics>({
     queryKey: ["/api/analytics"],
@@ -696,6 +700,94 @@ export default function SellerAnalytics() {
       setExporting("none");
     }
   };
+
+  // ── Phone layout (approved design, 6 Dec 2026): desktop numbers and icons, laid out for a phone ──
+  if (isMobile) {
+    const p = sellerPalette();
+    const rangeLabel = range === "7d" ? "last 7 days" : range === "30d" ? "last 30 days" : range === "90d" ? "last 90 days" : "all time";
+    const trend = salesTrend.slice(-10);
+    const maxRev = Math.max(1, ...trend.map((t) => t.revenue));
+    const peak = [...peakHours].sort((a, b) => b.orders - a.orders)[0];
+    const topMethod = [...byMethod].sort((a, b) => b.count - a.count)[0];
+    const hourLabel = (h: string) => {
+      const hr = Number(h.slice(0, 2));
+      const fmt = (x: number) => `${((x + 11) % 12) + 1} ${x < 12 ? "am" : "pm"}`;
+      return `${fmt(hr)} – ${fmt((hr + 1) % 24)}`;
+    };
+    const recent = [...scoped].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()).slice(0, 5);
+    const stat = (label: string, value: string, sub: string, icon: IconSource) => (
+      <div style={{ padding: "12px 12px 12px 14px", border: `1px solid ${p.line}`, borderRadius: 16, minHeight: 108, boxSizing: "border-box", minWidth: 0 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", gap: 6 }}>
+          <span style={{ fontSize: 12.5, fontWeight: 600, color: p.soft }}>{label}</span>
+          <Ico d={icon} size={18} color={MTEAL} />
+        </div>
+        <div style={{ fontSize: value.length > 10 ? 18 : 22, fontWeight: 700, marginTop: 6, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{value}</div>
+        <div style={{ fontSize: 11.5, color: p.faint, marginTop: 2, lineHeight: 1.35 }}>{sub}</div>
+      </div>
+    );
+    return (
+      <MobileSellerShell title="Earnings and sales" testId="m-seller-analytics">
+        <Pills items={[{ value: "7d", label: "7 days" }, { value: "30d", label: "30 days" }, { value: "90d", label: "90 days" }, { value: "all", label: "All time" }]}
+          value={range} onChange={(v) => setRange(v)} />
+        {loading ? <Spinner /> : (
+          <>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, padding: "14px 24px 0" }}>
+              {stat("Revenue", formatPrice(totals.revenue), `Paid orders, ${rangeLabel}`, DollarSign)}
+              {stat("Orders", String(scoped.length), `${totals.completedCount} completed · ${totals.cancelledCount} cancelled`, ShoppingCart)}
+              {stat("Average order", formatPrice(totals.aov), "Per paid order", TrendingUp)}
+              {stat("Completed", String(totals.completedCount), "Delivered or collected", MI.package)}
+            </div>
+
+            <SectionLabel>Sales trend</SectionLabel>
+            <div style={{ margin: "0 24px", padding: "16px 14px 12px", border: `1px solid ${p.line}`, borderRadius: 16 }}>
+              {trend.length === 0 ? (
+                <div style={{ fontSize: 14, color: p.soft, textAlign: "center", padding: "24px 0" }}>No paid sales in this range yet.</div>
+              ) : (
+                <div style={{ display: "flex", alignItems: "flex-end", gap: 8, height: 130 }}>
+                  {trend.map((t, i) => (
+                    <div key={t.day} style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", gap: 6, minWidth: 0 }} title={`${t.day}: ${formatPrice(t.revenue)}`}>
+                      <div style={{ width: "100%", maxWidth: 26, height: Math.max(4, Math.round((t.revenue / maxRev) * 100)), borderRadius: "6px 6px 2px 2px", background: i === trend.length - 1 ? MTEAL : (p.dark ? "#1F3F3B" : "#CFE5E2") }} />
+                      <span style={{ fontSize: 10.5, color: p.faint, whiteSpace: "nowrap" }}>{t.day.split("-").reverse().join("/")}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {(peak || (topMethod && topMethod.count > 0)) && (
+              <>
+                <SectionLabel>When your customers buy most</SectionLabel>
+                <div style={{ padding: "0 24px" }}>
+                  {peak && <NavRow icon={MI.clock} title={hourLabel(peak.hour)} sub={`${peak.orders} order${peak.orders === 1 ? "" : "s"} at this time`} last={!(topMethod && topMethod.count > 0)} />}
+                  {topMethod && topMethod.count > 0 && <NavRow icon={topMethod.method === "Pickup" ? MI.store : MI.truck} title={topMethod.method === "Pickup" ? "Pick up at the shop" : topMethod.method} sub="Your most used delivery method" last />}
+                </div>
+              </>
+            )}
+
+            <SectionLabel>Recent orders</SectionLabel>
+            <div style={{ padding: "0 24px" }}>
+              {recent.length === 0 ? <div style={{ fontSize: 14, color: p.soft, padding: "8px 0" }}>No orders in this range.</div> : recent.map((o, i) => (
+                <button key={o.id} type="button" onClick={() => navigate(`/seller/orders/${encodeURIComponent(o.id)}`)}
+                  style={{ width: "100%", display: "flex", justifyContent: "space-between", alignItems: "center", padding: "12px 0", border: "none", borderBottom: i === recent.length - 1 ? "none" : `1px solid ${p.line}`, background: "transparent", color: p.ink, textAlign: "left", fontFamily: "inherit", cursor: "pointer" }}>
+                  <span>
+                    <span style={{ display: "block", fontSize: 15, fontWeight: 600 }}>#{(o as any).orderNumber || o.id.slice(0, 8)}</span>
+                    <span style={{ display: "block", fontSize: 13, color: p.soft, marginTop: 2 }}>{shortWhen(o.createdAt)} · {["cancelled", "disputed"].includes(n(o.status)) ? "Cancelled" : completed(o.status) ? "Completed" : paid(o.paymentStatus) ? "Paid" : "Not paid"}</span>
+                  </span>
+                  <span style={{ fontSize: 15, fontWeight: 600 }}>{formatPrice(num(o.total))}</span>
+                </button>
+              ))}
+            </div>
+            <div style={{ padding: "18px 24px 0" }}>
+              <PrimaryButton outline testId="m-analytics-download" disabled={exporting !== "none" || scoped.length === 0} onClick={handleExportCsv}>
+                <Ico d={Download} size={18} color={MTEAL} /> {exporting === "csv" ? "Preparing…" : "Download report"}
+              </PrimaryButton>
+            </div>
+          </>
+        )}
+      </MobileSellerShell>
+    );
+  }
+
 
   return (
     <DashboardLayout role="seller">

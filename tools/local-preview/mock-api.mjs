@@ -157,6 +157,16 @@ if (process.env.MOCK_SELLER === "1") {
     { id: "m1", senderId: "u1", receiverId: "sup1", message: "Hello, how do I add more photos to a product?", createdAt: new Date(now - 2 * 3600e3).toISOString(), isRead: true, status: "read" },
     { id: "m2", senderId: "sup1", receiverId: "u1", message: "Hi Ama! Open Products, tap the product, then tap Add photo.", createdAt: new Date(now - 1.9 * 3600e3).toISOString(), isRead: true, status: "read" },
   ]));
+  app.get("/api/coupons", (_q, r) => send(r, [
+    { id: "c1", code: "EID20", discountType: "percentage", discountValue: "20", minimumPurchase: "200", usageLimit: 50, usedCount: 14, expiryDate: new Date(now + 20 * day).toISOString(), isActive: true },
+    { id: "c2", code: "WELCOME10", discountType: "fixed", discountValue: "10", minimumPurchase: "0", usageLimit: null, usedCount: 31, expiryDate: null, isActive: true },
+  ]));
+  app.get("/api/seller/reviews", (_q, r) => send(r, [
+    { id: "r1", productId: "p1", productName: products[0].name, productImage: null, userId: "b1", userName: "Akua D.", profileImage: null, rating: 5, comment: "Beautiful fabric and it fits perfectly.", sellerReply: null, isVerifiedPurchase: true, createdAt: new Date(now - day).toISOString() },
+    { id: "r2", productId: "p2", productName: products[1].name, productImage: null, userId: "b2", userName: "Yaw M.", profileImage: null, rating: 4, comment: "Lovely colour, a bit thinner than I expected.", sellerReply: "Thank you Yaw!", isVerifiedPurchase: true, createdAt: new Date(now - 3 * day).toISOString() },
+  ]));
+  app.get("/api/media-library", (_q, r) => send(r, products.slice(0, 7).map((p, i) => ({ id: "md" + i, url: p.images[0], filename: `photo-${i + 1}.jpg`, altText: p.name, tags: ["abaya"] }))));
+  app.get("/api/seller/category-requests", (_q, r) => send(r, [{ categoryId: "cr1", name: "Prayer mats", slug: "prayer-mats", image: null, storeType: "clothing", requestedAt: new Date(now - 4 * day).toISOString(), status: "pending", message: "" }]));
   settings.sellerCommissionRate = 2;
   settings.allowSellerDirectSupportMessages = true;
 }

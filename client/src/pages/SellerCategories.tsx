@@ -1,6 +1,8 @@
 import { useEffect, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useLocation } from "wouter";
+import { useMobileDevice } from "@/hooks/useMobileDevice";
+import { MobileSellerShell, SectionLabel, StatusBadge, PrimaryButton, EmptyState, Spinner, Ico, MI, MTEAL, sellerPalette } from "@/components/mobile/MobileSellerShell";
 import DashboardLayout from "@/components/DashboardLayout";
 import { useAuth } from "@/lib/auth";
 import { fetchApiJson } from "@/lib/queryClient";
@@ -43,6 +45,7 @@ const normalizeCategoryLabel = (product: SellerProduct) =>
 export default function SellerCategories() {
   const { user, isAuthenticated, isLoading: authLoading } = useAuth();
   const [location, navigate] = useLocation();
+  const { isMobile } = useMobileDevice();
 
   useEffect(() => {
     if (!authLoading && (!isAuthenticated || user?.role !== "seller")) {
@@ -113,6 +116,63 @@ export default function SellerCategories() {
       <div className="min-h-screen bg-background flex items-center justify-center">
         <Loader2 className="h-8 w-8 animate-spin text-primary" />
       </div>
+    );
+  }
+
+  // ── Phone layout (approved design, 6 Dec 2026) ──
+  if (isMobile) {
+    const p = sellerPalette();
+    const reqLabel = (s: string) => (s === "approved" ? "Approved" : s === "rejected" ? "Not approved" : "In review");
+    const reqTone = (s: string) => (s === "approved" ? "ok" : s === "rejected" ? "no" : "wait") as "ok" | "no" | "wait";
+    return (
+      <MobileSellerShell title="Categories" testId="m-seller-categories">
+        <div style={{ padding: "4px 24px 0", fontSize: 14, color: p.soft, lineHeight: 1.5 }}>Categories your products are listed in. Buyers find your shop under these.</div>
+        {productsLoading || requestsLoading ? <Spinner /> : (
+          <>
+            {categoriesWithProducts.length === 0 ? (
+              <>
+                <EmptyState icon={MI.grid} title="No categories with products yet" text="Categories appear here after you add them to products." />
+                <div style={{ padding: "0 24px" }}><PrimaryButton outline onClick={() => navigate("/seller/products")}>Go to products</PrimaryButton></div>
+              </>
+            ) : (
+              <>
+                <SectionLabel>Your categories</SectionLabel>
+                <div style={{ padding: "0 24px" }}>
+                  {categoriesWithProducts.map((c, i) => (
+                    <div key={c.id} data-testid={`m-category-${c.id}`} style={{ display: "flex", gap: 14, alignItems: "center", padding: "12px 0", borderBottom: i === categoriesWithProducts.length - 1 ? "none" : `1px solid ${p.line}`, outline: focusedCategoryId === c.id ? `2px solid ${MTEAL}` : "none", outlineOffset: 2, borderRadius: focusedCategoryId === c.id ? 8 : 0 }}>
+                      {c.image
+                        ? <img src={c.image} alt="" style={{ width: 48, height: 48, borderRadius: 12, objectFit: "cover", flexShrink: 0 }} />
+                        : <span style={{ width: 48, height: 48, borderRadius: 12, border: `1px solid ${p.line}`, boxSizing: "border-box", display: "grid", placeItems: "center", flexShrink: 0 }}><Ico d={MI.tag} color={p.faint} /></span>}
+                      <span style={{ flex: 1, minWidth: 0 }}>
+                        <span style={{ display: "block", fontSize: 16 }}>{(() => { const t = c.name.replace(/[-_]+/g, " ").trim(); return t.charAt(0).toUpperCase() + t.slice(1); })()}</span>
+                        <span style={{ display: "block", fontSize: 13, color: p.soft, marginTop: 2 }}>{c.productCount} product{c.productCount === 1 ? "" : "s"}</span>
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
+            {categoryRequests.length > 0 && (
+              <>
+                <SectionLabel>Requests</SectionLabel>
+                <div style={{ padding: "0 24px" }}>
+                  {categoryRequests.map((r, i) => (
+                    <div key={r.categoryId} style={{ display: "flex", gap: 14, alignItems: "center", padding: "12px 0", borderBottom: i === categoryRequests.length - 1 ? "none" : `1px solid ${p.line}` }}>
+                      <Ico d={MI.grid} />
+                      <span style={{ flex: 1, minWidth: 0 }}>
+                        <span style={{ display: "block", fontSize: 16 }}>{r.name}</span>
+                        <span style={{ display: "block", fontSize: 13, color: p.soft, marginTop: 2 }}>Asked {new Date(r.requestedAt).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}{r.status === "rejected" && r.message ? ` · ${r.message}` : ""}</span>
+                      </span>
+                      <StatusBadge tone={reqTone(r.status)}>{reqLabel(r.status)}</StatusBadge>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
+            <div style={{ padding: "16px 24px 0", fontSize: 13, color: p.soft, lineHeight: 1.5 }}>Need a category that isn't listed? Ask for it when you add a product.</div>
+          </>
+        )}
+      </MobileSellerShell>
     );
   }
 

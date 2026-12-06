@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from "react";
 import { useLocation } from "wouter";
 import { useMobileDevice } from "@/hooks/useMobileDevice";
 import { MobileSellerDashboard } from "@/pages/mobile/MobileSellerDashboard";
+import MobileSellerCoupons from "@/pages/mobile/MobileSellerCoupons";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useAuth } from "@/lib/auth";
 import { useLanguage } from "@/contexts/LanguageContext";
@@ -962,6 +963,10 @@ function SellerDashboardContent() {
   }, [activeItem, isAuthenticated, refetchAnalytics, refetchOrders, refetchProducts, user?.role]);
 
   const { isMobile } = useMobileDevice();
+  if (isMobile && activeItem === "coupons") {
+    // Phone Coupons page (approved design, 6 Dec 2026): same API and fields as desktop.
+    return <MobileSellerCoupons />;
+  }
   if (isMobile && activeItem === "dashboard") {
     // Same data and rules as the desktop cards below (approved phone design, 29 Nov 2026).
     const LOW_STOCK = 5;
