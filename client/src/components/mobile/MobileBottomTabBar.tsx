@@ -88,19 +88,6 @@ export function MobileBottomTabBarClassic() {
     ? cartItems.reduce((s, i) => s + (i.quantity || 1), 0)
     : 0;
 
-  // Notification count
-  const { data: notifCount = 0 } = useQuery<number>({
-    queryKey: ["/api/notifications/unread-count", user?.id],
-    queryFn: async () => {
-      const res = await fetch("/api/notifications/unread-count", { credentials: "include" });
-      if (!res.ok) return 0;
-      const d = await res.json();
-      return typeof d === "number" ? d : (d?.count ?? 0);
-    },
-    enabled: isAuthenticated && !!user,
-    staleTime: 30_000,
-    refetchInterval: 60_000,
-  });
 
   if (!isMobile) return null;
   if (HIDE_ROUTES.some((r) => location.startsWith(r))) return null;
@@ -146,11 +133,8 @@ export function MobileBottomTabBarClassic() {
               const Icon = tab.icon;
               const active = isActive(tab.href);
 
-              // Badge: cart count for cart tab, notif count for profile tab
-              const badge =
-                tab.href === "/cart" ? cartCount :
-                tab.href === "/profile" ? notifCount :
-                0;
+              // Badge: cart count only. Notification counts live on the bell at the top (owner, 6 Dec 2026).
+              const badge = tab.href === "/cart" ? cartCount : 0;
 
               return (
                 <button

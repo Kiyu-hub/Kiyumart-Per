@@ -1695,6 +1695,17 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.post("/api/auth/signup", async (req, res) => {
     try {
       const validatedData = insertUserSchema.parse(req.body);
+      // Each field must hold the right kind of value (owner, 6 Dec 2026).
+      const signupEmail = String(validatedData.email || "").trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@.]+(\.[^\s@.]+)*\.[a-z]{2,}$/i.test(signupEmail)) {
+        return res.status(400).json({ error: "Enter a valid email address, like name@example.com." });
+      }
+      const signupName = String(validatedData.name || "").trim().replace(/\s+/g, " ");
+      if (!/^[A-Za-z\u00C0-\u024F][A-Za-z\u00C0-\u024F .'-]*$/.test(signupName) || signupName.replace(/[^A-Za-z\u00C0-\u024F]/g, "").length < 2) {
+        return res.status(400).json({ error: "Enter your name using letters only (no email or numbers)." });
+      }
+      (validatedData as any).email = signupEmail;
+      (validatedData as any).name = signupName;
       const existingUser = await storage.getUserByEmail(validatedData.email);
 
       if (existingUser) {
@@ -1758,62 +1769,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
           recordReferralSignup(String(req.body.referralCode).trim(), user.id, io).catch(() => {});
         }
 
-        // Send welcome message from KiyuMart Team
-        try {
-          const superAdmins = await storage.getUsersByRole("super_admin");
-          const systemSender = superAdmins.length > 0 ? superAdmins[0] : null;
-          const platformSettingsArr = await db.select().from(platformSettingsTable).limit(1);
-          const platformName = platformSettingsArr[0]?.platformName || "KiyuMart";
-
-          if (systemSender) {
-            const displayName = user.name || user.email?.split('@')[0] || 'there';
-            const welcomeMessage = `Hi ${displayName}! 👋\n\nWelcome to ${platformName}! 🎉\n\nWe're absolutely thrilled to have you join our growing community. Whether you're here to discover amazing products, find great deals, or simply explore what we have to offer — you've come to the right place.\n\nHere's what you can do to get started:\n• 🛍️ Browse our wide selection of quality products\n• ❤️ Save items to your wishlist for later\n• 🔔 Turn on notifications so you never miss a deal\n• 💬 Message us anytime — we're here to help!\n\nIf you ever need assistance, our support team is just a message away. We're committed to making your experience seamless and enjoyable.\n\nHappy shopping, ${displayName}!\nWith love,\n— The ${platformName} Team 💚`;
-
-            await storage.createMessage({
-              senderId: systemSender.id,
-              receiverId: user.id,
-              message: welcomeMessage,
-              messageType: "text",
-            });
-
-            await storage.createNotification({
-              userId: user.id,
-              type: "message",
-              title: `Welcome to ${platformName}, ${displayName}! 🎉`,
-              message: welcomeMessage,
-              metadata: { messageId: "welcome", senderId: systemSender.id } as any,
-            });
-
-            io.to(user.id).emit("notification", {
-              type: "message",
-              title: `Welcome to ${platformName}, ${displayName}! 🎉`,
-              message: welcomeMessage,
-              data: { senderId: systemSender.id },
-            });
-          }
-        } catch (welcomeError) {
-          console.error("Failed to send welcome message:", welcomeError);
-        }
-
-        // Notify operations users about new signup
-        notifyAdmins(
-          "user",
-          "New User Signup",
-          `${user.name} has created an account (${requestedRole}).`,
-          {
-            userId: user.id,
-            role: requestedRole,
-            link:
-              requestedRole === "seller" || requestedRole === "rider"
-                ? `/admin/applications?userId=${user.id}&role=${requestedRole}`
-                : "/admin/users",
-          },
-          {
-            requiredAdminPermission: "manage_users",
-            includeAgents: true,
-            requiredAgentFeature: "users.view",
-          }
-        ).catch(() => {});
+        // The welcome message, welcome notification and the admins' "New User Signup"
+        // notice are sent only after the email code is verified (owner, 6 Dec 2026):
+        // see sendPostVerificationWelcome() in /api/auth/verify-email-otp.
       });
     } catch (error: any) {
       sendApiError(res, error);
@@ -1924,6 +1882,67 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // ── Email OTP: verify code ─────────────────────────────────────────────────
+  // Welcome message + notification for the new user, and the admins' signup notice.
+  // Runs once, right after the email code is verified.
+  async function sendPostVerificationWelcome(user: any) {
+        // Send welcome message from KiyuMart Team
+        try {
+          const superAdmins = await storage.getUsersByRole("super_admin");
+          const systemSender = superAdmins.length > 0 ? superAdmins[0] : null;
+          const platformSettingsArr = await db.select().from(platformSettingsTable).limit(1);
+          const platformName = platformSettingsArr[0]?.platformName || "KiyuMart";
+
+          if (systemSender) {
+            const displayName = user.name || user.email?.split('@')[0] || 'there';
+            const welcomeMessage = `Hi ${displayName}! 👋\n\nWelcome to ${platformName}! 🎉\n\nWe're absolutely thrilled to have you join our growing community. Whether you're here to discover amazing products, find great deals, or simply explore what we have to offer — you've come to the right place.\n\nHere's what you can do to get started:\n• 🛍️ Browse our wide selection of quality products\n• ❤️ Save items to your wishlist for later\n• 🔔 Turn on notifications so you never miss a deal\n• 💬 Message us anytime — we're here to help!\n\nIf you ever need assistance, our support team is just a message away. We're committed to making your experience seamless and enjoyable.\n\nHappy shopping, ${displayName}!\nWith love,\n— The ${platformName} Team 💚`;
+
+            await storage.createMessage({
+              senderId: systemSender.id,
+              receiverId: user.id,
+              message: welcomeMessage,
+              messageType: "text",
+            });
+
+            await storage.createNotification({
+              userId: user.id,
+              type: "message",
+              title: `Welcome to ${platformName}, ${displayName}! 🎉`,
+              message: welcomeMessage,
+              metadata: { messageId: "welcome", senderId: systemSender.id } as any,
+            });
+
+            io.to(user.id).emit("notification", {
+              type: "message",
+              title: `Welcome to ${platformName}, ${displayName}! 🎉`,
+              message: welcomeMessage,
+              data: { senderId: systemSender.id },
+            });
+          }
+        } catch (welcomeError) {
+          console.error("Failed to send welcome message:", welcomeError);
+        }
+
+        // Notify operations users about new signup
+        notifyAdmins(
+          "user",
+          "New User Signup",
+          `${user.name} has created an account (${(user.role || "buyer")}).`,
+          {
+            userId: user.id,
+            role: (user.role || "buyer"),
+            link:
+              (user.role || "buyer") === "seller" || (user.role || "buyer") === "rider"
+                ? `/admin/applications?userId=${user.id}&role=${(user.role || "buyer")}`
+                : "/admin/users",
+          },
+          {
+            requiredAdminPermission: "manage_users",
+            includeAgents: true,
+            requiredAgentFeature: "users.view",
+          }
+        ).catch(() => {});
+  }
+
   app.post("/api/auth/verify-email-otp", requireAuth, async (req, res) => {
     try {
       const user = (req as any).user;
@@ -1936,9 +1955,22 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (!otp) return res.status(400).json({ error: "Invalid or expired code. Try resending." });
 
       await storage.markEmailOtpUsed(otp.id);
+      const before = await storage.getUser(user.id).catch(() => null);
+      const wasVerified = Boolean((before as any)?.emailVerified);
       await storage.markUserEmailVerified(user.id);
 
-      return res.json({ message: "Email verified" });
+      res.json({ message: "Email verified" });
+      if (!wasVerified) {
+        setImmediate(async () => {
+          try {
+            const fresh = (await storage.getUser(user.id)) || user;
+            await sendPostVerificationWelcome(fresh);
+          } catch (welcomeErr) {
+            console.error("[OTP] welcome after verification failed:", welcomeErr);
+          }
+        });
+      }
+      return;
     } catch (err: any) {
       console.error("[OTP] verify error:", err?.message || err);
       return res.status(500).json({ error: "Verification failed. Please try again." });

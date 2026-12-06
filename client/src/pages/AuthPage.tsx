@@ -3,6 +3,7 @@ import { useLocation } from "wouter";
 import { useAuth } from "@/lib/auth";
 import { useToast } from "@/hooks/use-toast";
 import AuthForm from "@/components/AuthForm";
+import { isValidEmail, isValidPersonName, nameProblem, emailProblem } from "@/lib/signupChecks";
 import ThemeToggle from "@/components/ThemeToggle";
 import Logo from "@/components/Logo";
 import { useMobileDevice } from "@/hooks/useMobileDevice";
@@ -70,8 +71,8 @@ export default function AuthPage() {
     otpGateRef.current = true;
     setIsSigningUp(true);
     try {
-      const newUser = await signup({ name, email, password, role: "buyer", ...(referralCode ? { referralCode } : {}) });
-      toast({ title: "Account Created", description: "Welcome to KiyuMart!" });
+      const newUser = await signup({ name: name.trim().replace(/\s+/g, " "), email: email.trim().toLowerCase(), password, role: "buyer", ...(referralCode ? { referralCode } : {}) });
+      // No "welcome" yet: the account is ready only after the email code is verified.
       return newUser;
     } catch (error: any) {
       otpGateRef.current = false; // Signup failed — release the gate
@@ -125,7 +126,7 @@ export default function AuthPage() {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data?.error || "Invalid or expired code");
-      toast({ title: "Email Verified!", description: "Your account is ready." });
+      toast({ title: "Welcome to KiyuMart", description: "Your email is verified and your account is ready." });
       otpGateRef.current = false;
       setDesktopNeedsVerify(false);
       await queryClient.invalidateQueries({ queryKey: ["/api/auth/me"] });
@@ -320,6 +321,8 @@ function MobileAuth({
   const [signupName, setSignupName]     = useState("");
   const [signupEmail, setSignupEmail]   = useState("");
   const [signupPw, setSignupPw]         = useState("");
+  const [signupNameTouched, setSignupNameTouched]   = useState(false);
+  const [signupEmailTouched, setSignupEmailTouched] = useState(false);
   const [showSignupPw, setShowSignupPw] = useState(false);
   const [locStatus, setLocStatus]       = useState<"idle"|"requesting"|"granted"|"denied">("idle");
   const [loc, setLoc]                   = useState<{latitude:number;longitude:number}|null>(null);
@@ -448,7 +451,8 @@ function MobileAuth({
 
   const submitSignup = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!pwStrong) return;
+    setSignupNameTouched(true); setSignupEmailTouched(true);
+    if (!pwStrong || !isValidPersonName(signupName) || !isValidEmail(signupEmail)) return;
     if (loc) localStorage.setItem("kiyumart_user_location", JSON.stringify({ ...loc, timestamp: Date.now() }));
     try {
       await onSignup(signupName, signupEmail, signupPw, loc || undefined);
@@ -534,17 +538,19 @@ function MobileAuth({
           <Field label="Full name">
             <PillInput
               type="text" placeholder="Enter your name"
-              value={signupName} onChange={setSignupName}
+              value={signupName} onChange={(v) => { setSignupName(v); if (v.length > 2) setSignupNameTouched(true); }}
               disabled={isSigningUp} testId="input-signup-name" showCheck
             />
+            {signupNameTouched && nameProblem(signupName) && <p className="mt-1.5 text-[12px] text-red-500" data-testid="error-signup-name">{nameProblem(signupName)}</p>}
           </Field>
 
           <Field label="Email address">
             <PillInput
               type="email" placeholder="Enter your email"
-              value={signupEmail} onChange={setSignupEmail}
+              value={signupEmail} onChange={(v) => { setSignupEmail(v); if (v.includes("@") || v.length > 6) setSignupEmailTouched(true); }}
               disabled={isSigningUp} testId="input-signup-email" showCheck
             />
+            {signupEmailTouched && emailProblem(signupEmail) && <p className="mt-1.5 text-[12px] text-red-500" data-testid="error-signup-email">{emailProblem(signupEmail)}</p>}
           </Field>
 
           <Field label="Password">
@@ -617,7 +623,7 @@ function MobileAuth({
             </div>
           )}
 
-          <AuthBtn type="submit" loading={isSigningUp} loadingText="Creating account…" color={BTN} disabled={!pwStrong} testId="button-signup">
+          <AuthBtn type="submit" loading={isSigningUp} loadingText="Creating account…" color={BTN} disabled={!pwStrong || !isValidPersonName(signupName) || !isValidEmail(signupEmail)} testId="button-signup">
             Create Account
           </AuthBtn>
 
@@ -895,9 +901,7 @@ function PillInput({
 }) {
   // Tick only when the entry is complete and valid — not while still typing.
   const trimmed = value.trim();
-  const filled = type === "email"
-    ? /^[^\s@]+@[^\s@.]+(\.[^\s@.]+)*\.[a-z]{2,}$/i.test(trimmed)
-    : trimmed.replace(/[^A-Za-z\u00C0-\u024F]/g, "").length >= 2;
+  const filled = type === "email" ? isValidEmail(trimmed) : isValidPersonName(trimmed);
 
   const handleFocus = (e: React.FocusEvent<HTMLInputElement>) => {
     setTimeout(() => e.target.scrollIntoView({ behavior: "smooth", block: "center" }), 400);

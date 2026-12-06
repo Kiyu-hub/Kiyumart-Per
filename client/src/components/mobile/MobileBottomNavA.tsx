@@ -131,18 +131,6 @@ export function MobileBottomNavA() {
   const cartCount = Array.isArray(cartItems) ? cartItems.reduce((s, i) => s + (i.quantity || 1), 0) : 0;
 
   // Unread notifications on Profile (same as the classic bar).
-  const { data: notifCount = 0 } = useQuery<number>({
-    queryKey: ["/api/notifications/unread-count", user?.id],
-    queryFn: async () => {
-      const res = await fetch("/api/notifications/unread-count", { credentials: "include" });
-      if (!res.ok) return 0;
-      const d = await res.json();
-      return typeof d === "number" ? d : (d?.count ?? 0);
-    },
-    enabled: isAuthenticated && !!user,
-    staleTime: 30_000,
-    refetchInterval: 60_000,
-  });
 
   if (!isMobile || !isDrawer) return null;
   if (HIDE_ROUTES.some((r) => location.startsWith(r))) return null;
@@ -161,7 +149,7 @@ export function MobileBottomNavA() {
     { key: "home",     label: "Home",     href: "/",         icon: Home as IconComp,         active: location === "/",                          badge: 0 },
     { key: "cart",     label: "Cart",     href: "/cart",     icon: ShoppingCart as IconComp, active: location.startsWith("/cart"),              badge: cartCount },
     { key: "wishlist", label: "Wishlist", href: "/wishlist", icon: BagHeartIcon,             active: location.startsWith("/wishlist"),          badge: 0 },
-    { key: "profile",  label: "Profile",  href: "/profile",  icon: User as IconComp,         active: location.startsWith("/profile"),           badge: notifCount },
+    { key: "profile",  label: "Profile",  href: "/profile",  icon: User as IconComp,         active: location.startsWith("/profile"),           badge: 0 }, // counts live on the bell at the top only
   ];
 
   const renderTab = (t: typeof tabs[number]) => {

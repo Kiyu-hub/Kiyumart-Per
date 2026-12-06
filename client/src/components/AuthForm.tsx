@@ -7,6 +7,7 @@ import { useState } from "react";
 import { MapPin, Loader2, CheckCircle2, AlertCircle, Eye, EyeOff } from "lucide-react";
 import { usePlatformSettings } from "@/hooks/usePlatformSettings";
 import { useToast } from "@/hooks/use-toast";
+import { isValidEmail, isValidPersonName, nameProblem, emailProblem } from "@/lib/signupChecks";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 interface AuthFormProps {
@@ -32,6 +33,7 @@ export default function AuthForm({
   const [loginEmail, setLoginEmail] = useState("");
   const [loginPassword, setLoginPassword] = useState("");
   const [signupName, setSignupName] = useState("");
+  const [signupTouched, setSignupTouched] = useState(false);
   const [signupEmail, setSignupEmail] = useState("");
   const [signupPassword, setSignupPassword] = useState("");
   const [showLoginPassword, setShowLoginPassword] = useState(false);
@@ -58,7 +60,8 @@ export default function AuthForm({
 
   const handleSignup = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!passwordStrong) return;
+    setSignupTouched(true);
+    if (!passwordStrong || !isValidPersonName(signupName) || !isValidEmail(signupEmail)) return;
     if (location) {
       localStorage.setItem(
         "kiyumart_user_location",
@@ -320,6 +323,7 @@ export default function AuthForm({
                     disabled={isSignupLoading}
                     required
                   />
+                  {(signupTouched || signupName.length > 2) && nameProblem(signupName) && <p className="text-xs text-destructive">{nameProblem(signupName)}</p>}
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="signup-email">Email</Label>
@@ -333,6 +337,7 @@ export default function AuthForm({
                     disabled={isSignupLoading}
                     required
                   />
+                  {(signupTouched || signupEmail.includes("@")) && emailProblem(signupEmail) && <p className="text-xs text-destructive">{emailProblem(signupEmail)}</p>}
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="signup-password">Password</Label>
