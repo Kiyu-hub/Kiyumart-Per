@@ -130,6 +130,45 @@ if (process.env.MOCK_CART === "1" || process.env.MOCK_CART === "empty") {
   settings.referralEnabled = true;
 }
 
+// MOCK_ADMIN=1: a signed-in super admin (MOCK_ADMIN_ROLE=admin for a plain admin) — phone admin pages review.
+if (process.env.MOCK_ADMIN === "1") {
+  app.use(express.json());
+  const now = Date.now(), day = 86400000;
+  const role = process.env.MOCK_ADMIN_ROLE || "super_admin";
+  const admin = { id: "a1", role, name: "blanc", email: "admin@example.test", isActive: true, isApproved: true, roleFeatures: {} };
+  app.get("/api/auth/me", (_q, r) => send(r, { user: admin, ...admin }));
+  app.get("/api/admin/my-permissions", (_q, r) => send(r, { canManageCategories: true, canManageProducts: true, canManageOrders: true, canManageUsers: true, canManagePromotions: true, canManageFeatures: role === "super_admin", canManagePlatformSettings: true, canViewAnalytics: true, canViewPayouts: true, canManagePayouts: true }));
+  app.get("/api/admin/dashboard-summary", (_q, r) => send(r, { totalRevenue: 3240, totalReceivedMoney: 48900, totalOrders: 412, totalUsers: 1086, successfulDeliveries: 251, successfulPickups: 137 }));
+  app.get("/api/admin/dashboard-period-stats", (_q, r) => send(r, { current: { orders: 96, revenue: 11200, platformRevenue: 760, deliveries: 58, pickups: 31, newUsers: 140 }, previous: { orders: 80, revenue: 9800, platformRevenue: 640, deliveries: 50, pickups: 25, newUsers: 120 } }));
+  app.get("/api/analytics", (_q, r) => send(r, { totalReceivedMoney: 48900, platformRevenueTotal: 3240, platformCommissionTotal: 2205, processingFeesTotal: 735, promotionRevenueTotal: 300, deliveryReserveTotal: 1200, totalOrders: 412, totalUsers: 1086 }));
+  app.get("/api/maintenance/status", (_q, r) => send(r, { isMaintenanceMode: false }));
+  app.get("/api/admin/system-activities/summary", (_q, r) => send(r, { totalActivities: 178, activeIssues: 106, criticalErrors: 2 }));
+  app.get("/api/admin/promotion-applications", (_q, r) => send(r, [{ id: "pa1", status: "payment_confirmed" }]));
+  app.get("/api/admin/pickup-stations", (_q, r) => send(r, [{ id: "ps1", name: "Osu Pickup Point", city: "Accra", isActive: true }, { id: "ps2", name: "Kumasi Adum", city: "Kumasi", isActive: true }]));
+  const shopOf = (i) => ({ id: stores[i].primarySellerId, name: ["Ama Mensah", "Fatima Iddrisu", "Kwame Owusu", "Esi Boateng"][i], storeName: stores[i].name, phone: "0244 555 01" + i });
+  const buyers = [{ id: "b1", name: "Abena Kyei", email: "abena@example.test", phone: "0244 123 456" }, { id: "b2", name: "Yaw Mensah", email: "yaw@example.test", phone: "0551 234 508" }, { id: "b3", name: "Esi Asante", email: "esi@example.test", phone: "0207 765 432" }];
+  const ao = (k, st, method, shop, buyer, total, agoH, extra = {}) => {
+    const pr = products[k % products.length];
+    return { id: "ao" + k, orderNumber: `ORD-17964924415${String(k).padStart(2, "0")}-AD${k}`, status: st, paymentStatus: st === "pending" && k === 9 ? "pending" : "paid", deliveryMethod: method, total, subtotal: String(Number(total) - 40), deliveryFee: "25.00", processingFee: "15.00", createdAt: new Date(now - agoH * 3600e3).toISOString(), sellerId: shopOf(shop).id, buyerId: buyers[buyer].id, seller: shopOf(shop), sellerInfo: shopOf(shop), buyer: buyers[buyer], customerInfo: { ...buyers[buyer], address: "House 12, Ring Road East, near Danquah Circle" }, deliveryAddress: method === "pickup" ? null : "House 12, Ring Road East, near Danquah Circle", deliveryCity: method === "pickup" ? null : "Accra", deliveryPhone: buyers[buyer].phone, items: [{ productId: pr.id, productName: pr.name, quantity: 1 + (k % 2), price: pr.price, image: pr.images?.[0] || null, selectedColor: "Black", selectedSize: "M" }], ...extra };
+  };
+  const adminOrders = [
+    ao(1, "pending", "pickup", 0, 0, "640.00", 1), ao(2, "packaged", "pickup", 1, 1, "320.00", 3, { deliveryZoneId: "ps1" }), ao(3, "ready", "rider", 1, 2, "1180.00", 5, { externalDeliveryType: "third_party" }),
+    ao(4, "external_dispatch_arranged", "rider", 2, 0, "2400.00", 9, { externalDeliveryType: "bus", externalDeliveryByBus: true }), ao(5, "processing", "rider", 3, 1, "460.00", 20), ao(6, "completed", "pickup", 0, 2, "590.00", 40), ao(7, "cancelled", "rider", 2, 1, "210.00", 70),
+  ];
+  app.get("/api/orders", (_q, r) => send(r, adminOrders));
+  app.get("/api/orders/:id", (q, r) => { const o = adminOrders.find((x) => x.id === q.params.id); o ? send(r, o) : r.status(404).json({ error: "Order not found" }); });
+  const sellerStats = stores.map((st, i) => ({ id: st.primarySellerId, role: "seller", name: shopOf(i).name, email: `seller${i}@example.test`, phone: shopOf(i).phone, isActive: i !== 3, isApproved: i !== 2, applicationStatus: i === 2 ? "pending" : "approved", storeName: st.name, storeType: "clothing", storeId: st.id, storeLogo: st.logo, storeBanner: st.banner, productCount: products.filter((p) => p.storeId === st.id).length, orderCount: 10 + i * 7, createdAt: new Date(now - 200 * day).toISOString() }));
+  app.get("/api/admin/seller-stats", (_q, r) => send(r, sellerStats));
+  app.get("/api/users", (q, r) => send(r, q.query.applicationStatus === "pending" ? sellerStats.filter((x) => x.applicationStatus === "pending") : sellerStats));
+  const sellerBoot = (id) => { const x = sellerStats.find((s) => s.id === id) || sellerStats[0]; const st = stores.find((s) => s.id === x.storeId); return { seller: { ...x, businessAddress: "Osu, Oxford Street, Accra", nationalIdCard: "GHA-XXXXXXXXX-X" }, store: { ...st, isPayoutVerified: true } }; };
+  app.get("/api/admin/sellers/:id/dashboard/bootstrap", (q, r) => send(r, sellerBoot(q.params.id)));
+  app.get("/api/admin/sellers/:id/dashboard", (q, r) => send(r, { ...sellerBoot(q.params.id), summary: { totalSales: 86, totalRevenue: 12480, avgOrderValue: 145, totalProducts: 27, activeProducts: 24, inactiveProducts: 3, totalStockUnits: 140, pendingPayoutValue: 640, completedPayoutValue: 9800, totalCommissionCharged: 624, netSellerProfit: 11856 }, sales: [], payouts: [], commissions: [], products: [], topProducts: [], recentActivity: [] }));
+  app.get("/api/admin/sellers/:id/dashboard/products", (q, r) => send(r, { products: products.filter((p) => p.storeId === sellerBoot(q.params.id).store.id) }));
+  app.get("/api/admin/sellers/:id/dashboard/sales", (_q, r) => send(r, { sales: adminOrders.slice(0, 3), topProducts: [] }));
+  app.get("/api/admin/sellers/:id/dashboard/finance", (_q, r) => send(r, { payouts: [{ id: "po1", amount: "640.00", status: "pending", method: "mobile_money", createdAt: new Date(now - day).toISOString() }, { id: "po2", amount: "1200.00", status: "completed", method: "mobile_money", createdAt: new Date(now - 8 * day).toISOString() }], commissions: [{ id: "c1", orderAmount: "640.00", commissionAmount: "32.00", sellerAmount: "608.00", commissionRate: "5" }] }));
+  app.get("/api/admin/sellers/:id/dashboard/activity", (_q, r) => send(r, { recentActivity: [{ type: "order", title: "New paid order", description: "ORD-1796492441501-AD1 · GH₵640.00", status: "ok", at: new Date(now - 3600e3).toISOString() }] }));
+}
+
 // MOCK_SELLER=1: a signed-in approved seller (phone seller pages review).
 if (process.env.MOCK_SELLER === "1") {
   app.use(express.json());

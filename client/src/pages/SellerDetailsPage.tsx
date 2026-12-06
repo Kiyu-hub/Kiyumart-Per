@@ -1,4 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
+import { Suspense } from "react";
+import { lazyWithRetry } from "@/lib/staleChunkReload";
+import { useMobileDevice } from "@/hooks/useMobileDevice";
 import { displayOrderNumber } from "@/lib/orderNumber";
 import { useQuery } from "@tanstack/react-query";
 import { useLocation, useParams } from "wouter";
@@ -333,6 +336,8 @@ async function fetchSellerDashboardData<T>(url: string, timeoutMs: number): Prom
   }
 }
 
+const MobileAdminSellerDetails = lazyWithRetry(() => import("@/pages/mobile/MobileAdminSellerDetails"));
+
 export default function SellerDetailsPage() {
   const [, navigate] = useLocation();
   const params = useParams<{ id: string }>();
@@ -344,6 +349,7 @@ export default function SellerDetailsPage() {
   const { formatPrice } = useLanguage();
   const { isExternalRiderSystemEnabled } = usePlatformSettings();
   const showInternalRiderFeatures = !isExternalRiderSystemEnabled;
+  const { isMobile } = useMobileDevice();
   const sellerDashboardEnabled =
     !!sellerId &&
     !authLoading &&
@@ -502,6 +508,25 @@ export default function SellerDetailsPage() {
     );
   }
 
+  // Phone layout (approved design, 6 Dec 2026)
+  if (isMobile) {
+    return (
+      <Suspense fallback={null}>
+        <MobileAdminSellerDetails
+          seller={data?.seller || bootstrapData?.seller}
+          store={data?.store || bootstrapData?.store}
+          summary={data?.summary}
+          products={productsQuery.data?.products || data?.products || []}
+          sales={salesQuery.data?.sales || data?.sales || []}
+          payouts={financeQuery.data?.payouts || data?.payouts || []}
+          commissions={financeQuery.data?.commissions || data?.commissions || []}
+          activity={activityQuery.data?.recentActivity || data?.recentActivity || []}
+          isLoading={isLoading}
+          internalRiders={showInternalRiderFeatures}
+        />
+      </Suspense>
+    );
+  }
   if (isLoading) {
     return (
       <DashboardLayout role={user?.role as any}>

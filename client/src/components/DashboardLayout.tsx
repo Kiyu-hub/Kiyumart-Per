@@ -1,3 +1,4 @@
+import { MobileAdminDrawer } from "@/components/mobile/MobileAdminDrawer";
 import { canGoBackInApp, goBack } from "@/lib/navigation";
 import { ReactNode, useEffect, useMemo, useState } from "react";
 import { useLocation } from "wouter";
@@ -41,6 +42,66 @@ const roleBasePaths: Record<string, string> = {
   pickup_agent: "/pickup-agent",
   agent: "/agent",
 };
+
+/** Which menu item a path belongs to (desktop sidebar and phone menus). */
+export function menuIdForPath(location: string, role?: string): string {
+  if (location === "/cart") return "my-cart";
+  if (location === "/orders" && role !== "buyer") return "my-purchases";
+  if (location === "/wishlist" && role !== "buyer") return "my-wishlist";
+  const exactMatch = routeToMenuId[location];
+  if (exactMatch) return exactMatch;
+  for (const [path, menuId] of Object.entries(routeToMenuId)) {
+    if (location.startsWith(path + "/")) return menuId;
+  }
+  return "dashboard";
+}
+
+/** Where a dashboard menu item goes (same rules as the desktop sidebar). */
+export function dashboardPathFor(role: string, id: string): string {
+  const normalizedRole = String(role || "").toLowerCase().trim();
+  const basePath = roleBasePaths[normalizedRole] || "/";
+
+    if (id === "dashboard") {
+      return (basePath);
+    } else if (id === "shop-mode") {
+      // Navigate to shop homepage
+      return ("/");
+    } else if (id === "my-cart") {
+      // All roles can access shopping cart
+      return ("/cart");
+    } else if (id === "my-purchases") {
+      return ("/orders");
+    } else if (id === "my-wishlist") {
+      // All non-buyer roles access their wishlist at /wishlist
+      return ("/wishlist");
+    } else if (id === "support") {
+      return (normalizedRole === "pickup_agent" ? "/pickup-agent/support" : "/support");
+    } else if (id === "referral") {
+      return ("/referral");
+    } else if (id === "staff-chat") {
+      return ("/staff-chat");
+    } else if (id === "seller-chat") {
+      return ("/seller-chat");
+    } else if (id === "rider-chat") {
+      return ("/rider-chat");
+    } else if (id === "reported-cases") {
+      return ("/reported-cases");
+    } else if (id === "admin-suggestions") {
+      return ("/admin/suggestions");
+    } else if (id === "suggestions") {
+      return ("/suggestions");
+    } else if (id === "report-case") {
+      return ("/report-case");
+    } else if (normalizedRole === "buyer" && id === "orders") {
+      return ("/buyer/orders");
+    } else if (normalizedRole === "buyer" && (id === "wishlist" || id === "support" || id === "notifications" || id === "settings")) {
+      // Buyer uses global routes for these pages
+      return (`/${id}`);
+    } else {
+      return (`${basePath}/${id}`);
+    }
+  
+}
 
 const routeToMenuId: Record<string, string> = {
   "/admin": "dashboard",
@@ -214,23 +275,7 @@ export default function DashboardLayout({
     return null;
   }, [normalizedRole, sellerTierInfo]);
 
-  const activeItem = useMemo(() => {
-    // Handle shopping routes for all roles
-    if (location === "/cart") return "my-cart";
-    if (location === "/orders" && role !== "buyer") return "my-purchases";
-    if (location === "/wishlist" && role !== "buyer") return "my-wishlist";
-    
-    const exactMatch = routeToMenuId[location];
-    if (exactMatch) return exactMatch;
-
-    for (const [path, menuId] of Object.entries(routeToMenuId)) {
-      if (location.startsWith(path + "/")) {
-        return menuId;
-      }
-    }
-
-    return "dashboard";
-  }, [location, role]);
+  const activeItem = useMemo(() => menuIdForPath(location, role), [location, role]);
 
   const pageTitle = useMemo(() => {
     if (activeItem === "dashboard") {
@@ -292,46 +337,7 @@ export default function DashboardLayout({
       }
       return;
     }
-
-    if (id === "dashboard") {
-      setLocation(basePath);
-    } else if (id === "shop-mode") {
-      // Navigate to shop homepage
-      setLocation("/");
-    } else if (id === "my-cart") {
-      // All roles can access shopping cart
-      setLocation("/cart");
-    } else if (id === "my-purchases") {
-      setLocation("/orders");
-    } else if (id === "my-wishlist") {
-      // All non-buyer roles access their wishlist at /wishlist
-      setLocation("/wishlist");
-    } else if (id === "support") {
-      setLocation(normalizedRole === "pickup_agent" ? "/pickup-agent/support" : "/support");
-    } else if (id === "referral") {
-      setLocation("/referral");
-    } else if (id === "staff-chat") {
-      setLocation("/staff-chat");
-    } else if (id === "seller-chat") {
-      setLocation("/seller-chat");
-    } else if (id === "rider-chat") {
-      setLocation("/rider-chat");
-    } else if (id === "reported-cases") {
-      setLocation("/reported-cases");
-    } else if (id === "admin-suggestions") {
-      setLocation("/admin/suggestions");
-    } else if (id === "suggestions") {
-      setLocation("/suggestions");
-    } else if (id === "report-case") {
-      setLocation("/report-case");
-    } else if (normalizedRole === "buyer" && id === "orders") {
-      setLocation("/buyer/orders");
-    } else if (normalizedRole === "buyer" && (id === "wishlist" || id === "support" || id === "notifications" || id === "settings")) {
-      // Buyer uses global routes for these pages
-      setLocation(`/${id}`);
-    } else {
-      setLocation(`${basePath}/${id}`);
-    }
+    setLocation(dashboardPathFor(normalizedRole, id));
   };
   const fallbackRoute = roleBasePaths[normalizedRole] || "/";
   const isDashboardHome = location === fallbackRoute;
@@ -351,6 +357,13 @@ export default function DashboardLayout({
         />
       </div>
 
+      {/* Phone admin menu (approved design, 6 Dec 2026) */}
+      {(normalizedRole === "admin" || normalizedRole === "super_admin") && (
+        <div className="md:hidden">
+          <MobileAdminDrawer open={isMobileOpen} onClose={closeMobileSidebar} role={normalizedRole} />
+        </div>
+      )}
+
       {/* Phone seller menu: same drawer as the phone seller dashboard */}
       {normalizedRole === "seller" && (
         <div className="md:hidden">
@@ -359,7 +372,7 @@ export default function DashboardLayout({
       )}
 
       {/* Mobile sidebar overlay */}
-      {isMobileOpen && normalizedRole !== "seller" && (
+      {isMobileOpen && !["seller", "admin", "super_admin"].includes(normalizedRole) && (
         <div
           className="mobile-sidebar-overlay md:hidden"
           onClick={closeMobileSidebar}
@@ -368,7 +381,7 @@ export default function DashboardLayout({
       )}
 
       {/* Mobile sidebar panel */}
-      {isMobileOpen && normalizedRole !== "seller" && (
+      {isMobileOpen && !["seller", "admin", "super_admin"].includes(normalizedRole) && (
         <div className="mobile-sidebar-panel md:hidden bg-card shadow-2xl">
           <button
             onClick={closeMobileSidebar}

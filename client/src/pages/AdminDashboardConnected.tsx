@@ -1,4 +1,7 @@
 import { useState, useEffect, type ReactNode } from "react";
+import { Suspense } from "react";
+import { lazyWithRetry } from "@/lib/staleChunkReload";
+import { useMobileDevice } from "@/hooks/useMobileDevice";
 import { useLocation } from "wouter";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/lib/auth";
@@ -244,6 +247,8 @@ function CollapsibleDashboardSection({
   );
 }
 
+const MobileAdminDashboard = lazyWithRetry(() => import("@/pages/mobile/MobileAdminDashboard"));
+
 export default function AdminDashboardConnected() {
   useDashboardChrome();
   const [activeItem, setActiveItem] = useState("dashboard");
@@ -258,6 +263,7 @@ export default function AdminDashboardConnected() {
   })();
   const isAdminViewer = normalizedRole === "admin" || normalizedRole === "super_admin";
   const isSuperAdmin = normalizedRole === "super_admin";
+  const { isMobile } = useMobileDevice();
   const { formatPrice } = useLanguage();
   const socket = useSocket();
   const { isExternalRiderSystemEnabled, hasResolvedSettings } = usePlatformSettings();
@@ -871,6 +877,35 @@ export default function AdminDashboardConnected() {
     typeof analytics?.deliveryReserveTotal === "number"
       ? analytics.deliveryReserveTotal
       : orders.reduce((sum, order: any) => sum + Number.parseFloat(order.deliveryFee || "0"), 0);
+  // Phone layout (approved design, 6 Dec 2026): same numbers, phone shell and admin menu.
+  if (isMobile) {
+    const pc = periodStats?.current;
+    return (
+      <Suspense fallback={<PageLoadingState title="Loading dashboard" description="Preparing the admin workspace." />}>
+        <MobileAdminDashboard
+          isSuperAdmin={isSuperAdmin}
+          allTime={{
+            platformRevenue: typeof totalRevenueValue === "number" ? totalRevenueValue : 0,
+            grossCollections: totalReceivedMoney || 0,
+            orders: totalOrdersValue,
+            users: typeof totalUsersValue === "number" ? totalUsersValue : 0,
+            deliveries: totalDeliveriesValue,
+            pickups: totalPickupsValue,
+          }}
+          last30={pc ? { platformRevenue: pc.platformRevenue, grossCollections: pc.revenue, orders: pc.orders, users: pc.newUsers, deliveries: pc.deliveries, pickups: pc.pickups } : null}
+          money={{
+            gross: totalReceivedMoney || 0, sellerGross: sellerShareOwed || 0, serviceFee: platformCommissionTotal || 0,
+            processing: processingFeesTotal || 0, promotions: promotionRevenueValue || 0, deliveryReserve: deliveryFeesTotal || 0,
+            payoutsDone: verifiedPaidTotal || 0, payoutsPending: stillPendingTotal || 0,
+          }}
+          recentOrders={recentOrders}
+          internalRiders={showInternalRiderFeatures}
+          maintenance={isSuperAdmin ? { on: !!maintenanceStatus?.isMaintenanceMode, toggling: maintenanceToggling, toggle: (enable) => void toggleMaintenance(enable) } : null}
+        />
+      </Suspense>
+    );
+  }
+
   const getExternalDeliveryTypeLabel = (orderLike?: { externalDeliveryType?: string | null; externalDeliveryByBus?: boolean | null }) => {
     const normalizedType = String(orderLike?.externalDeliveryType || "").toLowerCase().trim();
     if (normalizedType === "bus" || orderLike?.externalDeliveryByBus) return "VIP Bus Delivery";

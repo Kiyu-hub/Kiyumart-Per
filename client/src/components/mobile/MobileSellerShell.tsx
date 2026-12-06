@@ -3,8 +3,10 @@
  * seller menu (or a back arrow), the page title, and white content with thin lines.
  * Shared building blocks for the phone seller pages live here too.
  */
+import { useAuth } from "@/lib/auth";
 import { useState, type CSSProperties, type ReactNode } from "react";
 import { useLocation } from "wouter";
+import { MobileAdminDrawer } from "@/components/mobile/MobileAdminDrawer";
 import { MobileSellerDrawer, SELLER_ICONS, SELLER_TEAL, SellerIcon, type IconSource } from "@/components/mobile/MobileSellerDrawer";
 import {
   ChevronLeft, Search, Phone, Smartphone, Check, CheckCircle2, Clock, Percent, Link as LinkIcon, Palette, Share2, Layers,
@@ -65,6 +67,9 @@ export function MobileSellerShell({ title, back, right, children, testId, bottom
   const [location] = useLocation();
   useSellerProfileGuard(location);
   const [menuOpen, setMenuOpen] = useState(false);
+  const { user } = useAuth();
+  // The same phone shell serves admin pages; admins get the admin menu.
+  const isAdminViewer = user?.role === "admin" || user?.role === "super_admin";
   const p = sellerPalette();
   const btn: CSSProperties = { width: 44, height: 44, border: "none", background: "transparent", color: p.ink, display: "grid", placeItems: "center", cursor: "pointer", flexShrink: 0 };
   return (
@@ -72,7 +77,7 @@ export function MobileSellerShell({ title, back, right, children, testId, bottom
       <header style={{ position: "sticky", top: 0, zIndex: 30, background: p.bg, display: "flex", alignItems: "center", height: 56, padding: "max(6px, env(safe-area-inset-top, 0px)) 8px 0", boxSizing: "content-box" }}>
         {back ? (
           <button type="button" aria-label="Back" style={btn} data-testid="m-seller-back"
-            onClick={() => goBack(typeof back === "string" ? back : "/seller")}>
+            onClick={() => goBack(typeof back === "string" ? back : isAdminViewer ? "/admin" : "/seller")}>
             <Ico d={MI.back} size={24} w={2} />
           </button>
         ) : (
@@ -85,7 +90,9 @@ export function MobileSellerShell({ title, back, right, children, testId, bottom
       </header>
       {children}
       {bottom}
-      {!back && <MobileSellerDrawer open={menuOpen} onClose={() => setMenuOpen(false)} />}
+      {!back && (isAdminViewer
+        ? <MobileAdminDrawer open={menuOpen} onClose={() => setMenuOpen(false)} role={String(user?.role)} />
+        : <MobileSellerDrawer open={menuOpen} onClose={() => setMenuOpen(false)} />)}
     </div>
   );
 }

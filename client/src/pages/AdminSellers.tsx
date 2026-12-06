@@ -1,4 +1,6 @@
 import { goBack } from "@/lib/navigation";
+import { useMobileDevice } from "@/hooks/useMobileDevice";
+import { MobileSellerShell, Pills, StatusBadge, Spinner, EmptyState, Ico, MI, sellerPalette, type BadgeTone } from "@/components/mobile/MobileSellerShell";
 import { useState, useEffect } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation } from "wouter";
@@ -35,7 +37,7 @@ import {
 } from "@shared/storeTypes";
 import { StoreTypeSelector, StoreTypeDynamicFields } from "@/components/StoreTypeSelector";
 
-interface SellerData {
+export interface SellerData {
   id: string;
   name: string;
   email: string;
@@ -430,7 +432,7 @@ function CreateSellerDialog() {
   );
 }
 
-function EditSellerDialog({ sellerData }: { sellerData: SellerData }) {
+export function EditSellerDialog({ sellerData, labelled }: { sellerData: SellerData; labelled?: boolean }) {
   const [open, setOpen] = useState(false);
   const [businessKind, setBusinessKind] = useState<StoreKind>(
     isFoodStoreType(sellerData.storeType) ? "food" : "general",
@@ -548,6 +550,7 @@ function EditSellerDialog({ sellerData }: { sellerData: SellerData }) {
       queryClient.invalidateQueries({ queryKey: ["/api/stores"] });
       queryClient.invalidateQueries({ queryKey: ["/api/stores/by-seller", sellerData.id] });
       queryClient.invalidateQueries({ queryKey: ["/api/seller-profile", sellerData.id] });
+      queryClient.invalidateQueries({ predicate: (q) => String(q.queryKey?.[0] ?? "").startsWith(`/api/admin/sellers/${sellerData.id}/`) });
       setOpen(false);
     },
     onError: (error: any) => {
@@ -566,6 +569,11 @@ function EditSellerDialog({ sellerData }: { sellerData: SellerData }) {
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
+        {labelled ? (
+          <Button variant="outline" className="rounded-full" data-testid={`button-edit-${sellerData.id}`}>
+            <Edit className="h-4 w-4 mr-2" /> Edit seller
+          </Button>
+        ) : (
         <Button 
           variant="ghost" 
           size="icon"
@@ -573,6 +581,7 @@ function EditSellerDialog({ sellerData }: { sellerData: SellerData }) {
         >
           <Edit className="h-4 w-4" />
         </Button>
+        )}
       </DialogTrigger>
       <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
@@ -1421,7 +1430,7 @@ function ApproveRejectDialog({ sellerData }: { sellerData: SellerData }) {
   );
 }
 
-function BanActivateDialog({ sellerData }: { sellerData: SellerData }) {
+export function BanActivateDialog({ sellerData, labelled }: { sellerData: SellerData; labelled?: boolean }) {
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState("");
   const { toast } = useToast();
@@ -1440,6 +1449,8 @@ function BanActivateDialog({ sellerData }: { sellerData: SellerData }) {
       });
       queryClient.invalidateQueries({ queryKey: ["/api/users"] });
       queryClient.invalidateQueries({ queryKey: ["/api/admin/seller-stats"] });
+      // Seller details page (desktop and phone) reads these.
+      queryClient.invalidateQueries({ predicate: (q) => String(q.queryKey?.[0] ?? "").startsWith(`/api/admin/sellers/${sellerData.id}/`) });
       setReason("");
       setOpen(false);
     },
@@ -1463,6 +1474,11 @@ function BanActivateDialog({ sellerData }: { sellerData: SellerData }) {
       }}
     >
       <AlertDialogTrigger asChild>
+        {labelled ? (
+          <Button variant="outline" className={`rounded-full ${sellerData.isActive ? "text-destructive border-destructive/40" : ""}`} data-testid={`button-ban-${sellerData.id}`}>
+            <Ban className="h-4 w-4 mr-2" /> {sellerData.isActive ? "Deactivate seller" : "Activate seller"}
+          </Button>
+        ) : (
         <Button 
           variant="ghost" 
           size="icon"
@@ -1470,6 +1486,7 @@ function BanActivateDialog({ sellerData }: { sellerData: SellerData }) {
         >
           <Ban className="h-4 w-4" />
         </Button>
+        )}
       </AlertDialogTrigger>
       <AlertDialogContent>
         <AlertDialogHeader>
@@ -1514,6 +1531,8 @@ function BanActivateDialog({ sellerData }: { sellerData: SellerData }) {
 
 export default function AdminSellers() {
   const [searchQuery, setSearchQuery] = useState("");
+  const { isMobile } = useMobileDevice();
+  const [phoneTab, setPhoneTab] = useState<"all" | "active" | "review" | "off">("all");
   const [activeTab, setActiveTab] = useState("all");
   const [activeKind, setActiveKind] = useState<StoreKind>("general");
   const [, navigate] = useLocation();
@@ -1583,6 +1602,65 @@ export default function AdminSellers() {
     (s.email?.toLowerCase() || '').includes(searchQuery.toLowerCase()) ||
     (s.storeName?.toLowerCase() || '').includes(searchQuery.toLowerCase())
   );
+
+  // Phone layout (approved design, 6 Dec 2026)
+  if (isMobile && isAdminViewer) {
+    const q = searchQuery.trim().toLowerCase();
+    const off = allSellers.filter((x) => x.isActive === false);
+    const active = allSellers.filter((x) => x.isApproved === true && x.isActive !== false);
+    const list = (phoneTab === "active" ? active : phoneTab === "review" ? pendingSellers : phoneTab === "off" ? off : allSellers)
+      .filter((x) => !q || [x.name, x.email, x.storeName].some((v) => String(v || "").toLowerCase().includes(q)));
+    const pal = sellerPalette();
+    const stateOf = (x: SellerData): { label: string; tone: BadgeTone } =>
+      x.isActive === false ? { label: "Deactivated", tone: "no" }
+        : x.isApproved ? { label: "Active", tone: "ok" }
+        : { label: "To review", tone: "act" };
+    const stat = (v: number, l: string) => (
+      <div style={{ padding: 12, border: `1px solid ${pal.line}`, borderRadius: 14 }}>
+        <div style={{ fontSize: 18, fontWeight: 700 }}>{v}</div><div style={{ fontSize: 12, color: pal.soft, marginTop: 2 }}>{l}</div>
+      </div>
+    );
+    return (
+      <MobileSellerShell title="Sellers" testId="m-admin-sellers">
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8, padding: "6px 24px 0" }}>
+          {stat(active.length, "Active")}{stat(pendingSellers.length, "To review")}{stat(off.length, "Off")}
+        </div>
+        {user?.role !== "super_admin" && <div style={{ padding: "12px 24px 0" }}><CreateSellerDialog /></div>}
+        <div style={{ margin: "10px 24px 0", height: 44, borderRadius: 22, background: pal.chip, display: "flex", alignItems: "center", gap: 10, padding: "0 16px" }}>
+          <Ico d={MI.search} size={18} color={pal.faint} />
+          <input value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} placeholder="Search shop, name or email" aria-label="Search sellers"
+            style={{ flex: 1, minWidth: 0, border: "none", background: "transparent", color: pal.ink, fontSize: 16, outline: "none", fontFamily: "inherit" }} />
+        </div>
+        <Pills items={[
+          { value: "all", label: "All", count: allSellers.length },
+          { value: "active", label: "Active", count: active.length },
+          { value: "review", label: "To review", count: pendingSellers.length },
+          { value: "off", label: "Deactivated", count: off.length },
+        ]} value={phoneTab} onChange={(v) => setPhoneTab(v as typeof phoneTab)} />
+        {isLoading ? <Spinner /> : list.length === 0 ? <EmptyState icon={MI.store} title="No sellers here" text={q ? "Try another search." : "Sellers will show here."} /> : (
+          <div style={{ padding: "4px 24px 0" }}>
+            {list.map((x, i) => {
+              const st = stateOf(x);
+              const pic = x.storeLogo || x.profileImage;
+              return (
+                <button key={x.id} type="button" data-testid={`m-admin-seller-${x.id}`}
+                  onClick={() => navigate(st.label === "To review" ? "/admin/applications" : `/admin/sellers/${x.id}`)}
+                  style={{ width: "100%", display: "flex", gap: 14, alignItems: "center", padding: "13px 0", border: "none", borderBottom: i === list.length - 1 ? "none" : `1px solid ${pal.line}`, background: "transparent", color: pal.ink, textAlign: "left", cursor: "pointer", font: "inherit" }}>
+                  {pic ? <img src={pic} alt="" style={{ width: 46, height: 46, borderRadius: 23, objectFit: "cover", flexShrink: 0 }} />
+                    : <span style={{ width: 46, height: 46, borderRadius: 23, border: `1px solid ${pal.line}`, display: "grid", placeItems: "center", fontWeight: 700, flexShrink: 0 }}>{String(x.storeName || x.name || "S").charAt(0).toUpperCase()}</span>}
+                  <span style={{ flex: 1, minWidth: 0 }}>
+                    <span style={{ display: "block", fontSize: 15, fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{x.storeName || x.name}</span>
+                    <span style={{ display: "block", fontSize: 13, color: pal.soft, marginTop: 2 }}>{x.name}{typeof x.productCount === "number" ? ` · ${x.productCount} products` : ""}{typeof x.orderCount === "number" ? ` · ${x.orderCount} orders` : ""}</span>
+                  </span>
+                  <StatusBadge tone={st.tone}>{st.label}</StatusBadge>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </MobileSellerShell>
+    );
+  }
 
   if (authLoading || !isAuthenticated || (user?.role !== "admin" && user?.role !== "super_admin")) {
     return (

@@ -1,4 +1,7 @@
 import { goBack } from "@/lib/navigation";
+import { Suspense } from "react";
+import { lazyWithRetry } from "@/lib/staleChunkReload";
+import { useMobileDevice } from "@/hooks/useMobileDevice";
 import { displayOrderNumber } from "@/lib/orderNumber";
 import { useState, useEffect, useMemo } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -863,6 +866,8 @@ function ViewOrderDialog({
   );
 }
 
+const MobileAdminOrders = lazyWithRetry(() => import("@/pages/mobile/MobileAdminOrders"));
+
 export default function AdminOrders() {
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
@@ -875,6 +880,7 @@ export default function AdminOrders() {
   const socket = useSocket();
   const { isExternalRiderSystemEnabled } = usePlatformSettings();
   const showInternalRiderFeatures = !isExternalRiderSystemEnabled;
+  const { isMobile } = useMobileDevice();
   
   // Parse URL params to get orderId for dialog
   const urlParams = new URLSearchParams(location.split('?')[1] || '');
@@ -1209,6 +1215,15 @@ export default function AdminOrders() {
     }
   };
 
+  // Phone layout (approved design, 6 Dec 2026)
+  if (isMobile && !authLoading && isAuthenticated && (user?.role === "admin" || user?.role === "super_admin")) {
+    return (
+      <Suspense fallback={null}>
+        <MobileAdminOrders orders={allOrders} isLoading={isLoading} internalRiders={showInternalRiderFeatures}
+          revenue={Number(analytics?.platformRevenueTotal ?? analytics?.totalRevenue ?? 0)} />
+      </Suspense>
+    );
+  }
   if (authLoading || !isAuthenticated || (user?.role !== "admin" && user?.role !== "super_admin" && user?.role !== "agent")) {
     return <PageLoadingState title="Loading orders" description="Preparing order management, status queues, and action controls." />;
   }

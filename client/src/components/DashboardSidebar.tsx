@@ -306,13 +306,11 @@ const menuItems: Record<string, MenuItem[]> = {
   ],
 };
 
-export default function DashboardSidebar({
-  role,
-  activeItem = "dashboard",
-  onItemClick,
-  userName = "User",
-  userProfileImage,
-}: DashboardSidebarProps) {
+/**
+ * The dashboard menu for a role: the same items, gates and badges the desktop
+ * sidebar shows. Phone menus use this too so both always match.
+ */
+export function useDashboardMenu(role: DashboardSidebarProps["role"] | string) {
   const normalizedRole = String(role || "")
     .toLowerCase()
     .trim()
@@ -497,7 +495,7 @@ export default function DashboardSidebar({
       if (
         !showInternalRiderFeatures &&
         (normalizedRole === "admin" || normalizedRole === "super_admin") &&
-        ["riders", "delivery-tracking", "manual-rider-assignment", "riders-payouts", "zones"].includes(item.id)
+        ["riders", "delivery-tracking", "manual-rider-assignment", "riders-payouts", "zones", "rider-chat"].includes(item.id)
       ) {
         return false;
       }
@@ -544,6 +542,35 @@ export default function DashboardSidebar({
     });
   })();
 
+  const badgeFor = (item: MenuItem): string | null => item.badge === "dynamic"
+            ? (notificationCount > 0 ? (notificationCount > 9 ? "9+" : String(notificationCount)) : null)
+            : item.badge === "applications_dynamic"
+              ? (pendingApplicationsCount > 0 ? (pendingApplicationsCount > 99 ? "99+" : String(pendingApplicationsCount)) : null)
+              : item.badge === "assignments_dynamic"
+                ? (pendingAssignmentsCount > 0 ? (pendingAssignmentsCount > 99 ? "99+" : String(pendingAssignmentsCount)) : null)
+              : item.badge === "issues_dynamic"
+                ? (activeSystemIssuesCount > 0 ? (activeSystemIssuesCount > 99 ? "99+" : String(activeSystemIssuesCount)) : null)
+              : item.badge === "promotions_dynamic"
+                ? (pendingPromotionsCount > 0 ? (pendingPromotionsCount > 99 ? "99+" : String(pendingPromotionsCount)) : null)
+              : item.id === "reported-cases"
+                ? (reportedCasesCount > 0 ? (reportedCasesCount > 99 ? "99+" : String(reportedCasesCount)) : null)
+              : item.id === "admin-suggestions"
+                ? (suggestionsCount > 0 ? (suggestionsCount > 99 ? "99+" : String(suggestionsCount)) : null)
+              : typeof item.badge === "number"
+                ? String(item.badge)
+                : null;
+  return { normalizedRole, visibleItems, badgeFor, currentUser };
+}
+
+export default function DashboardSidebar({
+  role,
+  activeItem = "dashboard",
+  onItemClick,
+  userName = "User",
+  userProfileImage,
+}: DashboardSidebarProps) {
+  const { normalizedRole, visibleItems, badgeFor, currentUser } = useDashboardMenu(role);
+
   return (
     <div className="flex flex-col h-full w-64 bg-card border-r">
       <div className="p-6 border-b">
@@ -566,23 +593,7 @@ export default function DashboardSidebar({
         {visibleItems.map((item, index) => {
           const Icon = item.icon;
           const isActive = activeItem === item.id;
-          const badgeValue = item.badge === "dynamic"
-            ? (notificationCount > 0 ? (notificationCount > 9 ? "9+" : String(notificationCount)) : null)
-            : item.badge === "applications_dynamic"
-              ? (pendingApplicationsCount > 0 ? (pendingApplicationsCount > 99 ? "99+" : String(pendingApplicationsCount)) : null)
-              : item.badge === "assignments_dynamic"
-                ? (pendingAssignmentsCount > 0 ? (pendingAssignmentsCount > 99 ? "99+" : String(pendingAssignmentsCount)) : null)
-              : item.badge === "issues_dynamic"
-                ? (activeSystemIssuesCount > 0 ? (activeSystemIssuesCount > 99 ? "99+" : String(activeSystemIssuesCount)) : null)
-              : item.badge === "promotions_dynamic"
-                ? (pendingPromotionsCount > 0 ? (pendingPromotionsCount > 99 ? "99+" : String(pendingPromotionsCount)) : null)
-              : item.id === "reported-cases"
-                ? (reportedCasesCount > 0 ? (reportedCasesCount > 99 ? "99+" : String(reportedCasesCount)) : null)
-              : item.id === "admin-suggestions"
-                ? (suggestionsCount > 0 ? (suggestionsCount > 99 ? "99+" : String(suggestionsCount)) : null)
-              : typeof item.badge === "number"
-                ? String(item.badge)
-                : null;
+          const badgeValue = badgeFor(item);
 
           return (
             <div key={item.id}>

@@ -1,4 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
+import { Suspense } from "react";
+import { lazyWithRetry } from "@/lib/staleChunkReload";
+import { useMobileDevice } from "@/hooks/useMobileDevice";
 import { displayOrderNumber } from "@/lib/orderNumber";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useLocation, useParams } from "wouter";
@@ -209,6 +212,8 @@ const getStatusLabel = (status: string, isExternalRiderSystemEnabled: boolean) =
   }
 };
 
+const MobileAdminOrderDetails = lazyWithRetry(() => import("@/pages/mobile/MobileAdminOrderDetails"));
+
 export default function AdminOrderActionPage() {
   const { id } = useParams<{ id: string }>();
   const [, navigate] = useLocation();
@@ -216,6 +221,7 @@ export default function AdminOrderActionPage() {
   const { toast } = useToast();
   const { formatPrice } = useLanguage();
   const { isExternalRiderSystemEnabled } = usePlatformSettings();
+  const { isMobile } = useMobileDevice();
   const [pickupVerificationQr, setPickupVerificationQr] = useState("");
   const [pickupVerificationOtp, setPickupVerificationOtp] = useState("");
   const [selectedPickupStationId, setSelectedPickupStationId] = useState("");
@@ -373,6 +379,35 @@ export default function AdminOrderActionPage() {
   if (!authLoading && (!isAuthenticated || !isAdminViewer)) {
     navigate("/auth");
     return null;
+  }
+
+  // Phone layout (approved design, 6 Dec 2026): same actions, customer's full details.
+  if (isMobile && (user?.role === "admin" || user?.role === "super_admin")) {
+    return (
+      <Suspense fallback={null}>
+        <MobileAdminOrderDetails
+          order={orderDetails}
+          isLoading={isLoading}
+          internalRiders={!isExternalRiderSystemEnabled}
+          note={actionNote}
+          statusOptions={allowedStatusOptions.map((v) => ({ value: v, label: getStatusLabel(v, isExternalRiderSystemEnabled) }))}
+          onStatus={(v) => updateStatusMutation.mutate(v)}
+          statusBusy={updateStatusMutation.isPending}
+          stations={pickupStations}
+          canAssignStation={canAssignPickupStation && !pickupStationsLoading}
+          onAssignStation={(sid) => sid && assignPickupStationMutation.mutate(sid)}
+          stationBusy={assignPickupStationMutation.isPending}
+          canVerifyPickup={canVerifyPickup}
+          onVerifyPickup={(otp) => verifyCustomerPickupMutation.mutate({ otp })}
+          verifyBusy={verifyCustomerPickupMutation.isPending}
+          showArrangeExternal={showArrangeExternalDelivery}
+          onArrangeExternal={() => arrangeExternalDeliveryMutation.mutate()}
+          showMarkDelivered={showManualExternalDeliveredButton}
+          onMarkDelivered={() => markExternalDeliveredMutation.mutate()}
+          extBusy={arrangeExternalDeliveryMutation.isPending || markExternalDeliveredMutation.isPending}
+        />
+      </Suspense>
+    );
   }
 
   return (

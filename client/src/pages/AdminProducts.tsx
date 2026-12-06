@@ -1,4 +1,6 @@
 import { goBack } from "@/lib/navigation";
+import { useMobileDevice } from "@/hooks/useMobileDevice";
+import { MobileSellerShell, Pills, StatusBadge, Spinner, EmptyState, Ico, MI, MTEAL, sellerPalette } from "@/components/mobile/MobileSellerShell";
 import { useState, useEffect, useMemo } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation } from "wouter";
@@ -12,7 +14,7 @@ import { Input } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { PageLoadingState } from "@/components/ui/loading-state";
-import { Loader2, Search, Edit, Eye, ArrowLeft, Package, EyeOff, MessageCircle, Store, Layers3, Boxes } from "lucide-react";
+import { Loader2, Search, Edit, Eye, ArrowLeft, Package, EyeOff, MessageCircle, Store, Layers3, Boxes, Plus } from "lucide-react";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { apiRequest, fetchApiJson, queryClient } from "@/lib/queryClient";
 import { isFoodVendorStore } from "@/lib/foodVendors";
@@ -113,6 +115,20 @@ export default function AdminProducts() {
   const [, navigate] = useLocation();
   const { user, isAuthenticated, isLoading: authLoading } = useAuth();
   const { formatPrice } = useLanguage();
+  const { isMobile } = useMobileDevice();
+  const { toast } = useToast();
+  const [phoneFilter, setPhoneFilter] = useState<"all" | "visible" | "hidden" | "low">("all");
+  // Phone "shown in shop" switch: same call as the desktop Hide / Restore button.
+  const visibilityMutation = useMutation({
+    mutationFn: async (product: Product) => apiRequest("PATCH", `/api/products/${product.id}/status`, { isActive: !product.isActive }),
+    onSuccess: (_d, product) => {
+      toast({ title: product.isActive ? "Hidden from the shop" : "Shown in the shop" });
+      queryClient.invalidateQueries({ queryKey: ["/api/products"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/products", "admin-products"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/homepage/featured-products"] });
+    },
+    onError: (error: any) => toast({ title: "Couldn't change this product", description: error.message || "Please try again.", variant: "destructive" }),
+  });
 
   // Debounce search query to avoid excessive filtering
   const debouncedSearchQuery = useDebounce(searchQuery, 300);
@@ -270,6 +286,65 @@ export default function AdminProducts() {
       setSelectedStoreKey(groupedProducts[0].storeKey);
     }
   }, [groupedProducts, selectedStoreKey]);
+
+  // Phone layout (approved design, 6 Dec 2026)
+  if (isMobile && isAuthenticated && (user?.role === "admin" || user?.role === "super_admin")) {
+    const pal = sellerPalette();
+    const shown = filteredProducts.filter((pr) =>
+      phoneFilter === "visible" ? pr.isActive : phoneFilter === "hidden" ? !pr.isActive : phoneFilter === "low" ? Number(pr.stock || 0) <= 5 : true);
+    const stat = (v: number, l: string) => (
+      <div style={{ padding: 12, border: `1px solid ${pal.line}`, borderRadius: 14 }}><div style={{ fontSize: 18, fontWeight: 700 }}>{v}</div><div style={{ fontSize: 12, color: pal.soft, marginTop: 2 }}>{l}</div></div>
+    );
+    return (
+      <MobileSellerShell title="Products" testId="m-admin-products"
+        right={<button type="button" aria-label="Add product" onClick={() => navigate("/admin/products/create")} style={{ width: 44, height: 44, border: "none", background: "transparent", color: pal.ink, display: "grid", placeItems: "center", cursor: "pointer" }}><Ico d={Plus} size={24} /></button>}>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8, padding: "6px 24px 0" }}>
+          {stat(activeProductsCount, "Visible")}{stat(hiddenProductsCount, "Hidden")}{stat(lowStockCount, "Low stock")}
+        </div>
+        <div style={{ margin: "10px 24px 0", height: 44, borderRadius: 22, background: pal.chip, display: "flex", alignItems: "center", gap: 10, padding: "0 16px" }}>
+          <Ico d={MI.search} size={18} color={pal.faint} />
+          <input value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} placeholder="Search products or shops" aria-label="Search products"
+            style={{ flex: 1, minWidth: 0, border: "none", background: "transparent", color: pal.ink, fontSize: 16, outline: "none", fontFamily: "inherit" }} />
+        </div>
+        <Pills items={[
+          { value: "all", label: "All", count: nonFoodProducts.length },
+          { value: "visible", label: "Visible", count: activeProductsCount },
+          { value: "hidden", label: "Hidden", count: hiddenProductsCount },
+          { value: "low", label: "Low stock", count: lowStockCount },
+        ]} value={phoneFilter} onChange={(v) => setPhoneFilter(v as typeof phoneFilter)} />
+        {isLoading ? <Spinner /> : shown.length === 0 ? <EmptyState icon={MI.package} title="No products here" text={searchQuery ? "Try another search." : "Products will show here."} /> : (
+          <>
+            <div style={{ padding: "10px 24px 0", display: "flex", justifyContent: "space-between", fontSize: 12, color: pal.faint }}><span>Product</span><span>Shown in shop</span></div>
+            <div style={{ padding: "0 24px" }}>
+              {shown.map((pr, i) => {
+                const stock = Number(pr.stock || 0);
+                const img = Array.isArray(pr.images) ? pr.images[0] : null;
+                return (
+                  <div key={pr.id} style={{ display: "flex", gap: 12, alignItems: "center", padding: "12px 0", borderBottom: i === shown.length - 1 ? "none" : `1px solid ${pal.line}` }}>
+                    <button type="button" onClick={() => navigate(`/admin/products/${pr.id}/edit`)} data-testid={`m-admin-product-${pr.id}`}
+                      style={{ flex: 1, minWidth: 0, display: "flex", gap: 12, alignItems: "center", border: "none", background: "transparent", color: pal.ink, textAlign: "left", padding: 0, cursor: "pointer", font: "inherit" }}>
+                      {img ? <img src={img} alt="" style={{ width: 56, height: 56, borderRadius: 12, objectFit: "cover", flexShrink: 0 }} /> : <span style={{ width: 56, height: 56, borderRadius: 12, background: pal.chip, flexShrink: 0 }} />}
+                      <span style={{ flex: 1, minWidth: 0 }}>
+                        <span style={{ display: "block", fontSize: 15, fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{pr.name}</span>
+                        <span style={{ display: "block", fontSize: 13, color: pal.soft, marginTop: 2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{resolveStoreMeta(pr).storeName} · {formatPrice(Number(pr.price) || 0)}</span>
+                        <span style={{ display: "block", marginTop: 4 }}><StatusBadge tone={stock <= 0 ? "no" : stock <= 5 ? "act" : "wait"}>{stock <= 0 ? "Out of stock" : stock <= 5 ? `${stock} left` : `${stock} in stock`}</StatusBadge></span>
+                      </span>
+                    </button>
+                    <button type="button" role="switch" aria-checked={pr.isActive} aria-label={`Show ${pr.name} in the shop`} disabled={visibilityMutation.isPending}
+                      onClick={() => visibilityMutation.mutate(pr)}
+                      style={{ width: 50, height: 30, borderRadius: 15, border: "none", padding: 3, background: pr.isActive ? MTEAL : "#D6D6D6", cursor: "pointer", flexShrink: 0 }}>
+                      <span style={{ display: "block", width: 24, height: 24, borderRadius: 12, background: "#fff", transform: pr.isActive ? "translateX(20px)" : "none", transition: "transform .15s" }} />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+            {foodProductsCount > 0 && <div style={{ padding: "14px 24px 0", fontSize: 13, color: pal.soft }}>Food items ({foodProductsCount}) are on the Food products page.</div>}
+          </>
+        )}
+      </MobileSellerShell>
+    );
+  }
 
   if (authLoading || !isAuthenticated || (user?.role !== "admin" && user?.role !== "super_admin")) {
     return <PageLoadingState title="Loading products" description="Preparing product inventory, visibility, and seller context." />;
