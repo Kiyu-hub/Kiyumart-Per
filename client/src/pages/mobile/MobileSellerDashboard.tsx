@@ -247,13 +247,13 @@ export function MobileSellerDashboard(props: MobileSellerDashboardProps) {
                 onClick={() => navigate(`/seller/orders/${encodeURIComponent(o.id)}?context=seller${o.orderNumber ? `&orderNumber=${encodeURIComponent(o.orderNumber)}` : ""}`)}
                 style={{ width: "100%", display: "flex", alignItems: "center", gap: 12, padding: "12px 14px", border: "none", borderTop: i === 0 ? "none" : `1px solid ${p.line}`, background: "transparent", color: p.ink, fontFamily: F, cursor: "pointer", textAlign: "left" }}>
                 <span style={{ flex: 1, minWidth: 0 }}>
-                  <span style={{ display: "block", fontSize: 15, fontWeight: 600 }}>#{displayOrderNumber(o)}</span>
+                  <span style={{ display: "block", fontSize: 14, fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>#{displayOrderNumber(o)}</span>
                   <span style={{ display: "block", fontSize: 12.5, color: p.soft, marginTop: 2 }}>
                     {statusLabel(o.status)} · {String(o.deliveryMethod || "").toLowerCase() === "pickup" ? "Pickup" : "Delivery"}{when(o.createdAt) ? ` · ${when(o.createdAt)}` : ""}
                   </span>
                   <span style={{ display: "block", fontSize: 12.5, color: TEAL, fontWeight: 600, marginTop: 3 }}>{nextStep(o)}</span>
                 </span>
-                <span style={{ fontSize: 15, fontWeight: 700 }}>{props.formatPrice(o.total)}</span>
+                <span style={{ fontSize: 15, fontWeight: 700, flexShrink: 0 }}>{props.formatPrice(o.total)}</span>
                 <Icon d={I.chev} size={18} color={p.faint} w={2} />
               </button>
             ))}

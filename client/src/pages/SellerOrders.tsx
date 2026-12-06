@@ -734,7 +734,8 @@ export default function SellerOrders() {
         ["assigned", "rider_arrived", "picked_up", "in_transit", "en_route", "delivered", "completed"].includes(st);
       const noAction = !canStartPackaging && !canMarkPackaged && !canMarkReady && !canStartRiderMatching && !showShopPickupCode;
       return (
-        <MobileSellerShell title={`Order #${displayOrderNumber(o)}`} back={listPath} testId="m-seller-order">
+        <MobileSellerShell title="Order details" back={listPath} testId="m-seller-order">
+          <div style={{ padding: "0 24px", fontSize: 17, fontWeight: 700, wordBreak: "break-all" }} data-testid="m-order-number">#{displayOrderNumber(o)}</div>
           <div style={{ padding: "4px 24px 0", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
             <span style={{ fontSize: 13, color: p.soft }}>{isPaid ? "Paid" : "Not paid"} · {new Date(o.createdAt).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true })}</span>
             <StatusBadge tone={b.tone}>{b.label}</StatusBadge>
@@ -895,12 +896,12 @@ export default function SellerOrders() {
                     ? <img src={img} alt="" style={{ width: 52, height: 52, borderRadius: 12, objectFit: "cover", flexShrink: 0 }} />
                     : <span style={{ width: 52, height: 52, borderRadius: 12, border: `1px solid ${p.line}`, flexShrink: 0, display: "grid", placeItems: "center", boxSizing: "border-box" }}><Ico d={isPickupMethod(o.deliveryMethod) ? MI.store : MI.package} color={p.faint} /></span>}
                   <span style={{ flex: 1, minWidth: 0 }}>
-                    <span style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
-                      <span style={{ fontSize: 15, fontWeight: 700 }}>#{displayOrderNumber(o)}</span>
+                    <span style={{ display: "block", fontSize: 14, fontWeight: 700, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>#{displayOrderNumber(o)}</span>
+                    <span style={{ display: "block", fontSize: 13, color: p.soft, marginTop: 2 }}>{getDisplayDeliveryMethod(o)} · {shortWhen(o.createdAt)}</span>
+                    <span style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 6 }}>
+                      <StatusBadge tone={b.tone}>{b.label}</StatusBadge>
                       <span style={{ fontSize: 15, fontWeight: 700 }}>{formatPrice(Number(o.total) || 0)}</span>
                     </span>
-                    <span style={{ display: "block", fontSize: 13, color: p.soft, marginTop: 2 }}>{getDisplayDeliveryMethod(o)} · {shortWhen(o.createdAt)}</span>
-                    <span style={{ display: "block", marginTop: 8 }}><StatusBadge tone={b.tone}>{b.label}</StatusBadge></span>
                   </span>
                 </button>
               );

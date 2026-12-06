@@ -770,11 +770,11 @@ export default function SellerAnalytics() {
               {recent.length === 0 ? <div style={{ fontSize: 14, color: p.soft, padding: "8px 0" }}>No orders in this range.</div> : recent.map((o, i) => (
                 <button key={o.id} type="button" onClick={() => navigate(`/seller/orders/${encodeURIComponent(o.id)}`)}
                   style={{ width: "100%", display: "flex", justifyContent: "space-between", alignItems: "center", padding: "12px 0", border: "none", borderBottom: i === recent.length - 1 ? "none" : `1px solid ${p.line}`, background: "transparent", color: p.ink, textAlign: "left", fontFamily: "inherit", cursor: "pointer" }}>
-                  <span>
-                    <span style={{ display: "block", fontSize: 15, fontWeight: 600 }}>#{displayOrderNumber(o as any)}</span>
+                  <span style={{ flex: 1, minWidth: 0, paddingRight: 10 }}>
+                    <span style={{ display: "block", fontSize: 14, fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>#{displayOrderNumber(o as any)}</span>
                     <span style={{ display: "block", fontSize: 13, color: p.soft, marginTop: 2 }}>{shortWhen(o.createdAt)} · {["cancelled", "disputed"].includes(n(o.status)) ? "Cancelled" : completed(o.status) ? "Completed" : paid(o.paymentStatus) ? "Paid" : "Not paid"}</span>
                   </span>
-                  <span style={{ fontSize: 15, fontWeight: 600 }}>{formatPrice(num(o.total))}</span>
+                  <span style={{ fontSize: 15, fontWeight: 600, flexShrink: 0 }}>{formatPrice(num(o.total))}</span>
                 </button>
               ))}
             </div>
