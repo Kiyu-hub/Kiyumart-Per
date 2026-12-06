@@ -83,7 +83,7 @@ export const LAYOUT_DEFAULTS: Record<"left" | "center" | "right", Record<PosKey,
   },
 };
 
-const GRADIENT_PRESETS = [
+export const GRADIENT_PRESETS = [
   { label: "Emerald Rush", value: "linear-gradient(135deg, #059669, #10b981, #34d399)" },
   { label: "Ocean Blue", value: "linear-gradient(135deg, #1e40af, #3b82f6, #60a5fa)" },
   { label: "Sunset", value: "linear-gradient(135deg, #dc2626, #f97316, #fbbf24)" },
@@ -107,7 +107,7 @@ const GRADIENT_PRESETS = [
   { label: "Electric", value: "linear-gradient(135deg, #1d4ed8, #7c3aed, #db2777)" },
 ];
 
-const SOLID_PRESETS = [
+export const SOLID_PRESETS = [
   { label: "Platform Green", value: "#16a34a" },
   { label: "Deep Navy", value: "#1e3a5f" },
   { label: "Charcoal", value: "#1c1c1e" },

@@ -143,7 +143,21 @@ if (process.env.MOCK_ADMIN === "1") {
   app.get("/api/analytics", (_q, r) => send(r, { totalReceivedMoney: 48900, platformRevenueTotal: 3240, platformCommissionTotal: 2205, processingFeesTotal: 735, promotionRevenueTotal: 300, deliveryReserveTotal: 1200, totalOrders: 412, totalUsers: 1086 }));
   app.get("/api/maintenance/status", (_q, r) => send(r, { isMaintenanceMode: false }));
   app.get("/api/admin/system-activities/summary", (_q, r) => send(r, { totalActivities: 178, activeIssues: 106, criticalErrors: 2 }));
-  app.get("/api/admin/promotion-applications", (_q, r) => send(r, [{ id: "pa1", status: "payment_confirmed" }]));
+  const nowP = Date.now(), dayP = 86400e3;
+  const promoAds = [
+    { id: "ad1", type: "store", targetId: stores[0].id, title: "Eid collection", description: "New abayas this week", imageUrl: null, ctaText: "Shop now", ctaUrl: null, displaySection: "banner", isActive: true, startAt: new Date(nowP - dayP).toISOString(), endAt: new Date(nowP + 6 * dayP).toISOString(), bannerConfig: { background: { type: "gradient", value: "linear-gradient(135deg, #134e4a, #0f766e, #14b8a6)" }, title: { text: "Eid collection", color: "#ffffff", size: "3xl" }, subtitle: { text: "New abayas this week", color: "rgba(255,255,255,0.9)" }, cta: { text: "Shop now", bgColor: "#ffffff", textColor: "#111111" }, overlay: null, layout: "left", showSponsored: true }, store: stores[0] },
+    { id: "ad2", type: "product", targetId: products[1].id, title: null, description: null, imageUrl: null, ctaText: null, ctaUrl: null, displaySection: "homepage", isActive: true, startAt: new Date(nowP - dayP).toISOString(), endAt: new Date(nowP + 2 * dayP).toISOString(), product: products[1] },
+    { id: "ad3", type: "store", targetId: stores[1].id, title: "Kente week", description: null, displaySection: "homepage", isActive: true, startAt: new Date(nowP - dayP).toISOString(), endAt: new Date(nowP + 3 * dayP).toISOString(), store: stores[1] },
+  ];
+  app.get("/api/admin/promotions", (_q, r) => send(r, promoAds));
+  app.get("/api/homepage/promotional", (q, r) => send(r, promoAds.filter((a) => (a.displaySection || "homepage") === (q.query.section === "banner" ? "banner" : "homepage"))));
+  app.get("/api/admin/promotion-pricing", (_q, r) => send(r, [
+    { id: 1, type: "product", durationType: "day", duration: 1, price: "15.00", isActive: true }, { id: 2, type: "product", durationType: "week", duration: 1, price: "70.00", isActive: true },
+    { id: 3, type: "store", durationType: "day", duration: 1, price: "30.00", isActive: true }, { id: 4, type: "store", durationType: "week", duration: 1, price: "150.00", isActive: false }]));
+  app.get("/api/users/sellers", (_q, r) => send(r, stores.map((st, i) => ({ id: st.primarySellerId, name: ["Ama Mensah", "Fatima Iddrisu", "Kwame Owusu", "Esi Boateng"][i] || "Seller", storeName: st.name }))));
+  app.get("/api/admin/promotion-applications", (_q, r) => send(r, [
+    { id: "pa1", type: "product", targetId: products[0].id, targetName: products[0].name, storeName: stores[0].name, durationType: "week", duration: 1, totalPrice: "70.00", unitPrice: "70.00", paymentConfirmed: true, status: "payment_confirmed", displaySection: "banner", createdAt: new Date(nowP - 3600e3).toISOString() },
+    { id: "pa2", type: "store", targetId: stores[2].id, targetName: stores[2].name, durationType: "day", duration: 1, totalPrice: "30.00", unitPrice: "30.00", paymentConfirmed: false, status: "pending_payment", displaySection: "homepage", createdAt: new Date(nowP - 7200e3).toISOString() }]));
   app.get("/api/admin/pickup-stations", (_q, r) => send(r, [{ id: "ps1", name: "Osu Pickup Point", city: "Accra", isActive: true }, { id: "ps2", name: "Kumasi Adum", city: "Kumasi", isActive: true }]));
   const shopOf = (i) => ({ id: stores[i].primarySellerId, name: ["Ama Mensah", "Fatima Iddrisu", "Kwame Owusu", "Esi Boateng"][i], storeName: stores[i].name, phone: "0244 555 01" + i });
   const buyers = [{ id: "b1", name: "Abena Kyei", email: "abena@example.test", phone: "0244 123 456" }, { id: "b2", name: "Yaw Mensah", email: "yaw@example.test", phone: "0551 234 508" }, { id: "b3", name: "Esi Asante", email: "esi@example.test", phone: "0207 765 432" }];

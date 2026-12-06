@@ -16,6 +16,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { FashionProductCard, FashionProductSkeleton, priceInfo } from "@/components/mobile/FashionProductCard";
 import { useLocation } from "wouter";
 import { navigateToBannerLink } from "@/lib/bannerNavigation";
+import { PhoneBannerSlide, bannerToSlide, promoToSlide } from "@/components/mobile/PhoneBannerSlide";
 import { useAuth } from "@/lib/auth";
 import { useQuery } from "@tanstack/react-query";
 import { fetchSameOriginJson } from "@/lib/queryClient";
@@ -238,13 +239,10 @@ function FashionBannerSlider() {
   });
 
   const slides = useMemo(() => {
-    const map = (b: any, id: string) => ({
-      id, image: b.image || null, title: b.title || '', subtitle: b.subtitle || null,
-      ctaText: b.ctaText || null, ctaLink: b.ctaLink || null, bannerConfig: b.bannerConfig || null,
-    });
+    // Promotions have their own field names; promoToSlide fills gaps from the promoted shop/product.
     const all = [
-      ...rawBanners.map((b: any) => map(b, b.id)),
-      ...(promos as any[]).map((p: any) => map(p, `promo-${p.id}`)),
+      ...rawBanners.map((b: any) => bannerToSlide(b, b.id)),
+      ...(promos as any[]).map((p: any) => promoToSlide(p)),
     ];
     if (platformSettings?.adsEnabled !== false && platformSettings?.heroBannerEnabled && platformSettings?.heroBannerAdImage) {
       all.unshift({ id: 'hero-ad', image: platformSettings.heroBannerAdImage, title: '', subtitle: null, ctaText: null, ctaLink: platformSettings.heroBannerAdUrl || null, bannerConfig: null });
@@ -279,70 +277,8 @@ function FashionBannerSlider() {
   const BANNER_H = 200;
   const BANNER_R = 18;
 
-  // Same admin bannerConfig support as MobileHome (background, overlay, text, CTA, sponsored).
-  const renderBanner = (slide: any) => {
-    if (!slide) return null;
-    const cfg = slide.bannerConfig as any;
-    const bgImage: string | null = slide.image || (cfg?.background?.type === 'image' ? cfg.background.value : null);
-    const solidBg: string = cfg?.background?.value || `linear-gradient(135deg, ${TEAL} 0%, #00897B 100%)`;
-    const titleText  = cfg?.title?.text    || slide.title    || '';
-    const titleColor = cfg?.title?.color   || '#ffffff';
-    const titleSize  = cfg?.title?.size === '4xl' ? 22 : cfg?.title?.size === '3xl' ? 20 : cfg?.title?.size === '2xl' ? 18 : 17;
-    const subText    = cfg?.subtitle?.text || slide.subtitle || '';
-    const subColor   = cfg?.subtitle?.color || 'rgba(255,255,255,0.88)';
-    const ctaBg      = cfg?.cta?.bgColor   || '#ffffff';
-    const ctaColor   = cfg?.cta?.textColor || '#111111';
-    const ctaLabel   = cfg?.cta?.text      || slide.ctaText  || '';
-    const extraTexts: any[] = cfg?.extraTexts || [];
-    const showSponsored: boolean = cfg?.showSponsored || false;
-    const overlayUrl      = cfg?.overlay?.imageUrl || null;
-    const overlayOpacity  = cfg?.overlay?.opacity != null ? cfg.overlay.opacity : 1;
-    const overlayRotation = cfg?.overlay?.rotation || 0;
-    const layout = cfg?.layout || 'left';
-    const textOnRight  = layout === 'right';
-    const textCentered = layout === 'center';
-    const hasText = !!(titleText || subText || extraTexts.length > 0);
-
-    return (
-      <div
-        style={{ width: '100%', height: '100%', position: 'relative', cursor: slide.ctaLink ? 'pointer' : 'default', overflow: 'hidden', background: bgImage ? undefined : solidBg }}
-        onClick={() => navigateToBannerLink(slide.ctaLink, navigate)}
-      >
-        {bgImage && <img src={bgImage} alt={titleText || 'Banner'} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />}
-        {overlayUrl && (
-          <div style={{ position: 'absolute', [textOnRight ? 'left' : 'right']: 0, top: 0, bottom: 0, width: textCentered ? '100%' : '46%', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 2 }}>
-            <img src={overlayUrl} alt="" style={{ maxHeight: '92%', maxWidth: '92%', objectFit: 'contain', opacity: overlayOpacity, transform: overlayRotation ? `rotate(${overlayRotation}deg)` : undefined, filter: 'drop-shadow(0 4px 14px rgba(0,0,0,0.3))' }} />
-          </div>
-        )}
-        {hasText && (
-          <div style={{
-            position: 'absolute', inset: 0, zIndex: 3,
-            background: textCentered
-              ? 'rgba(0,0,0,0.35)'
-              : 'linear-gradient(180deg, rgba(0,0,0,0) 28%, rgba(0,0,0,0.72) 100%)',
-            display: 'flex', flexDirection: 'column', justifyContent: textCentered ? 'center' : 'flex-end',
-            alignItems: textCentered ? 'center' : textOnRight ? 'flex-end' : 'flex-start',
-            padding: '16px 18px 18px',
-          }}>
-            {showSponsored && <div style={{ fontSize: 9, fontWeight: 700, letterSpacing: 0.8, color: 'rgba(255,255,255,0.75)', marginBottom: 4, textTransform: 'uppercase' }}>Sponsored</div>}
-            {titleText && <div style={{ fontSize: titleSize, fontWeight: 700, color: titleColor, lineHeight: 1.2, letterSpacing: -0.3, textShadow: '0 1px 6px rgba(0,0,0,0.35)', maxWidth: overlayUrl && !textCentered ? '58%' : '100%', textAlign: textCentered ? 'center' : textOnRight ? 'right' : 'left' }}>{titleText}</div>}
-            {subText && <div style={{ fontSize: 12, color: subColor, marginTop: 3, lineHeight: 1.4, maxWidth: overlayUrl && !textCentered ? '58%' : '100%', textAlign: textCentered ? 'center' : textOnRight ? 'right' : 'left' }}>{subText}</div>}
-            {extraTexts.map((et: any) => (
-              <div key={et.id} style={{ fontSize: Math.min(et.fontSize ?? 13, 13), color: et.color || '#ffffff', fontWeight: et.fontWeight === 'bold' ? 700 : 400, marginTop: 2, lineHeight: 1.3 }}>{et.text}</div>
-            ))}
-            {slide.ctaLink && ctaLabel && (
-              <button
-                onClick={(e) => { e.stopPropagation(); navigateToBannerLink(slide.ctaLink, navigate); }}
-                style={{ marginTop: 10, background: ctaBg, color: ctaColor, border: 'none', borderRadius: 12, padding: '8px 16px', fontSize: 12.5, fontWeight: 700, cursor: 'pointer', WebkitTapHighlightColor: 'transparent', boxShadow: '0 2px 8px rgba(0,0,0,0.25)' }}
-              >
-                {ctaLabel}
-              </button>
-            )}
-          </div>
-        )}
-      </div>
-    );
-  };
+  // Drawn by the same component the admin banner editor previews with.
+  const renderBanner = (slide: any) => <PhoneBannerSlide slide={slide} onOpen={(link) => navigateToBannerLink(link, navigate)} />;
 
   if (!platformSettings) {
     return <div style={{ height: BANNER_H, margin: '16px 16px 0', borderRadius: BANNER_R, background: SHI }} />;
@@ -476,6 +412,23 @@ export function MobileHomeFashion({
   const toggleTheme = () => { toggleAppTheme(); };
 
   const { data: unreadCount = 0 } = useQuery(unreadCountQuery(user?.id));
+
+  // Paid / KiyuMart "Featured section" promotions (placement = homepage).
+  // Desktop shows these in its featured grid; the phone shows them as a
+  // "Sponsored" rail right above Featured picks.
+  const { data: sponsored = [] } = useQuery<any[]>({
+    queryKey: ['/api/homepage/promotional', 'homepage'],
+    queryFn: async () => {
+      const res = await fetch('/api/homepage/promotional?section=homepage');
+      if (!res.ok) return [];
+      const d = await res.json();
+      return Array.isArray(d) ? d : [];
+    },
+    staleTime: 60_000,
+  });
+  const sponsoredItems = useMemo(() => (Array.isArray(sponsored) ? sponsored : [])
+    .filter((p: any) => (p?.type === 'product' && p?.product?.id) || (p?.type === 'store' && p?.store?.id))
+    .filter((p: any) => !foodStoreIds.has(String(p?.store?.id || p?.product?.storeId || ''))), [sponsored, foodStoreIds]);
 
   const { data: cartData } = useQuery<any>({
     queryKey: ['/api/cart'],
@@ -746,6 +699,35 @@ export function MobileHomeFashion({
                       ))}
                   {/* No extra "All" circle: the section's "See all" link opens the full list. */}
                 </>}
+          </div>
+        </section>
+      )}
+
+      {/* Sponsored: shops and products promoted on the home page */}
+      {sponsoredItems.length > 0 && (
+        <section className="kmf-fade" data-testid="m-home-sponsored">
+          <SectionHeader title="Sponsored" />
+          <div className="kmf-rail">
+            {sponsoredItems.slice(0, 10).map((p: any) => p.type === 'product' ? (
+              <div key={p.id} style={{ flex: 'none', width: 152 }}>
+                <FashionProductCard
+                  product={p.product}
+                  storeName={storeNameFor(p.product)}
+                  isWishlisted={isWishlisted(p.product.id)}
+                  onToggleWishlist={onToggleWishlist}
+                  onClick={() => openProduct(p.product.id)}
+                />
+              </div>
+            ) : (
+              <button key={p.id} type="button" onClick={() => navigate(p.ctaUrl || `/sellers/${p.store.id}`)}
+                style={{ flex: 'none', width: 220, border: 'none', padding: 0, background: 'transparent', textAlign: 'left', cursor: 'pointer', color: 'inherit', fontFamily: 'inherit' }}>
+                <div style={{ width: 220, height: 124, borderRadius: 16, overflow: 'hidden', background: 'var(--msh, #E8E8ED)', position: 'relative' }}>
+                  {(p.imageUrl || p.store.banner || p.store.logo) && <img src={p.imageUrl || p.store.banner || p.store.logo} alt="" loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />}
+                </div>
+                <div style={{ fontSize: 14, fontWeight: 600, marginTop: 8, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.title || p.store.name}</div>
+                <div style={{ fontSize: 12.5, opacity: 0.6, marginTop: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.description || 'Visit the shop'}</div>
+              </button>
+            ))}
           </div>
         </section>
       )}

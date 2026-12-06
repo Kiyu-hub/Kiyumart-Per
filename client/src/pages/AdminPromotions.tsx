@@ -6,6 +6,8 @@ import { useLocation } from "wouter";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import DashboardLayout from "@/components/DashboardLayout";
 import ProductAutocomplete from "@/components/ProductAutocomplete";
+import { PhonePromotionCreate, PhonePriceList, PhoneBannerDesigner } from "@/pages/mobile/MobileAdminPromotionTools";
+import { promoToSlide } from "@/components/mobile/PhoneBannerSlide";
 import { BannerEditor, BannerConfig } from "@/components/BannerEditor";
 import { useAuth } from "@/lib/auth";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -216,6 +218,20 @@ export default function AdminPromotions() {
 
   // Banner designer state
   const [bannerEditorOpen, setBannerEditorOpen] = useState(false);
+  const [phoneCreating, setPhoneCreating] = useState(false);
+  const uploadForPhone = async (file: File): Promise<string | null> => {
+    const formData = new FormData();
+    formData.append("file", file);
+    try {
+      const res = await fetch("/api/upload/image", { method: "POST", body: formData, credentials: "include" });
+      if (!res.ok) { toast({ title: "Upload failed", variant: "destructive" }); return null; }
+      const { url } = await res.json();
+      return url || null;
+    } catch {
+      toast({ title: "Upload failed", variant: "destructive" });
+      return null;
+    }
+  };
   const [bannerEditorApp, setBannerEditorApp] = useState<PromotionApplicationRow | null>(null);
   const [editingBannerPromoId, setEditingBannerPromoId] = useState<string | null>(null);
   const [editingBannerConfig, setEditingBannerConfig] = useState<BannerConfig | null>(null);
@@ -228,7 +244,7 @@ export default function AdminPromotions() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/admin/promotions"] });
-      toast({ title: "Created", description: "Promotional ad created" });
+      toast({ title: "Promotion started", description: "It now shows on the home page." });
     },
     onError: (e: any) => toast({ title: "Create failed", description: e.message || String(e), variant: "destructive" }),
   });
@@ -944,9 +960,9 @@ export default function AdminPromotions() {
         </DialogContent>
       </Dialog>
 
-      {/* Banner Designer — approve flow */}
+      {/* Banner Designer — approve flow (phones use PhoneBannerDesigner) */}
       <BannerEditor
-        open={bannerEditorOpen}
+        open={bannerEditorOpen && !isMobile}
         onOpenChange={(open) => {
           setBannerEditorOpen(open);
           if (!open) setBannerEditorApp(null);
@@ -959,7 +975,7 @@ export default function AdminPromotions() {
 
       {/* Banner Designer — edit live banner */}
       <BannerEditor
-        open={!!editingBannerPromoId}
+        open={!!editingBannerPromoId && !isMobile}
         onOpenChange={(open) => {
           if (!open) {
             setEditingBannerPromoId(null);
@@ -1043,10 +1059,36 @@ export default function AdminPromotions() {
           <ListRow lead={<Tag className="h-5 w-5" />} title="Price list" sub={`${promotionPricing.length} prices · sellers see these`} onClick={() => setPhoneSheet("pricing")} right={<span style={{ color: "#8A8A8A" }}>›</span>} />
           <ListRow last lead={<Rocket className="h-5 w-5" />} title="Make a KiyuMart promotion" sub="Feature any shop or product without payment" onClick={() => setPhoneSheet("create")} right={<span style={{ color: "#8A8A8A" }}>›</span>} />
         </div>
-        <Sheet open={phoneSheet === "pricing"} onClose={() => setPhoneSheet(null)}>
-          <div style={{ overflowX: "auto" }}>{pricingCard}</div>
+        <Sheet open={phoneSheet === "pricing"} onClose={() => setPhoneSheet(null)} title="Price list">
+          <PhonePriceList rows={promotionPricing as any} saving={createPricing.isPending || updatePricing.isPending || deletePricing.isPending}
+            onAdd={(row) => createPricing.mutate(row)}
+            onUpdate={(id, patch) => updatePricing.mutate({ id, ...patch })}
+            onDelete={(id) => deletePricing.mutate(id)} />
         </Sheet>
-        <Sheet open={phoneSheet === "create"} onClose={() => setPhoneSheet(null)}>{createCard}</Sheet>
+        <Sheet open={phoneSheet === "create"} onClose={() => setPhoneSheet(null)} title="Make a KiyuMart promotion">
+          <PhonePromotionCreate stores={stores} sellers={sellers} creating={createPromotion.isPending || phoneCreating}
+            onUpload={uploadForPhone}
+            onCreate={async (payload, bannerConfig) => {
+              setPhoneCreating(true);
+              try {
+                const created = await createPromotion.mutateAsync(payload);
+                const rows = Array.isArray(created) ? created : created ? [created] : [];
+                if (bannerConfig) {
+                  for (const row of rows) if (row?.id) await apiRequest("PATCH", `/api/admin/promotions/${row.id}/banner-config`, { bannerConfig });
+                  queryClient.invalidateQueries({ queryKey: ["/api/homepage/promotional"] });
+                }
+                setPhoneSheet(null);
+                setPhoneSection("active");
+              } catch { /* toast shown by the mutation */ } finally { setPhoneCreating(false); }
+            }} />
+        </Sheet>
+        <PhoneBannerDesigner open={bannerEditorOpen && !!bannerEditorApp} onClose={() => { setBannerEditorOpen(false); setBannerEditorApp(null); }}
+          base={bannerEditorApp ? { id: "approve", image: null, title: bannerEditorApp.targetName, subtitle: null, ctaText: "Shop now", ctaLink: "#", bannerConfig: null } : null}
+          initial={null} saving={approvePromotionApplication.isPending} saveLabel="Save and switch on" onSave={handleBannerEditorSave} />
+        <PhoneBannerDesigner open={!!editingBannerPromoId} onClose={() => { setEditingBannerPromoId(null); setEditingBannerConfig(null); }}
+          base={editingBannerPromoId ? promoToSlide((allPromotions as any[]).find((x: any) => x.id === editingBannerPromoId) || {}) : null}
+          initial={editingBannerConfig} saving={updateBannerConfig.isPending} saveLabel="Save banner"
+          onSave={(config) => { if (editingBannerPromoId) updateBannerConfig.mutate({ id: editingBannerPromoId, bannerConfig: config }); }} />
         {promoDialogs}
       </MobileSellerShell>
     );
