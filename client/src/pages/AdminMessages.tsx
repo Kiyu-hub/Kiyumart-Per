@@ -986,7 +986,8 @@ export default function AdminMessages() {
   return (
     <DashboardLayout role={user?.role as any}>
       <div className="flex flex-col h-[calc(100vh-56px)] overflow-hidden">
-        <div className="p-4 pb-0 md:p-6 md:pb-0 flex-shrink-0">
+        {/* Phones: the hub header only shows inside a chat (for its back button); the list starts straight away. */}
+        <div className={`${selectedUserId ? "" : "hidden md:block "}p-4 pb-0 md:p-6 md:pb-0 flex-shrink-0`}>
           <div className="rounded-2xl border border-border/70 bg-card px-4 py-4 shadow-sm dark:border-emerald-500/25 dark:bg-[linear-gradient(105deg,rgba(16,185,129,0.16)_0%,rgba(16,185,129,0.06)_38%,rgba(15,23,42,0.92)_100%)] md:px-6 md:py-5">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="flex items-start gap-3 flex-1 min-w-[240px]">

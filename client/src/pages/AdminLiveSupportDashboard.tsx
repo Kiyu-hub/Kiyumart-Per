@@ -9,6 +9,9 @@
  * - Messaging statistics
  */
 
+import { useMobileDevice } from "@/hooks/useMobileDevice";
+import { MobileSellerShell, Pills, Spinner, EmptyState, MI, MTEAL } from "@/components/mobile/MobileSellerShell";
+import { ListRow, StatRow, PhoneSearch, Initial, SmallButton, shortDate } from "@/components/mobile/AdminPhone";
 import { useState, useEffect } from 'react';
 import { useQuery, useMutation } from '@tanstack/react-query';
 import { useLocation } from 'wouter';
@@ -133,6 +136,7 @@ export default function AdminLiveSupportDashboard() {
   const [messageInput, setMessageInput] = useState('');
   const [activeTab, setActiveTab] = useState('conversations');
   const [conversationFilter, setConversationFilter] = useState<'active' | 'all'>('active');
+  const { isMobile } = useMobileDevice();
 
   // Fetch live support data
   const { data: supportData, isLoading, refetch: refetchSupport } = useQuery<{
@@ -262,6 +266,62 @@ export default function AdminLiveSupportDashboard() {
       default: return 'bg-gray-100 text-gray-700';
     }
   };
+
+  // Phone layout (approved design, 6 Dec 2026): numbers, conversation list, full-screen chat to join.
+  if (isMobile) {
+    const ms = messagingStats;
+    if (selectedConversation) {
+      const parts = conversationDetails?.participants || [];
+      const title = parts.map((x) => x.name).join(" ↔ ") || "Conversation";
+      return (
+        <MobileSellerShell title={title} testId="m-admin-live-chat" noPadBottom
+          bottom={
+            <div style={{ position: "sticky", bottom: 0, display: "flex", gap: 8, padding: "8px 12px calc(8px + env(safe-area-inset-bottom, 0px))", borderTop: "1px solid rgba(127,127,127,.2)", background: "inherit" }}>
+              <input value={messageInput} onChange={(e) => setMessageInput(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") handleSendMessage(); }} placeholder="Join in…" aria-label="Message"
+                style={{ flex: 1, minWidth: 0, height: 44, borderRadius: 22, border: "none", background: "rgba(127,127,127,.12)", padding: "0 16px", fontSize: 16, outline: "none", fontFamily: "inherit", color: "inherit" }} />
+              <button type="button" onClick={handleSendMessage} disabled={!messageInput.trim() || sendMessageMutation.isPending} aria-label="Send"
+                style={{ width: 44, height: 44, borderRadius: 22, border: "none", background: MTEAL, color: "#fff", fontWeight: 700, opacity: messageInput.trim() ? 1 : 0.5 }}>➤</button>
+            </div>
+          }>
+          <div style={{ padding: "0 16px 16px", minHeight: "60dvh" }}>
+            <div style={{ display: "flex", justifyContent: "flex-start", marginBottom: 8 }}><SmallButton onClick={() => setSelectedConversation(null)}>All conversations</SmallButton></div>
+            {isLoadingDetails ? <Spinner /> : (conversationDetails?.messages || []).map((m) => {
+              const sender = parts.find((x) => x.id === m.senderId);
+              const mine = m.senderId === user?.id;
+              return (
+                <div key={m.id} style={{ display: "flex", justifyContent: mine ? "flex-end" : "flex-start", padding: "3px 0" }}>
+                  <div style={{ maxWidth: "80%", background: mine ? MTEAL : "rgba(127,127,127,.12)", color: mine ? "#fff" : "inherit", borderRadius: mine ? "18px 18px 4px 18px" : "18px 18px 18px 4px", padding: "8px 12px", fontSize: 15, lineHeight: 1.4, wordBreak: "break-word" }}>
+                    {!mine && <div style={{ fontSize: 12, fontWeight: 700, opacity: 0.75, marginBottom: 2 }}>{sender?.name || "User"}</div>}
+                    {m.message}
+                    <div style={{ fontSize: 11, opacity: 0.7, marginTop: 3, textAlign: "right" }}>{shortDate(m.createdAt)}</div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </MobileSellerShell>
+      );
+    }
+    return (
+      <MobileSellerShell title="Live Support" testId="m-admin-live-support">
+        <StatRow items={[{ value: ms?.presence?.online ?? supportData?.stats?.onlineUsers ?? 0, label: "Online" }, { value: ms?.messageQueue?.pending ?? 0, label: "Waiting" }, { value: ms?.calls?.activeCalls ?? supportData?.stats?.activeCalls ?? 0, label: "On a call" }]} />
+        <PhoneSearch value={searchQuery} onChange={setSearchQuery} placeholder="Search people" />
+        <Pills items={[{ value: "active", label: "Active", count: supportData?.stats?.activeConversations ?? 0 }, { value: "all", label: "All", count: supportData?.stats?.totalConversations ?? 0 }]}
+          value={conversationFilter} onChange={(v) => setConversationFilter(v as "active" | "all")} />
+        {isLoading ? <Spinner /> : filteredConversations.length === 0 ? <EmptyState icon={MI.headphones} title="No conversations" text="Active chats show here." /> : (
+          <div style={{ padding: "4px 24px 0" }}>
+            {filteredConversations.map((c, i) => (
+              <ListRow key={c.id} last={i === filteredConversations.length - 1} onClick={() => handleJoinConversation(c)}
+                lead={<Initial name={c.participants?.[0]?.name} />}
+                title={(c.participants || []).map((x) => x.name).join(" ↔ ")}
+                sub={<>{c.lastMessage?.message || "No messages yet"}{c.lastMessage?.createdAt ? ` · ${shortDate(c.lastMessage.createdAt)}` : ""}</>}
+                right={c.unreadCount ? <span style={{ minWidth: 22, height: 22, borderRadius: 11, background: MTEAL, color: "#fff", fontSize: 12, fontWeight: 700, display: "grid", placeItems: "center", padding: "0 6px" }}>{c.unreadCount}</span> : undefined} />
+            ))}
+          </div>
+        )}
+      </MobileSellerShell>
+    );
+  }
 
   return (
     <DashboardLayout role={normalizedRole === "super_admin" ? "super_admin" : "admin"}>

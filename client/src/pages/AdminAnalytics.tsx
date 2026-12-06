@@ -1,4 +1,8 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { Package as PackageIcon, DollarSign as DollarIcon, Store as StoreIcon } from "lucide-react";
+import { useMobileDevice } from "@/hooks/useMobileDevice";
+import { MobileSellerShell, Pills, SectionLabel, MTEAL } from "@/components/mobile/MobileSellerShell";
+import { ListRow, StatRow, StatCards } from "@/components/mobile/AdminPhone";
 import { displayOrderNumber } from "@/lib/orderNumber";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation } from "wouter";
@@ -324,6 +328,7 @@ export default function AdminAnalytics() {
   const [zoneFilter, setZoneFilter] = useState("all");
   const [exporting, setExporting] = useState<"none" | "csv" | "pdf">("none");
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const { isMobile } = useMobileDevice();
 
   useEffect(() => {
     if (!authLoading && (!isAuthenticated || !canView)) navigate("/auth");
@@ -1079,6 +1084,64 @@ export default function AdminAnalytics() {
   }
 
   const loading = aLoading || oLoading || ledgerLoading;
+
+  // Phone layout (approved design, 6 Dec 2026): same numbers as desktop, phone-sized.
+  if (isMobile) {
+    const revDone = paidDone.reduce((sum, o) => sum + num(o.total), 0);
+    const maxDay = Math.max(1, ...revenueTime.map((r: { revenue: number | string }) => num(r.revenue)));
+    const mixTotal = revenueByMethod.reduce((sum, r) => sum + num(r.revenue), 0) || 1;
+    return (
+      <MobileSellerShell title="Analytics" testId="m-admin-analytics">
+        <Pills items={[{ value: "7d", label: "7 days" }, { value: "30d", label: "30 days" }, { value: "90d", label: "90 days" }, { value: "all", label: "All time" }]}
+          value={preset === "custom" ? "all" : preset} onChange={(v) => setPreset(v as typeof preset)} />
+        <StatCards items={[
+          { label: "Completed orders", value: String(paidDone.length), sub: "Paid and finished", icon: PackageIcon },
+          { label: "Revenue", value: formatPrice(revDone), sub: "Completed, paid", icon: DollarIcon },
+          { label: "Deliveries", value: String(paidDeliveries.length), sub: showInternalRiderFeatures ? "Rider and bus" : "Yango / Bolt and bus", icon: Truck },
+          { label: "Pickups", value: String(paidPickups.length), sub: "Shop and stations", icon: StoreIcon },
+        ]} />
+        <StatRow items={[{ value: kpi.ordersToday, label: "Orders today" }, { value: kpi.week, label: "This week" }, { value: kpi.failed, label: "Failed" }]} />
+        <SectionLabel>Completed revenue</SectionLabel>
+        <div style={{ margin: "0 24px", padding: "14px 12px 10px", border: "1px solid rgba(127,127,127,.2)", borderRadius: 16 }}>
+          {hasRevenueOverTimeData ? (
+            <div style={{ display: "flex", alignItems: "flex-end", gap: 3, height: 110 }}>
+              {revenueTime.slice(-14).map((r: { day: string; revenue: number | string }, i: number, arr: unknown[]) => (
+                <div key={r.day} title={`${r.day}: ${formatPrice(num(r.revenue))}`} style={{ flex: 1, height: `${Math.max(4, (num(r.revenue) / maxDay) * 100)}%`, borderRadius: "5px 5px 2px 2px", background: i === arr.length - 1 ? MTEAL : "#CFE5E2" }} />
+              ))}
+            </div>
+          ) : <div style={{ fontSize: 14, color: "#6B6B6B", padding: "20px 0", textAlign: "center" }}>No completed revenue in this period yet.</div>}
+        </div>
+        <SectionLabel>How orders reach buyers</SectionLabel>
+        <div style={{ padding: "0 24px" }}>
+          {revenueByMethod.map((r, i) => (
+            <ListRow key={r.label} last={i === revenueByMethod.length - 1} title={r.label === "External Delivery" ? "Yango / Bolt" : r.label} sub={formatPrice(num(r.revenue))}
+              right={<span style={{ fontWeight: 700 }}>{Math.round((num(r.revenue) / mixTotal) * 100)}%</span>} />
+          ))}
+        </div>
+        {topSellers.length > 0 && (
+          <>
+            <SectionLabel>Top shops</SectionLabel>
+            <div style={{ padding: "0 24px" }}>
+              {topSellers.map((t, i) => <ListRow key={t.name + i} last={i === topSellers.length - 1} title={t.name} right={<span style={{ fontWeight: 700 }}>{formatPrice(t.revenue)}</span>} />)}
+            </div>
+          </>
+        )}
+        <SectionLabel>Money</SectionLabel>
+        <div style={{ padding: "0 24px" }}>
+          <ListRow title="Platform revenue" right={<b>{formatPrice(finance.fees)}</b>} />
+          <ListRow title="Commission" right={<b>{formatPrice(finance.commission)}</b>} />
+          <ListRow title="Processing fees" right={<b>{formatPrice(finance.processing)}</b>} />
+          <ListRow last title="Promotions" right={<b>{formatPrice(finance.promotion)}</b>} />
+        </div>
+        <SectionLabel>Reports</SectionLabel>
+        <div style={{ padding: "0 24px" }}>
+          <ListRow title={exporting === "csv" ? "Preparing CSV…" : "Download CSV"} onClick={exporting === "none" ? () => void exportCsv() : undefined} />
+          <ListRow title={exporting === "pdf" ? "Preparing PDF…" : "Download PDF"} onClick={exporting === "none" ? () => void exportPdf() : undefined} />
+          <ListRow last title="Tracking & Analytics" sub="Website visits and heatmaps" onClick={() => navigate("/admin/platform-analytics")} right={<span style={{ color: "#8A8A8A" }}>›</span>} />
+        </div>
+      </MobileSellerShell>
+    );
+  }
 
   return (
     <DashboardLayout role={role as any}>
