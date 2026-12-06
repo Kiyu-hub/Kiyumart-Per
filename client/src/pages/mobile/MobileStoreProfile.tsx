@@ -7,18 +7,17 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useLocation } from "wouter";
-import { Camera, Pencil, Settings, Store as StoreIcon } from "lucide-react";
+import { Camera, Pencil, Store as StoreIcon } from "lucide-react";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/lib/auth";
-import { STORE_TYPE_CONFIG, getSelectableStoreTypes } from "@shared/storeTypes";
+import { STORE_TYPE_CONFIG } from "@shared/storeTypes";
 import { MobileSellerShell, SectionLabel, NavRow, PrimaryButton, Spinner, Ico, MTEAL, MF, sellerPalette } from "@/components/mobile/MobileSellerShell";
-import { isValidEmail, isValidPersonName } from "@/lib/signupChecks";
 
 type Me = { id: string; name: string; email: string; phone?: string; businessAddress?: string; profileImage?: string; storeName?: string; storeDescription?: string; storeBanner?: string; storeType?: string };
 type MyStore = { id: string; name?: string; description?: string; banner?: string; logo?: string; storeType?: string; brandingConfig?: { coverImage?: string; logoOverride?: string; coverPosition?: string; tagline?: string; primaryColor?: string } | null };
 
-type Field = "storeName" | "storeType" | "storeDescription" | "businessAddress" | "name" | "email" | "phone";
+type Field = "storeName" | "storeDescription";
 
 export default function MobileStoreProfile() {
   const p = sellerPalette();
@@ -34,11 +33,10 @@ export default function MobileStoreProfile() {
     storeType: store?.storeType || me?.storeType || "",
     storeDescription: store?.description ?? me?.storeDescription ?? "",
     storeBanner: store?.banner || me?.storeBanner || "",
-    businessAddress: me?.businessAddress || "",
-    name: me?.name || "",
-    email: me?.email || "",
-    phone: me?.phone || "",
   };
+  // Shown, not edited here (personal details live on the Profile page).
+  const storeTypeValue = store?.storeType || me?.storeType || "";
+  const location = me?.businessAddress || "";
   const [draft, setDraft] = useState(current);
   const [editing, setEditing] = useState<Field | null>(null);
   const [uploading, setUploading] = useState<"" | "banner" | "photo">("");
@@ -50,17 +48,13 @@ export default function MobileStoreProfile() {
 
   const dirty = (Object.keys(current) as (keyof typeof current)[]).some((k) => String(draft[k] ?? "") !== String(current[k] ?? ""));
   const problem =
-    !draft.storeName.trim() ? "Add your store name." :
-    !isValidPersonName(draft.name) ? "Enter your full name using letters." :
-    !isValidEmail(draft.email) ? "Enter a valid email address." : "";
+    !draft.storeName.trim() ? "Add your store name." : "";
 
   const save = useMutation({
     mutationFn: async () => {
       const payload: Record<string, string> = {
-        name: draft.name.trim(), email: draft.email.trim(), phone: draft.phone.trim(), businessAddress: draft.businessAddress.trim(),
         storeName: draft.storeName.trim(), storeDescription: draft.storeDescription.trim(), storeBanner: draft.storeBanner.trim(),
       };
-      if (draft.storeType.trim()) payload.storeType = draft.storeType.trim();
       const res = await apiRequest("PATCH", "/api/profile", payload);
       return res.json().catch(() => null);
     },
@@ -105,7 +99,6 @@ export default function MobileStoreProfile() {
     } finally { setUploading(""); }
   };
 
-  const types = getSelectableStoreTypes(current.storeType || null);
   const typeLabel = (t: string) => (STORE_TYPE_CONFIG as any)[t]?.label || t || "Not set";
   // Same order the buyer phone shop page uses (SellerStorePage → MobileStoreAtelier).
   const photo = store?.brandingConfig?.logoOverride || store?.logo || me?.profileImage || "";
@@ -116,24 +109,25 @@ export default function MobileStoreProfile() {
       style: { display: "block", width: "100%", boxSizing: "border-box" as const, marginTop: 6, border: `1px solid ${MTEAL}`, borderRadius: 12, padding: "10px 12px", fontSize: 16, color: p.ink, background: p.bg, fontFamily: MF } };
     return opts.multiline ? <textarea rows={3} {...common} /> : <input type={opts.type || "text"} {...common} style={{ ...common.style, height: 46 }} />;
   };
+  const readOnly = (label: string, value: string, last = false) => (
+    <div style={{ padding: "12px 0", borderBottom: last ? "none" : `1px solid ${p.line}` }}>
+      <div style={{ fontSize: 13, color: p.soft }}>{label}</div>
+      <div style={{ fontSize: 16, marginTop: 3 }}>{value}</div>
+    </div>
+  );
   const row = (field: Field, label: string, opts: { type?: string; multiline?: boolean; hint?: string; last?: boolean } = {}) => (
     <div style={{ padding: "12px 0", borderBottom: opts.last ? "none" : `1px solid ${p.line}` }}>
       {editing === field ? (
         <>
           <div style={{ fontSize: 13, color: p.soft }}>{label}</div>
-          {field === "storeType" ? (
-            <select autoFocus value={draft.storeType} onChange={(e) => setDraft((x) => ({ ...x, storeType: e.target.value }))}
-              style={{ display: "block", width: "100%", height: 46, marginTop: 6, border: `1px solid ${MTEAL}`, borderRadius: 12, padding: "0 10px", fontSize: 16, color: p.ink, background: p.bg, fontFamily: MF }}>
-              {types.map((t) => <option key={t} value={t}>{typeLabel(t)}</option>)}
-            </select>
-          ) : input(field, opts)}
+          {input(field, opts)}
         </>
       ) : (
         <button type="button" onClick={() => setEditing(field)} data-testid={`m-store-profile-${field}`}
           style={{ width: "100%", display: "flex", alignItems: "center", gap: 10, border: "none", background: "transparent", padding: 0, textAlign: "left", color: p.ink, fontFamily: MF, cursor: "pointer" }}>
           <span style={{ flex: 1, minWidth: 0 }}>
             <span style={{ display: "block", fontSize: 13, color: p.soft }}>{label}</span>
-            <span style={{ display: "block", fontSize: 16, marginTop: 3, color: draft[field] ? p.ink : p.faint, wordBreak: "break-word" }}>{field === "storeType" ? typeLabel(draft.storeType) : draft[field] || "Add"}</span>
+            <span style={{ display: "block", fontSize: 16, marginTop: 3, color: draft[field] ? p.ink : p.faint, wordBreak: "break-word" }}>{draft[field] || "Add"}</span>
             {opts.hint && <span style={{ display: "block", fontSize: 12, color: p.faint, marginTop: 3 }}>{opts.hint}</span>}
           </span>
           <Ico d={Pencil} size={17} color={p.faint} />
@@ -163,7 +157,7 @@ export default function MobileStoreProfile() {
               <div style={{ position: "relative", width: 84, height: 84, margin: "0 auto" }}>
                 {photo
                   ? <img src={photo} alt="" style={{ width: 84, height: 84, borderRadius: 42, border: "2.5px solid #fff", objectFit: "cover", display: "block", boxShadow: "0 4px 14px rgba(0,0,0,.25)", background: "#fff", boxSizing: "border-box" }} />
-                  : <span style={{ width: 84, height: 84, borderRadius: 42, border: "2.5px solid #fff", boxSizing: "border-box", background: store?.brandingConfig?.primaryColor || MTEAL, display: "grid", placeItems: "center", fontFamily: "Georgia,'Times New Roman',serif", fontSize: 34 }}>{(current.storeName || current.name || "S").trim().charAt(0).toUpperCase()}</span>}
+                  : <span style={{ width: 84, height: 84, borderRadius: 42, border: "2.5px solid #fff", boxSizing: "border-box", background: store?.brandingConfig?.primaryColor || MTEAL, display: "grid", placeItems: "center", fontFamily: "Georgia,'Times New Roman',serif", fontSize: 34 }}>{(current.storeName || me?.name || "S").trim().charAt(0).toUpperCase()}</span>}
                 <button type="button" aria-label="Change photo" onClick={() => photoRef.current?.click()} disabled={uploading === "photo"}
                   style={{ position: "absolute", right: -4, bottom: -4, width: 32, height: 32, borderRadius: 16, background: "#fff", border: "none", display: "grid", placeItems: "center", cursor: "pointer", boxShadow: "0 1px 4px rgba(0,0,0,.25)" }}>
                   <Ico d={Camera} size={15} color="#1A1A1A" />
@@ -178,15 +172,9 @@ export default function MobileStoreProfile() {
           <SectionLabel>Store</SectionLabel>
           <div style={{ padding: "0 24px" }}>
             {row("storeName", "Store name")}
-            {row("storeType", "Store type")}
             {row("storeDescription", "Store description", { multiline: true })}
-            {row("businessAddress", "Address / location", { last: true })}
-          </div>
-          <SectionLabel>Personal information</SectionLabel>
-          <div style={{ padding: "0 24px" }}>
-            {row("name", "Full name")}
-            {row("email", "Email", { type: "email", hint: "Your sign-in email" })}
-            {row("phone", "Phone", { type: "tel", last: true })}
+            {readOnly("Store type", typeLabel(storeTypeValue))}
+            {readOnly("Location", location || "Not set", true)}
           </div>
           {dirty && problem && <div style={{ padding: "8px 24px 0", fontSize: 13, color: "#B3261E" }}>{problem}</div>}
           {dirty && (
@@ -195,8 +183,7 @@ export default function MobileStoreProfile() {
             </div>
           )}
           <div style={{ padding: "10px 24px 0" }}>
-            {store?.id && <NavRow icon={StoreIcon} title="See my shop as buyers do" onClick={() => navigate(`/sellers/${store.id}`)} />}
-            <NavRow icon={Settings} title="Change password" onClick={() => navigate("/change-password")} last />
+            {store?.id && <NavRow icon={StoreIcon} title="See my shop as buyers do" onClick={() => navigate(`/sellers/${store.id}`)} last />}
           </div>
         </>
       )}
