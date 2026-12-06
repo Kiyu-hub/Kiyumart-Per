@@ -178,6 +178,13 @@ export default function BuyerDetailsPage() {
       </div>
     );
   }
+  if (!(data as any).buyer) {
+    return (
+      <DashboardLayout role={user?.role as any}>
+        <div className="p-8 text-center text-muted-foreground">We couldn't find this user. Go back and try again.</div>
+      </DashboardLayout>
+    );
+  }
 
   const { buyer, summary, orders, wishlist, recentActivity } = data;
 

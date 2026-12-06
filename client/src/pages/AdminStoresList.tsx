@@ -1,3 +1,6 @@
+import { useMobileDevice } from "@/hooks/useMobileDevice";
+import { MobileSellerShell, Pills, StatusBadge, EmptyState, Spinner, MI } from "@/components/mobile/MobileSellerShell";
+import { PhoneSearch, ListRow, Thumb, Initial, SmallButton } from "@/components/mobile/AdminPhone";
 import { goBack } from "@/lib/navigation";
 import { useState, useEffect } from "react";
 import { useLocation } from "wouter";
@@ -427,6 +430,7 @@ function VerificationReviewDialog({ store, onClose }: { store: StoreType; onClos
 
 export default function AdminStoresList() {
   const [searchQuery, setSearchQuery] = useState("");
+  const { isMobile } = useMobileDevice();
   const [activeKind, setActiveKind] = useState<StoreKind>("general");
   const [reviewingStore, setReviewingStore] = useState<StoreType | null>(null);
   const [, navigate] = useLocation();
@@ -495,6 +499,45 @@ export default function AdminStoresList() {
       <div className="min-h-screen bg-background flex items-center justify-center">
         <Loader2 className="h-8 w-8 animate-spin text-primary" />
       </div>
+    );
+  }
+
+  // Phone: a list of shops instead of a wide table (6 Dec 2026).
+  if (isMobile) {
+    const verText = (v?: string | null) => v === "approved" ? { t: "Verified", tone: "ok" as const } : v === "pending" ? { t: "Waiting for review", tone: "act" as const } : v === "rejected" ? { t: "Not verified", tone: "no" as const } : null;
+    return (
+      <MobileSellerShell title="Shops" testId="m-admin-stores">
+        <Pills items={[{ value: "general", label: "Shops", count: generalCount }, { value: "food", label: "Food", count: foodCount }]} value={activeKind} onChange={(v) => setActiveKind(v as StoreKind)} />
+        <PhoneSearch value={searchQuery} onChange={setSearchQuery} placeholder="Search shops" />
+        <div style={{ padding: "4px 24px 0" }}><CreateStoreDialog sellers={sellers} /></div>
+        {storesLoading ? <Spinner /> : filteredStores.length === 0 ? <EmptyState icon={MI.store} title={searchQuery ? "No shops found" : "No shops yet"} /> : (
+          <div style={{ padding: "4px 24px 0" }}>
+            {filteredStores.map((st, i) => {
+              const v = verText(st.verificationStatus);
+              return (
+                <ListRow key={st.id} last={i === filteredStores.length - 1} onClick={() => navigate(`/admin/stores/${st.id}`)} testId={`m-store-${st.id}`}
+                  lead={st.logo ? <Thumb src={st.logo} size={44} /> : <Initial name={st.name} />}
+                  title={st.name}
+                  sub={<>{st.isActive ? "Open" : "Closed"} · Added {new Date(st.createdAt).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}</>}
+                  right={v ? <StatusBadge tone={v.tone}>{v.t}</StatusBadge> : undefined} />
+              );
+            })}
+          </div>
+        )}
+        {filteredStores.some((st) => st.verificationStatus === "pending") && (
+          <div style={{ padding: "16px 24px 0", display: "flex", flexDirection: "column", gap: 8 }}>
+            {filteredStores.filter((st) => st.verificationStatus === "pending").map((st) => (
+              <SmallButton key={st.id} onClick={() => setReviewingStore(st)}>Review {st.name}</SmallButton>
+            ))}
+          </div>
+        )}
+    {reviewingStore && (
+          <VerificationReviewDialog
+            store={reviewingStore}
+            onClose={() => setReviewingStore(null)}
+          />
+        )}
+      </MobileSellerShell>
     );
   }
 

@@ -14,6 +14,19 @@ import { Badge } from "@/components/ui/badge";
 import ThemeToggle from "@/components/ThemeToggle";
 import { AlertTriangle, RefreshCw, ShieldAlert, Menu, X } from "lucide-react";
 import { useDashboardChrome } from "@/hooks/useDashboardChrome";
+import { useMobileDevice } from "@/hooks/useMobileDevice";
+import { MobileSellerShell } from "@/components/mobile/MobileSellerShell";
+
+// Titles for staff pages that aren't in the menu (phone header).
+const PHONE_TITLES: [RegExp, string][] = [
+  [/^\/admin\/users\/create/, "Add a user"], [/^\/admin\/users\/[^/]+\/edit/, "Edit user"], [/^\/admin\/users\/[^/]+$/, "User"],
+  [/^\/admin\/products\/create/, "Add a product"], [/^\/admin\/products\/[^/]+\/edit/, "Edit product"],
+  [/^\/admin\/stores\/[^/]+/, "Shop"], [/^\/admin\/stores$/, "Shops"], [/^\/admin\/store$/, "My shop"],
+  [/^\/admin\/branding/, "Brand colours"], [/^\/admin\/hero-banners/, "Home banners"], [/^\/admin\/banners/, "Banners"],
+  [/^\/admin\/footer-pages/, "Footer pages"], [/^\/admin\/agents/, "Support agents"], [/^\/admin\/sentry/, "Error monitoring"],
+  [/^\/admin\/platform-health/, "Platform health"], [/^\/admin\/platform-analytics/, "Tracking & analytics"],
+  [/^\/admin\/applications/, "Applications"], [/^\/admin\/sellers\/[^/]+/, "Seller"],
+];
 
 interface User {
   id: string;
@@ -240,6 +253,7 @@ export default function DashboardLayout({
   useDashboardChrome();
   const [location, setLocation] = useLocation();
   const [isMobileOpen, setIsMobileOpen] = useState(false);
+  const { isMobile } = useMobileDevice();
 
   const { data: user } = useQuery<User>({
     queryKey: ["/api/auth/me"],
@@ -343,6 +357,18 @@ export default function DashboardLayout({
   const isDashboardHome = location === fallbackRoute;
 
   const closeMobileSidebar = () => setIsMobileOpen(false);
+
+  // Phones never get the desktop chrome (owner, 6 Dec 2026): staff and seller
+  // pages without their own phone layout still use the phone header and menu.
+  if (isMobile && ["admin", "super_admin", "agent", "pickup_agent", "seller"].includes(normalizedRole) && !isInactiveSellerOrRider) {
+    const mapped = PHONE_TITLES.find(([re]) => re.test(location))?.[1];
+    const title = mapped || (activeItem === "dashboard" ? "Dashboard" : pageTitle);
+    return (
+      <MobileSellerShell title={title} testId="m-staff-page">
+        <div className="km-phone-desktop" data-route-scroll-container>{children}</div>
+      </MobileSellerShell>
+    );
+  }
 
   return (
     <div className="flex h-screen bg-background overflow-hidden" data-dashboard-surface>

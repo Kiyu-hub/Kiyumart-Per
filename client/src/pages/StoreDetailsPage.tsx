@@ -296,6 +296,13 @@ export default function StoreDetailsPage() {
       </div>
     );
   }
+  if (!(data as any).store) {
+    return (
+      <DashboardLayout role={user?.role as any}>
+        <div className="p-8 text-center text-muted-foreground">We couldn't find this shop. Go back and try again.</div>
+      </DashboardLayout>
+    );
+  }
 
   const { store, seller, summary, products, orders, payouts, commissions, topProducts, recentActivity } = data;
 

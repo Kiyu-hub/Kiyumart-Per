@@ -1167,3 +1167,15 @@ input, select, textarea {
     animation: fadeScaleIn 0.22s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
   }
 }
+
+/* Staff/seller pages shown inside the phone shell (no desktop chrome). Keep
+   the desktop pieces readable on a phone: one column, no oversized heroes,
+   tables scroll sideways instead of squashing. */
+.km-phone-desktop { padding: 0 0 24px; }
+.km-phone-desktop > div { padding-left: 16px !important; padding-right: 16px !important; }
+.km-phone-desktop table { display: block; overflow-x: auto; white-space: nowrap; }
+.km-phone-desktop [class*="rounded-2xl"][class*="shadow"] { box-shadow: none; }
+.km-phone-desktop h1 { font-size: 20px !important; line-height: 1.25; }
+/* The phone header already has back/menu and the page title. */
+.km-phone-desktop [data-testid="button-back"] { display: none !important; }
+.km-phone-desktop div:has(> [data-testid="button-back"]) h1 { display: none; }
