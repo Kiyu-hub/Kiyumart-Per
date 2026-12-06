@@ -194,7 +194,8 @@ function safeNumber(value: unknown): number {
 
 /** Plan name shown next to the shop status (same wording as the desktop header badge). */
 function getSellerPlanLabel(tier: any): string | null {
-  if (!tier) return null;
+  // Plans switched off by the super admin (free tier limit 0): say nothing about plans.
+  if (!tier || !tier.sellerMonetizationEnabled) return null;
   if (tier.isPremiumSeller || tier.sellerUpgradePlan === "plan_c") return "Plan C — Unlimited";
   if (tier.sellerUpgradePlan === "plan_b" && !tier.planBExpired) return "Plan B — Monthly";
   if (tier.sellerUpgradePlan === "plan_a") return "Plan A — Extra slots";

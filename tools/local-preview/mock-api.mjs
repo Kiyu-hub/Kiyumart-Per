@@ -150,7 +150,7 @@ if (process.env.MOCK_SELLER === "1") {
   app.get("/api/orders/:id", (q, r) => { const o = sellerOrders.find((x) => x.id === q.params.id); o ? send(r, o) : r.status(404).json({ error: "Order not found" }); });
   app.patch("/api/orders/:id/status", (q, r) => { const o = sellerOrders.find((x) => x.id === q.params.id); if (o) o.status = q.body.status; send(r, o || {}); });
   app.get("/api/analytics", (_q, r) => send(r, { totalRevenue: 12480, totalOrders: 86 }));
-  app.get("/api/seller/tier-info", (_q, r) => send(r, { sellerMonetizationEnabled: true, isPremiumSeller: false, sellerUpgradePlan: null, productCount: 5, effectiveLimit: 20, freeTierLimit: 20, hardMax: 100, upgradePlanAPrice: 50, upgradePlanASlots: 10, upgradePlanBPrice: 100, upgradePlanCPrice: 500, sellerBonusSlots: 0, planBExpired: false }));
+  app.get("/api/seller/tier-info", (_q, r) => send(r, { sellerMonetizationEnabled: process.env.MOCK_PLANS_OFF !== "1", isPremiumSeller: false, sellerUpgradePlan: null, productCount: 5, effectiveLimit: process.env.MOCK_PLANS_OFF === "1" ? 0 : 20, freeTierLimit: process.env.MOCK_PLANS_OFF === "1" ? 0 : 20, hardMax: 100, upgradePlanAPrice: 50, upgradePlanASlots: 10, upgradePlanBPrice: 100, upgradePlanCPrice: 500, sellerBonusSlots: 0, planBExpired: false }));
   app.get("/api/notifications", (_q, r) => send(r, [
     { id: "n1", type: "order", title: "New order #441599", message: "1 item · GH₵640.00. Pack it when you're ready.", isRead: false, createdAt: new Date(now - 1 * 3600e3).toISOString(), metadata: { orderId: "so1" } },
     { id: "n2", type: "review", title: "New review", message: "Akua D. rated Chiffon abaya 5 stars.", isRead: true, createdAt: new Date(now - day).toISOString(), metadata: {} },

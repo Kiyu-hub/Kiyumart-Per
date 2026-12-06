@@ -3395,9 +3395,9 @@ export default function SellerProducts() {
   });
   // Override the gate when we just paid — don't block the seller until the DB actually
   // confirms the new limit. Clear the override once tier-info reflects the improvement.
-  const atProductLimit = !justPurchasedPlan && tierInfo && tierInfo.effectiveLimit > 0 && tierInfo.productCount >= tierInfo.effectiveLimit;
+  const atProductLimit = !justPurchasedPlan && tierInfo && tierInfo.sellerMonetizationEnabled && tierInfo.effectiveLimit > 0 && tierInfo.productCount >= tierInfo.effectiveLimit;
   // Plan-b expired but product count hasn't yet hit the free-tier floor — show warning
-  const planBExpiredUnderLimit = !justPurchasedPlan && !!tierInfo?.planBExpired && !atProductLimit;
+  const planBExpiredUnderLimit = !justPurchasedPlan && !!tierInfo?.sellerMonetizationEnabled && !!tierInfo?.planBExpired && !atProductLimit;
   const isRenewal = !!tierInfo?.planBExpired;
 
   useEffect(() => {
@@ -3498,9 +3498,12 @@ export default function SellerProducts() {
           {numCard("Active", String(counts.active), Package)}
           {numCard("Hidden", String(counts.hidden), EyeOff)}
           {numCard("All", String(counts.all), Boxes)}
+        </div>
+        <div style={{ display: "grid", gridTemplateColumns: `repeat(${tierInfo?.sellerMonetizationEnabled ? 3 : 2}, 1fr)`, gap: 8, padding: "8px 20px 0" }}>
           {numCard("Low stock", String(counts.low), AlertCircle, counts.low ? "#B25E00" : undefined)}
           {numCard("Sold out", String(counts.out), AlertCircle, counts.out ? "#B3261E" : undefined)}
-          {numCard("Plan slots", limit ? `${tierInfo?.productCount ?? counts.all}/${limit}` : "No limit", Layers)}
+          {/* Plans switched off by the super admin → no plan card at all. */}
+          {tierInfo?.sellerMonetizationEnabled && numCard("Plan slots", limit ? `${tierInfo?.productCount ?? counts.all}/${limit}` : "No limit", Layers)}
         </div>
         {(atProductLimit || planBExpiredUnderLimit) && (
           <div style={{ margin: "12px 20px 0", padding: 14, border: `1px solid ${p.line}`, borderRadius: 14 }}>

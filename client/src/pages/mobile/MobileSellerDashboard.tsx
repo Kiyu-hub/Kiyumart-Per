@@ -211,7 +211,7 @@ export function MobileSellerDashboard(props: MobileSellerDashboardProps) {
   const productsValue = props.productLimit ? `${props.productCount ?? 0} of ${props.productLimit}` : String(props.productCount ?? 0);
   const productsSub = props.productLimit
     ? `${props.planLabel || "Your plan"} · ${Math.max(0, props.productLimit - (props.productCount ?? 0))} slots left`
-    : props.planLabel || "Listed in your shop";
+    : "Listed in your shop";
   const iconBtn: CSSProperties = { position: "relative", width: 44, height: 44, border: "none", background: "transparent", color: p.ink, display: "grid", placeItems: "center", cursor: "pointer" };
   const sectionLabel = (t: string) => <div style={{ padding: "24px 24px 6px", fontSize: 13, fontWeight: 600, color: p.faint }}>{t}</div>;
 
