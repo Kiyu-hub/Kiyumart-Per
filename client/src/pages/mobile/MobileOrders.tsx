@@ -1,4 +1,5 @@
 ﻿import { useState } from "react";
+import { displayOrderNumber } from "@/lib/orderNumber";
 import { useLocation } from "wouter";
 import { ChevronRight, ShoppingBag } from "lucide-react";
 import { useHaptic } from "@/hooks/useHaptic";
@@ -124,7 +125,7 @@ export function MobileOrders({ orders, isLoading, onDeleteOrder }: MobileOrdersP
                   <span style={{ width: 56, height: 70, borderRadius: 10, background: c.line, flexShrink: 0, display: "grid", placeItems: "center" }}><ShoppingBag size={22} color={c.faint} aria-hidden="true" /></span>
                 )}
                 <span style={{ flex: 1, minWidth: 0 }}>
-                  <span style={{ display: "block", fontSize: 14, fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>#{o.orderNumber || String(o.id).slice(0, 8).toUpperCase()}</span>
+                  <span style={{ display: "block", fontSize: 14, fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>#{displayOrderNumber(o)}</span>
                   <span style={{ display: "block", fontSize: 13, color: c.soft, marginTop: 2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{detail}</span>
                   <span data-testid="order-status" style={{ display: "block", fontSize: 13, fontWeight: 700, color: orderStatusColor(o.status, isDark), marginTop: 4 }}>
                     {orderStatusLabel(o.status, o.externalDeliveryType)}

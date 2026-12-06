@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { displayOrderNumber } from "@/lib/orderNumber";
 import { useQuery } from "@tanstack/react-query";
 import { useLocation, useParams } from "wouter";
 import { format } from "date-fns";
@@ -350,7 +351,7 @@ export default function RiderDetailsPage() {
                 <CardContent className="space-y-4 p-5">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
-                      <p className="text-lg font-semibold">Order #{delivery.orderNumber}</p>
+                      <p className="text-lg font-semibold">Order #{displayOrderNumber(delivery)}</p>
                       <p className="text-sm text-muted-foreground">{delivery.seller?.name || "Seller"} to {delivery.buyer?.name || "Buyer"}</p>
                     </div>
                     <div className="flex flex-wrap gap-2">

@@ -1,4 +1,5 @@
 import { goBack } from "@/lib/navigation";
+import { displayOrderNumber } from "@/lib/orderNumber";
 import { useState, useEffect, useCallback } from "react";
 import { useParams, useLocation } from "wouter";
 import { useQuery } from "@tanstack/react-query";
@@ -236,7 +237,7 @@ function ReceiptScreen({
     `===== ORDER RECEIPT =====`,
     `${platformName}`,
     ``,
-    `Order #${order.orderNumber}`,
+    `Order #${displayOrderNumber(order)}`,
     `Date: ${order.date}`,
     ``,
     `Item: ${order.productName}`,
@@ -283,10 +284,10 @@ function ReceiptScreen({
         const blob = await generateReceiptPdf(order, primaryColor, platformName || "KiyuMart", contactEmail, contactPhone, logoUrl);
         const file = new File([blob], `receipt-${order.orderNumber}.pdf`, { type: "application/pdf" });
         if (navigator.canShare?.({ files: [file] })) {
-          await navigator.share({ files: [file], title: `Receipt #${order.orderNumber}` });
+          await navigator.share({ files: [file], title: `Receipt #${displayOrderNumber(order)}` });
           return;
         }
-        await navigator.share({ title: `Order Receipt #${order.orderNumber}`, text: receiptText });
+        await navigator.share({ title: `Order Receipt #${displayOrderNumber(order)}`, text: receiptText });
       } catch { /* user cancelled */ } finally {
         setGeneratingPdf(false);
       }

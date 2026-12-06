@@ -10,6 +10,7 @@
  *  - Every sidebar section, with the same feature/platform gates
  */
 import { useState, type CSSProperties } from "react";
+import { displayOrderNumber } from "@/lib/orderNumber";
 import { useLocation } from "wouter";
 import { MobileSellerDrawer, SELLER_ICONS, SellerIcon, useSellerUnreadCount, type IconSource } from "@/components/mobile/MobileSellerDrawer";
 import { AlertCircle, Bell, Plus, Store, ChevronRight, DollarSign, ShoppingBag, Truck, Package, TrendingUp } from "lucide-react";
@@ -246,7 +247,7 @@ export function MobileSellerDashboard(props: MobileSellerDashboardProps) {
                 onClick={() => navigate(`/seller/orders/${encodeURIComponent(o.id)}?context=seller${o.orderNumber ? `&orderNumber=${encodeURIComponent(o.orderNumber)}` : ""}`)}
                 style={{ width: "100%", display: "flex", alignItems: "center", gap: 12, padding: "12px 14px", border: "none", borderTop: i === 0 ? "none" : `1px solid ${p.line}`, background: "transparent", color: p.ink, fontFamily: F, cursor: "pointer", textAlign: "left" }}>
                 <span style={{ flex: 1, minWidth: 0 }}>
-                  <span style={{ display: "block", fontSize: 15, fontWeight: 600 }}>#{o.orderNumber || o.id.slice(0, 8)}</span>
+                  <span style={{ display: "block", fontSize: 15, fontWeight: 600 }}>#{displayOrderNumber(o)}</span>
                   <span style={{ display: "block", fontSize: 12.5, color: p.soft, marginTop: 2 }}>
                     {statusLabel(o.status)} · {String(o.deliveryMethod || "").toLowerCase() === "pickup" ? "Pickup" : "Delivery"}{when(o.createdAt) ? ` · ${when(o.createdAt)}` : ""}
                   </span>

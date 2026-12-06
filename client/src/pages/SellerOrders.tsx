@@ -1,4 +1,5 @@
 import { canGoBackInApp, goBack } from "@/lib/navigation";
+import { displayOrderNumber } from "@/lib/orderNumber";
 import PickupVerificationScanner from "@/components/PickupVerificationScanner";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -733,7 +734,7 @@ export default function SellerOrders() {
         ["assigned", "rider_arrived", "picked_up", "in_transit", "en_route", "delivered", "completed"].includes(st);
       const noAction = !canStartPackaging && !canMarkPackaged && !canMarkReady && !canStartRiderMatching && !showShopPickupCode;
       return (
-        <MobileSellerShell title={`Order #${o.orderNumber}`} back={listPath} testId="m-seller-order">
+        <MobileSellerShell title={`Order #${displayOrderNumber(o)}`} back={listPath} testId="m-seller-order">
           <div style={{ padding: "4px 24px 0", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
             <span style={{ fontSize: 13, color: p.soft }}>{isPaid ? "Paid" : "Not paid"} · {new Date(o.createdAt).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true })}</span>
             <StatusBadge tone={b.tone}>{b.label}</StatusBadge>
@@ -895,7 +896,7 @@ export default function SellerOrders() {
                     : <span style={{ width: 52, height: 52, borderRadius: 12, border: `1px solid ${p.line}`, flexShrink: 0, display: "grid", placeItems: "center", boxSizing: "border-box" }}><Ico d={isPickupMethod(o.deliveryMethod) ? MI.store : MI.package} color={p.faint} /></span>}
                   <span style={{ flex: 1, minWidth: 0 }}>
                     <span style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
-                      <span style={{ fontSize: 15, fontWeight: 700 }}>#{o.orderNumber}</span>
+                      <span style={{ fontSize: 15, fontWeight: 700 }}>#{displayOrderNumber(o)}</span>
                       <span style={{ fontSize: 15, fontWeight: 700 }}>{formatPrice(Number(o.total) || 0)}</span>
                     </span>
                     <span style={{ display: "block", fontSize: 13, color: p.soft, marginTop: 2 }}>{getDisplayDeliveryMethod(o)} · {shortWhen(o.createdAt)}</span>
@@ -1068,7 +1069,7 @@ export default function SellerOrders() {
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div>
                   <p className="text-sm text-muted-foreground">Order Number</p>
-                  <h2 className="text-2xl font-bold">#{orderDetails.orderNumber}</h2>
+                  <h2 className="text-2xl font-bold">#{displayOrderNumber(orderDetails)}</h2>
                   <p className="text-sm text-muted-foreground">
                     {new Date(orderDetails.createdAt).toLocaleString()}
                   </p>
@@ -1452,7 +1453,7 @@ export default function SellerOrders() {
               >
                 <div className="flex items-start gap-3 mb-3">
                   <div className="flex-1">
-                    <p className="font-bold text-sm">#{order.orderNumber}</p>
+                    <p className="font-bold text-sm">#{displayOrderNumber(order)}</p>
                     <p className="text-xs text-muted-foreground">
                       {new Date(order.createdAt).toLocaleDateString()}
                     </p>

@@ -1,4 +1,5 @@
 import { useEffect, type ReactNode } from "react";
+import { displayOrderNumber } from "@/lib/orderNumber";
 import { useLocation, useRoute } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import type { Socket } from "socket.io-client";
@@ -187,7 +188,7 @@ export default function MobileOrderTracking() {
   return (
     <SubpageShell title="Track order" isDark={isDark} onBack={() => goBack("/orders")} testId="mobile-order-tracking">
       <div style={{ padding: "4px 24px 0" }}>
-        <div style={{ fontSize: 20, fontWeight: 700 }}>#{order.orderNumber}</div>
+        <div style={{ fontSize: 20, fontWeight: 700 }}>#{displayOrderNumber(order)}</div>
         <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 14, color: c.soft, marginTop: 4 }}>
           <Store size={16} color={c.soft} aria-hidden="true" />
           {shopName} · Paid {new Date(order.createdAt).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}
@@ -318,7 +319,7 @@ export default function MobileOrderTracking() {
           <Headphones size={20} color={SUB_TEAL} aria-hidden="true" />
           Need help with this order?
         </button>
-        <button type="button" onClick={() => navigate(`/support?subject=${encodeURIComponent(`Report ${shopName} · order #${order.orderNumber}`)}`)} style={{ width: "100%", marginTop: 10, border: 0, background: "transparent", color: c.soft, fontSize: 14, cursor: "pointer", padding: 8, fontFamily: SUB_F }}>
+        <button type="button" onClick={() => navigate(`/support?subject=${encodeURIComponent(`Report ${shopName} · order #${displayOrderNumber(order)}`)}`)} style={{ width: "100%", marginTop: 10, border: 0, background: "transparent", color: c.soft, fontSize: 14, cursor: "pointer", padding: 8, fontFamily: SUB_F }}>
           Report a problem with this shop
         </button>
       </div>

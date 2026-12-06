@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { displayOrderNumber } from "@/lib/orderNumber";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import DashboardLayout from "@/components/DashboardLayout";
@@ -1255,7 +1256,7 @@ export default function AdminAnalytics() {
                     {feed.map((o) => (
                       <div key={o.id} className="rounded-lg border p-3 flex items-center justify-between gap-2 text-sm">
                         <div className="min-w-0">
-                          <p className="font-medium truncate">#{o.orderNumber}</p>
+                          <p className="font-medium truncate">#{displayOrderNumber(o)}</p>
                           <p className="text-xs text-muted-foreground truncate capitalize">
                             {getStatusLabel(o.status)} | {resolveOrderRegion(o)}
                           </p>

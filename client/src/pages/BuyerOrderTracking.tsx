@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { displayOrderNumber } from "@/lib/orderNumber";
 import { useLocation, useRoute } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/lib/auth";
@@ -177,7 +178,7 @@ export default function BuyerOrderTracking() {
 
         <div className="flex items-start justify-between flex-wrap gap-3">
           <div>
-            <h1 className="text-2xl font-bold">Order #{order.orderNumber}</h1>
+            <h1 className="text-2xl font-bold">Order #{displayOrderNumber(order)}</h1>
             <p className="text-sm text-muted-foreground mt-0.5">
               Placed {format(new Date(order.createdAt), "MMM d, yyyy 'at' h:mm a")}
             </p>

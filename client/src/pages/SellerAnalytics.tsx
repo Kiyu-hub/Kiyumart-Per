@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { displayOrderNumber } from "@/lib/orderNumber";
 import { useLocation } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import DashboardLayout from "@/components/DashboardLayout";
@@ -770,7 +771,7 @@ export default function SellerAnalytics() {
                 <button key={o.id} type="button" onClick={() => navigate(`/seller/orders/${encodeURIComponent(o.id)}`)}
                   style={{ width: "100%", display: "flex", justifyContent: "space-between", alignItems: "center", padding: "12px 0", border: "none", borderBottom: i === recent.length - 1 ? "none" : `1px solid ${p.line}`, background: "transparent", color: p.ink, textAlign: "left", fontFamily: "inherit", cursor: "pointer" }}>
                   <span>
-                    <span style={{ display: "block", fontSize: 15, fontWeight: 600 }}>#{(o as any).orderNumber || o.id.slice(0, 8)}</span>
+                    <span style={{ display: "block", fontSize: 15, fontWeight: 600 }}>#{displayOrderNumber(o as any)}</span>
                     <span style={{ display: "block", fontSize: 13, color: p.soft, marginTop: 2 }}>{shortWhen(o.createdAt)} · {["cancelled", "disputed"].includes(n(o.status)) ? "Cancelled" : completed(o.status) ? "Completed" : paid(o.paymentStatus) ? "Paid" : "Not paid"}</span>
                   </span>
                   <span style={{ fontSize: 15, fontWeight: 600 }}>{formatPrice(num(o.total))}</span>
@@ -933,7 +934,7 @@ export default function SellerAnalytics() {
                   >
                     <div className="min-w-0">
                       <p className="font-medium truncate">{receipt.receiptNumber}</p>
-                      <p className="text-xs text-muted-foreground truncate">Order #{receipt.orderNumber} • {receipt.orderStatus}</p>
+                      <p className="text-xs text-muted-foreground truncate">Order #{displayOrderNumber(receipt)} • {receipt.orderStatus}</p>
                     </div>
                     <p className="font-semibold">{formatPrice(Number(receipt.total || 0))}</p>
                   </button>

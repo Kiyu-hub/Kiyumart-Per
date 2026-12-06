@@ -116,10 +116,9 @@ export function Pills<T extends string>({ items, value, onChange }: { items: { v
 
 export type BadgeTone = "act" | "ok" | "wait" | "info" | "no";
 export function StatusBadge({ tone, children }: { tone: BadgeTone; children: ReactNode }) {
-  const c: Record<BadgeTone, [string, string]> = {
-    act: ["#FFF1E0", "#A35A00"], ok: ["#E6F4EA", "#1E7E34"], wait: ["#F1F1F1", "#5F5F5F"], info: ["#E6F2F0", MTEAL], no: ["#FDECEA", "#B3261E"],
-  };
-  return <span style={{ display: "inline-block", padding: "3px 10px", borderRadius: 10, background: c[tone][0], color: c[tone][1], fontSize: 12, fontWeight: 700, whiteSpace: "nowrap" }}>{children}</span>;
+  // Coloured text only, no background behind it (owner, 6 Dec 2026).
+  const c: Record<BadgeTone, string> = { act: "#B25E00", ok: "#1E7E34", wait: "#6B6B6B", info: MTEAL, no: "#B3261E" };
+  return <span style={{ display: "inline-block", color: c[tone], fontSize: 13, fontWeight: 700, whiteSpace: "nowrap" }}>{children}</span>;
 }
 
 export function NavRow({ icon, title, sub, right, onClick, last, testId }: { icon: IconSource; title: string; sub?: string; right?: ReactNode; onClick?: () => void; last?: boolean; testId?: string }) {

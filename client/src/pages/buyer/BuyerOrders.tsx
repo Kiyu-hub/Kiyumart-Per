@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { displayOrderNumber } from "@/lib/orderNumber";
 import { useLocation } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/lib/auth";
@@ -177,17 +178,7 @@ function getStatusIcon(status: string, deliveryMethod?: string) {
 }
 
 function getDisplayOrderNumber(order: Order) {
-  const raw = String(order.orderNumber || "").replace(/^#/, "").trim();
-  const orderIdToken = String(order.id || "").replace(/-/g, "").slice(0, 4).toUpperCase() || "XXXX";
-  const normalizedRaw = raw.toUpperCase();
-  const ordMatch = normalizedRaw.match(/^ORD-(\d{10,17})(?:-([A-Z0-9]+))?$/);
-  if (ordMatch) {
-    const timestampPart = ordMatch[1];
-    const suffixPart = (ordMatch[2] || orderIdToken).replace(/[^A-Z0-9]/g, "").slice(0, 4) || orderIdToken;
-    return `ORD-${timestampPart}-${suffixPart}`;
-  }
-  if (normalizedRaw.length > 0) return normalizedRaw;
-  return `ORD-${String(order.id || "").replace(/-/g, "").slice(0, 12).toUpperCase()}`;
+  return displayOrderNumber(order);
 }
 
 function getGroupStatus(status: string): "pending" | "active" | "completed" | "cancelled" {

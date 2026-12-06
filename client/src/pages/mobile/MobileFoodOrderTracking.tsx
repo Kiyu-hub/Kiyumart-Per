@@ -1,4 +1,5 @@
 import { goBack } from "@/lib/navigation";
+import { displayOrderNumber } from "@/lib/orderNumber";
 import { useEffect, useMemo, useState } from "react";
 import { useLocation, useRoute } from "wouter";
 import { useQuery } from "@tanstack/react-query";
@@ -200,7 +201,7 @@ export default function MobileFoodOrderTracking() {
           >
             <svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke={txt} strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round"><path d="m15 18-6-6 6-6"/></svg>
           </button>
-          <div style={{ fontSize: 12, color: muted, fontWeight: 600 }}>Order #{order.orderNumber}</div>
+          <div style={{ fontSize: 12, color: muted, fontWeight: 600 }}>Order #{displayOrderNumber(order)}</div>
           <div style={{ width: 36 }} />
         </div>
 

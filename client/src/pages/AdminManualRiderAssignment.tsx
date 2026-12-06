@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from "react";
+import { displayOrderNumber } from "@/lib/orderNumber";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import DashboardLayout from "@/components/DashboardLayout";
@@ -610,7 +611,7 @@ export default function AdminManualRiderAssignment() {
     const handleAssignmentFailure = (payload: { orderNumber?: string; reason?: string }) => {
       toast({
         variant: "destructive",
-        title: payload?.orderNumber ? `Assignment Failed • #${payload.orderNumber}` : "Rider Assignment Failed",
+        title: payload?.orderNumber ? `Assignment Failed • #${displayOrderNumber(payload)}` : "Rider Assignment Failed",
         description: payload?.reason || "No rider accepted this order. Manual review is required.",
       });
       queryClient.invalidateQueries({ queryKey: ["/api/admin/pending-orders"] });
@@ -880,7 +881,7 @@ export default function AdminManualRiderAssignment() {
                   return (
                     <div key={assignment.orderId} className="rounded-md border bg-background/70 px-3 py-2">
                       <div className="flex items-center justify-between gap-2">
-                        <p className="text-sm font-medium truncate">#{assignment.orderNumber}</p>
+                        <p className="text-sm font-medium truncate">#{displayOrderNumber(assignment)}</p>
                         <Badge variant="outline" className="text-[10px] px-2 py-0">
                           Radius {assignment.currentRadiusKm}km
                         </Badge>
@@ -1047,7 +1048,7 @@ export default function AdminManualRiderAssignment() {
                       <div className="flex flex-col lg:flex-row lg:items-center gap-4">
                         <div className="flex-1 space-y-2">
                           <div className="flex items-center gap-2 flex-wrap">
-                            <h3 className="font-semibold">#{order.orderNumber}</h3>
+                            <h3 className="font-semibold">#{displayOrderNumber(order)}</h3>
                             <Badge className={getPriorityColor(priority)}>
                               {getPriorityIcon(priority)}
                               <span className="ml-1">{priority.toUpperCase()}</span>

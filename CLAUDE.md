@@ -266,6 +266,8 @@ Every phone dashboard page must look like the desktop dashboard, laid out for a 
 - **Icons:** the exact lucide icons the desktop uses for the same item (see `DashboardSidebar` / `MetricCard`). Use `SELLER_ICONS` / `MI` from `components/mobile/MobileSellerDrawer.tsx` and `MobileSellerShell.tsx` (they are lucide components). Never draw an icon on a coloured or tinted tile/circle.
 - **Colour:** white (or dark) surface, thin grey lines, teal `#00796B` only for actions, active state and small highlights. No extra accent colours per card.
 - **Layout:** `MobileSellerShell` header (menu or back, centred title), lists and cards instead of tables, one clear next action, same data and actions as desktop.
+- **Status labels:** coloured text only (`StatusBadge`), never a coloured pill/background behind text.
+- **Order numbers:** always `displayOrderNumber(order)` from `client/src/lib/orderNumber.ts` — the same number on desktop and phone, for buyer, seller and admin.
 - **Notifications:** buyers get no "order created/placed" notices; admins get "New Paid Order" only for other people's paid orders (`notifyAdmins(..., { excludeUserIds })`).
 
 ### Rider searching animation

@@ -1,4 +1,5 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
+import { displayOrderNumber } from "@/lib/orderNumber";
 import { useLocation } from "wouter";
 import { CheckCircle2, ChevronRight, Info, Store } from "lucide-react";
 import { fetchSameOriginJson } from "@/lib/queryClient";
@@ -96,7 +97,7 @@ export default function MobileOrderPlaced({ order, externalMode }: { order: Plac
                     {` · ${DELIVERY_COPY[kinds[index]].title}`}
                   </span>
                 </span>
-                {parcel.orderNumber && <span style={{ fontSize: 13, color: c.faint }}>#{String(parcel.orderNumber).replace(/^ORD-/i, "").split("-")[0].slice(-6)}</span>}
+                {parcel.orderNumber && <span style={{ fontSize: 13, color: c.faint }}>#{displayOrderNumber(parcel)}</span>}
                 <ChevronRight size={18} color={c.chev} aria-hidden="true" />
               </span>
             </button>

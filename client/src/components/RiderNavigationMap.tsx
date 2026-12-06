@@ -1,4 +1,5 @@
 import { useEffect, useState, useRef, useCallback } from "react";
+import { displayOrderNumber } from "@/lib/orderNumber";
 import { MapContainer, Marker, Popup, Polyline, useMap } from "react-leaflet";
 import { Icon, LatLng } from "leaflet";
 import "leaflet/dist/leaflet.css";
@@ -440,7 +441,7 @@ export default function RiderNavigationMap({ delivery, riderId, onLocationUpdate
           <div className="flex items-center gap-3 p-3 bg-muted rounded-lg">
             <Package className="h-8 w-8 text-primary" />
             <div>
-              <p className="font-semibold">Order #{delivery.orderNumber}</p>
+              <p className="font-semibold">Order #{displayOrderNumber(delivery)}</p>
               <Badge className="mt-1">{delivery.status.replace(/_/g, ' ')}</Badge>
             </div>
           </div>

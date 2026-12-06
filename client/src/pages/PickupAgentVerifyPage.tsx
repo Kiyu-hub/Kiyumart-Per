@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { displayOrderNumber } from "@/lib/orderNumber";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import DashboardLayout from "@/components/DashboardLayout";
 import { Button } from "@/components/ui/button";
@@ -170,7 +171,7 @@ export default function PickupAgentVerifyPage() {
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
-                          <p className="truncate text-sm font-medium">#{order.orderNumber}</p>
+                          <p className="truncate text-sm font-medium">#{displayOrderNumber(order)}</p>
                           {order.buyerName && (
                             <p className="flex items-center gap-1 text-xs text-muted-foreground">
                               <User className="h-3 w-3" /> {order.buyerName}
@@ -206,7 +207,7 @@ export default function PickupAgentVerifyPage() {
               </CardTitle>
               <CardDescription>
                 {selectedOrder
-                  ? `Verifying order #${selectedOrder.orderNumber}`
+                  ? `Verifying order #${displayOrderNumber(selectedOrder)}`
                   : "Select an order from the list to begin verification"}
               </CardDescription>
             </CardHeader>
@@ -219,7 +220,7 @@ export default function PickupAgentVerifyPage() {
               ) : (
                 <>
                   <div className="rounded-xl border bg-muted/30 p-3 text-sm">
-                    <p className="font-medium">Order #{selectedOrder.orderNumber}</p>
+                    <p className="font-medium">Order #{displayOrderNumber(selectedOrder)}</p>
                     {selectedOrder.buyerName && <p className="text-muted-foreground">Customer: {selectedOrder.buyerName}</p>}
                     {selectedOrder.zoneName && <p className="text-muted-foreground">Station: {selectedOrder.zoneName}</p>}
                     <p className="font-semibold">GHS {Number(selectedOrder.total || 0).toFixed(2)}</p>
@@ -307,7 +308,7 @@ export default function PickupAgentVerifyPage() {
                 {completedOrders.slice(0, 10).map((order) => (
                   <li key={order.id} className="flex items-center justify-between gap-3 px-4 py-3 opacity-70">
                     <div className="min-w-0">
-                      <p className="text-sm font-medium">#{order.orderNumber}</p>
+                      <p className="text-sm font-medium">#{displayOrderNumber(order)}</p>
                       {order.buyerName && (
                         <p className="flex items-center gap-1 text-xs text-muted-foreground">
                           <User className="h-3 w-3" /> {order.buyerName}

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { displayOrderNumber } from "@/lib/orderNumber";
 import { useLocation, useParams } from "wouter";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { fetchSameOriginJson, queryClient } from "@/lib/queryClient";
@@ -245,7 +246,7 @@ export default function PaymentPage() {
           <CardHeader>
             <CardTitle>Payment Already Completed</CardTitle>
             <CardDescription>
-              Order #{order.orderNumber} has already been paid
+              Order #{displayOrderNumber(order)} has already been paid
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
@@ -268,7 +269,7 @@ export default function PaymentPage() {
           <CardHeader>
             <CardTitle>Payment Not Completed</CardTitle>
             <CardDescription>
-              Order #{order.orderNumber} has an unfinished payment attempt. Continue payment to complete checkout.
+              Order #{displayOrderNumber(order)} has an unfinished payment attempt. Continue payment to complete checkout.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
@@ -303,14 +304,14 @@ export default function PaymentPage() {
             <CardTitle>Complete Your Payment</CardTitle>
           </div>
           <CardDescription>
-            You're about to pay for order #{order.orderNumber}
+            You're about to pay for order #{displayOrderNumber(order)}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-6">
           <div className="bg-muted p-4 rounded-lg space-y-2">
             <div className="flex justify-between text-sm">
               <span className="text-muted-foreground">Order Number</span>
-              <span className="font-medium" data-testid="text-order-number">#{order.orderNumber}</span>
+              <span className="font-medium" data-testid="text-order-number">#{displayOrderNumber(order)}</span>
             </div>
             <div className="flex justify-between text-sm">
               <span className="text-muted-foreground">Amount</span>

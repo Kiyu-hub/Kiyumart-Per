@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
+import { displayOrderNumber } from "@/lib/orderNumber";
 import { useParams } from "wouter";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { fetchApiJson } from "@/lib/queryClient";
@@ -154,7 +155,7 @@ function ReceiptScreen({
 
   const itemLines = order.items.map((it) => `  • ${it.name} × ${it.quantity}  GHS ${(it.price * it.quantity).toFixed(2)}`).join("\n");
   const receiptText = [
-    `Order #${order.orderNumber}`,
+    `Order #${displayOrderNumber(order)}`,
     `Date: ${order.date}`,
     `Store: ${order.storeName}`,
     itemLines,
@@ -190,10 +191,10 @@ function ReceiptScreen({
         const blob = await generateCartReceiptPdf(order, brandColor, platformName || "KiyuMart", contactEmail, contactPhone, logoUrl);
         const file = new File([blob], `receipt-${order.orderNumber}.pdf`, { type: "application/pdf" });
         if (navigator.canShare?.({ files: [file] })) {
-          await navigator.share({ files: [file], title: `Receipt #${order.orderNumber}` });
+          await navigator.share({ files: [file], title: `Receipt #${displayOrderNumber(order)}` });
           return;
         }
-        await navigator.share({ title: `Order Receipt #${order.orderNumber}`, text: receiptText });
+        await navigator.share({ title: `Order Receipt #${displayOrderNumber(order)}`, text: receiptText });
       } catch { /* user cancelled */ } finally { setGeneratingPdf(false); }
     } else {
       await navigator.clipboard.writeText(receiptText);

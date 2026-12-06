@@ -1,4 +1,5 @@
 import { useEffect, useState, useRef, useCallback, useMemo } from "react";
+import { displayOrderNumber } from "@/lib/orderNumber";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { MapContainer, Marker, Popup, Polyline, useMap, useMapEvents, Circle, CircleMarker } from "react-leaflet";
 import { DivIcon, LatLng, Map as LeafletMap } from "leaflet";
@@ -1849,7 +1850,7 @@ export default function RealTimeRiderMap({ forceMapboxGl = false }: RealTimeRide
                                   {normalizeVehicleType(rider.vehicleType)} | {isRiderEffectivelyOnline(rider, gpsMonitorNowMs) ? "Online" : "Offline"}
                                 </p>
                                 {rider.orderNumber ? (
-                                  <p className="text-xs text-muted-foreground mb-2">Order #{rider.orderNumber}</p>
+                                  <p className="text-xs text-muted-foreground mb-2">Order #{displayOrderNumber(rider)}</p>
                                 ) : (
                                   <p className="text-xs text-muted-foreground mb-2">No active order</p>
                                 )}
@@ -1884,7 +1885,7 @@ export default function RealTimeRiderMap({ forceMapboxGl = false }: RealTimeRide
                                 <AlertTriangle className="h-4 w-4 text-amber-500" />
                                 <span className="font-bold text-sm">Pending Order</span>
                               </div>
-                              <p className="text-xs mb-1">#{order.orderNumber}</p>
+                              <p className="text-xs mb-1">#{displayOrderNumber(order)}</p>
                               <p className="text-xs text-muted-foreground mb-2">{order.deliveryAddress}</p>
                               <Button 
                                 size="sm" 
@@ -2041,7 +2042,7 @@ export default function RealTimeRiderMap({ forceMapboxGl = false }: RealTimeRide
                       <div>
                         <h4 className="font-medium mb-2 flex items-center gap-2">
                           <Package className="h-4 w-4" />
-                          {selectedRider.orderNumber ? `Order #${selectedRider.orderNumber}` : "No Active Delivery"}
+                          {selectedRider.orderNumber ? `Order #${displayOrderNumber(selectedRider)}` : "No Active Delivery"}
                         </h4>
                         <div className="space-y-2 text-sm">
                           <div className="flex justify-between">
@@ -2246,7 +2247,7 @@ export default function RealTimeRiderMap({ forceMapboxGl = false }: RealTimeRide
                               </span>
                             </div>
                             <p className="mt-1 truncate text-xs text-muted-foreground">
-                              {rider.orderNumber ? `Latest order #${rider.orderNumber}` : "No active order"}
+                              {rider.orderNumber ? `Latest order #${displayOrderNumber(rider)}` : "No active order"}
                             </p>
                           </div>
                         </div>
@@ -2440,7 +2441,7 @@ export default function RealTimeRiderMap({ forceMapboxGl = false }: RealTimeRide
               <div className="p-4 bg-muted rounded-lg">
                 <div className="flex items-center gap-2 mb-2">
                   <Package className="h-5 w-5 text-primary" />
-                  <span className="font-bold">Order #{selectedOrder.orderNumber}</span>
+                  <span className="font-bold">Order #{displayOrderNumber(selectedOrder)}</span>
                 </div>
                 <p className="text-sm text-muted-foreground mb-1">{selectedOrder.deliveryAddress}</p>
                 <p className="text-sm">

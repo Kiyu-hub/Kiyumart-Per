@@ -1,4 +1,5 @@
 import { useEffect, useState, useRef, useCallback } from "react";
+import { displayOrderNumber } from "@/lib/orderNumber";
 import { useQuery } from "@tanstack/react-query";
 import { MapContainer, Marker, Popup, Polyline, useMap } from "react-leaflet";
 import { DivIcon, Icon, LatLng } from "leaflet";
@@ -346,7 +347,7 @@ export default function RiderLiveMap({ className }: RiderLiveMapProps) {
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2 mb-1">
                   <Badge className="bg-blue-500 text-white text-xs">
-                    Order #{activeDelivery.orderNumber}
+                    Order #{displayOrderNumber(activeDelivery)}
                   </Badge>
                   <Badge variant="outline" className="text-xs">
                     {activeDelivery.status.replace(/_/g, " ").toUpperCase()}

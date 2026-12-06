@@ -1,4 +1,5 @@
 import { goBack } from "@/lib/navigation";
+import { displayOrderNumber } from "@/lib/orderNumber";
 import { useState, useEffect, useMemo } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation } from "wouter";
@@ -515,7 +516,7 @@ function ViewOrderDialog({
             <div className="grid grid-cols-2 gap-4">
               <div>
                 <p className="text-sm font-medium text-muted-foreground">Order Number</p>
-                <p className="font-semibold">#{orderDetails.orderNumber}</p>
+                <p className="font-semibold">#{displayOrderNumber(orderDetails)}</p>
               </div>
               <div>
                 <p className="text-sm font-medium text-muted-foreground">Status</p>
@@ -931,7 +932,7 @@ export default function AdminOrders() {
       queryClient.invalidateQueries({ queryKey: ["/api/orders"] });
       toast({
         title: "Rider Assigned",
-        description: `Rider assigned to order #${data.orderNumber}`,
+        description: `Rider assigned to order #${displayOrderNumber(data)}`,
       });
     };
 
@@ -940,7 +941,7 @@ export default function AdminOrders() {
       queryClient.invalidateQueries({ queryKey: ["/api/orders"] });
       toast({
         title: "Delivery Completed",
-        description: `Order #${data.orderNumber} has been delivered`,
+        description: `Order #${displayOrderNumber(data)} has been delivered`,
       });
     };
 
@@ -1451,7 +1452,7 @@ export default function AdminOrders() {
                         className="cursor-pointer hover:bg-primary/10 transition"
                         onClick={() => handleOpenDialog(order.id)}
                       >
-                        #{order.orderNumber} - {formatDistanceToNow(new Date(order.createdAt), { addSuffix: true })}
+                        #{displayOrderNumber(order)} - {formatDistanceToNow(new Date(order.createdAt), { addSuffix: true })}
                       </Badge>
                     ))}
                   </div>
@@ -1727,7 +1728,7 @@ function OrdersList({
             </div>
             <div className="flex-1 min-w-0">
               <h3 className="font-semibold text-sm" data-testid={`text-order-number-${order.id}`}>
-                #{order.orderNumber}
+                #{displayOrderNumber(order)}
               </h3>
               <p className="text-xs text-muted-foreground mt-0.5">
                 {formatDistanceToNow(new Date(order.createdAt), { addSuffix: true })}

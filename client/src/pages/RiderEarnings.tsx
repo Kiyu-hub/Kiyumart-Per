@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { displayOrderNumber } from "@/lib/orderNumber";
 import { useQuery } from "@tanstack/react-query";
 import DashboardLayout from "@/components/DashboardLayout";
 import { useAuth } from "@/lib/auth";
@@ -275,7 +276,7 @@ export default function RiderEarnings() {
                   <a key={receipt.id} href={`/orders/${receipt.orderId}/receipt`} className="flex items-center justify-between rounded-lg border p-3 text-sm hover:bg-accent">
                     <div className="min-w-0">
                       <p className="font-medium truncate">{receipt.receiptNumber}</p>
-                      <p className="text-xs text-muted-foreground truncate">Order #{receipt.orderNumber} • {receipt.orderStatus}</p>
+                      <p className="text-xs text-muted-foreground truncate">Order #{displayOrderNumber(receipt)} • {receipt.orderStatus}</p>
                     </div>
                     <p className="font-semibold">{formatPrice(Number(receipt.total || 0))}</p>
                   </a>

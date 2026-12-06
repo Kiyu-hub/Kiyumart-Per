@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { displayOrderNumber } from "@/lib/orderNumber";
 import { useLocation } from "wouter";
 import DashboardLayout from "@/components/DashboardLayout";
 import { useAuth } from "@/lib/auth";
@@ -102,7 +103,7 @@ export default function SellerDeliveries() {
                   <div className="flex-1">
                     <div className="flex items-center gap-3 mb-2">
                       <Package className="h-5 w-5 text-muted-foreground" />
-                      <p className="font-semibold">Order #{delivery.orderNumber}</p>
+                      <p className="font-semibold">Order #{displayOrderNumber(delivery)}</p>
                       <Badge className={`${getStatusColor(delivery.status)} text-white`}>
                         {delivery.status.replace("_", " ")}
                       </Badge>

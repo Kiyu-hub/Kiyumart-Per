@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { displayOrderNumber } from "@/lib/orderNumber";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronRight, MessageSquare } from "lucide-react";
 import { SubpageShell, SubpageLabel, SubpagePrimary, subFieldStyle, subLabelStyle, subpageColors, useSubpageDark, SUB_TEAL } from "@/components/mobile/MobileSubpage";
@@ -53,7 +54,7 @@ export function MobileSupport({ conversations, isLoading, hasOpenTicket, isCreat
     const chosen = (orders as any[]).find((o) => String(o.id) === orderId);
     const submit = () => {
       if (!subject.trim() || !message.trim()) return;
-      const orderLine = chosen ? `\n\nOrder: #${chosen.orderNumber || String(chosen.id).slice(0, 8).toUpperCase()}` : "";
+      const orderLine = chosen ? `\n\nOrder: #${displayOrderNumber(chosen)}` : "";
       onCreate(subject.trim(), message.trim() + orderLine);
     };
     return (
@@ -66,7 +67,7 @@ export function MobileSupport({ conversations, isLoading, hasOpenTicket, isCreat
             <select value={orderId} onChange={(e) => setOrderId(e.target.value)} style={{ ...subFieldStyle(isDark), appearance: "auto" as any }}>
               <option value="">Choose an order</option>
               {(orders as any[]).slice(0, 30).map((o) => (
-                <option key={o.id} value={o.id}>#{o.orderNumber || String(o.id).slice(0, 8).toUpperCase()}</option>
+                <option key={o.id} value={o.id}>#{displayOrderNumber(o)}</option>
               ))}
             </select>
           </label>

@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from "react";
+import { displayOrderNumber } from "@/lib/orderNumber";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import DashboardLayout from "@/components/DashboardLayout";
 import { Button } from "@/components/ui/button";
@@ -225,7 +226,7 @@ export default function AdminPickupVerifyPage() {
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div className="space-y-0.5">
-                      <p className="font-semibold">#{order.orderNumber}</p>
+                      <p className="font-semibold">#{displayOrderNumber(order)}</p>
                       {order.buyerName && <p className="text-muted-foreground">{order.buyerName}{order.buyerPhone ? ` · ${order.buyerPhone}` : ""}</p>}
                       {order.storeName && <p className="text-muted-foreground">{order.storeName}</p>}
                     </div>
@@ -247,11 +248,11 @@ export default function AdminPickupVerifyPage() {
             <CardHeader>
               <CardTitle className="flex items-center gap-2 text-base">
                 <CheckCircle2 className={`h-5 w-5 ${isAlreadyVerified ? "text-blue-500" : "text-green-600"}`} />
-                {isAlreadyVerified ? "Already Verified" : `Verify Order #${foundOrder.orderNumber}`}
+                {isAlreadyVerified ? "Already Verified" : `Verify Order #${displayOrderNumber(foundOrder)}`}
               </CardTitle>
               <CardDescription>
                 {isAlreadyVerified
-                  ? `Order #${foundOrder.orderNumber} has already been completed.`
+                  ? `Order #${displayOrderNumber(foundOrder)} has already been completed.`
                   : foundOrder.deliveryMethod !== "pickup"
                   ? "This order is not a pickup order."
                   : foundOrder.status !== "ready"
@@ -263,7 +264,7 @@ export default function AdminPickupVerifyPage() {
               <div className="rounded-xl border bg-muted/30 p-4 text-sm">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="space-y-1">
-                    <p className="font-semibold">#{foundOrder.orderNumber}</p>
+                    <p className="font-semibold">#{displayOrderNumber(foundOrder)}</p>
                     {foundOrder.buyerName && <p className="text-muted-foreground">Customer: {foundOrder.buyerName}</p>}
                     {foundOrder.buyerPhone && <p className="text-muted-foreground">Phone: {foundOrder.buyerPhone}</p>}
                     {foundOrder.storeName && <p className="text-muted-foreground">Store: {foundOrder.storeName}</p>}

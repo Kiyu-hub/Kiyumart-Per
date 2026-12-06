@@ -1,4 +1,5 @@
 import { lazyWithRetry } from "@/lib/staleChunkReload";
+import { displayOrderNumber } from "@/lib/orderNumber";
 import { useState, Suspense, useEffect } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation } from "wouter";
@@ -221,7 +222,7 @@ export default function RiderActiveRoute() {
                 <div className="flex items-center gap-3">
                   <Package className="h-6 w-6 text-primary" />
                   <div>
-                    <p className="font-semibold">Order #{activeDelivery.orderNumber}</p>
+                    <p className="font-semibold">Order #{displayOrderNumber(activeDelivery)}</p>
                     <Badge className="bg-blue-500 text-white mt-1">
                       {activeDelivery.status.replace(/_/g, " ").toUpperCase()}
                     </Badge>

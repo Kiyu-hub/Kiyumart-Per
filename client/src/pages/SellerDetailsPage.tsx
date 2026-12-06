@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { displayOrderNumber } from "@/lib/orderNumber";
 import { useQuery } from "@tanstack/react-query";
 import { useLocation, useParams } from "wouter";
 import { format } from "date-fns";
@@ -898,7 +899,7 @@ export default function SellerDetailsPage() {
                 <CardContent className="space-y-4 p-5">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
-                      <p className="text-lg font-semibold">Order #{order.orderNumber}</p>
+                      <p className="text-lg font-semibold">Order #{displayOrderNumber(order)}</p>
                       <p className="text-sm text-muted-foreground">{order.buyer?.name || "Buyer"} • {order.buyer?.email || "No email"}</p>
                     </div>
                     <div className="flex flex-wrap gap-2">

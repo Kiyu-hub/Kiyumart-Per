@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { displayOrderNumber } from "@/lib/orderNumber";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useLocation, useParams } from "wouter";
 import DashboardLayout from "@/components/DashboardLayout";
@@ -400,7 +401,7 @@ export default function AdminOrderActionPage() {
                       <Badge className={paymentStatus === "paid" ? "bg-green-600/90" : "bg-amber-500/90"}>{paymentStatus}</Badge>
                     </div>
                     <div>
-                      <h1 className="text-3xl font-semibold tracking-tight">Order #{orderDetails.orderNumber}</h1>
+                      <h1 className="text-3xl font-semibold tracking-tight">Order #{displayOrderNumber(orderDetails)}</h1>
                       <p className="mt-2 max-w-2xl text-sm text-muted-foreground">{actionNote}</p>
                       <div className="mt-4 flex flex-wrap gap-3">
                         <Button variant="outline" onClick={() => navigate(`/track/${encodeURIComponent(orderDetails.id)}`)}>

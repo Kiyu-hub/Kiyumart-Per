@@ -1,4 +1,5 @@
 import { hardRefresh } from "@/lib/staleChunkReload";
+import { displayOrderNumber } from "@/lib/orderNumber";
 import { useEffect, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -267,7 +268,7 @@ export default function PaymentSuccess() {
               <div className="flex items-center justify-between">
                 <div>
                   <CardTitle>Order Details</CardTitle>
-                  <CardDescription>Order #{order.orderNumber}</CardDescription>
+                  <CardDescription>Order #{displayOrderNumber(order)}</CardDescription>
                 </div>
                 <Badge className="bg-primary text-primary-foreground" data-testid="badge-status">
                   {order.status}
@@ -496,7 +497,7 @@ export default function PaymentSuccess() {
                   URL.revokeObjectURL(url);
                   toast({ title: "PDF receipt downloaded" });
                 } catch {
-                  const lines = [`Order #${order.orderNumber}`, `Total: ${formatPrice(parseFloat(order.total))}`, `Status: Paid`].join("\n");
+                  const lines = [`Order #${displayOrderNumber(order)}`, `Total: ${formatPrice(parseFloat(order.total))}`, `Status: Paid`].join("\n");
                   const blob = new Blob([lines], { type: "text/plain" });
                   const url = URL.createObjectURL(blob);
                   const a = document.createElement("a");
@@ -512,7 +513,7 @@ export default function PaymentSuccess() {
               variant="outline"
               size="sm"
               onClick={async () => {
-                const text = `Order #${order.orderNumber} — ${formatPrice(parseFloat(order.total))} — Paid`;
+                const text = `Order #${displayOrderNumber(order)} — ${formatPrice(parseFloat(order.total))} — Paid`;
                 if (navigator.share) {
                   try { await navigator.share({ title: "Order Receipt", text }); } catch { /* cancelled */ }
                 } else {

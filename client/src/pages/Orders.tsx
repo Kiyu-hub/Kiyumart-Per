@@ -1,4 +1,5 @@
 import { useQuery, useMutation } from "@tanstack/react-query";
+import { displayOrderNumber } from "@/lib/orderNumber";
 import { useLocation } from "wouter";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { useAuth } from "@/lib/auth";
@@ -371,21 +372,7 @@ export default function Orders() {
     };
   };
 
-  const getDisplayOrderNumber = (order: Order) => {
-    const raw = String(order.orderNumber || "").replace(/^#/, "").trim();
-    const orderIdToken = String(order.id || "").replace(/-/g, "").slice(0, 4).toUpperCase() || "XXXX";
-    const normalizedRaw = raw.toUpperCase();
-    const ordMatch = normalizedRaw.match(/^ORD-(\d{10,17})(?:-([A-Z0-9]+))?$/);
-
-    if (ordMatch) {
-      const timestampPart = ordMatch[1];
-      const suffixPart = (ordMatch[2] || orderIdToken).replace(/[^A-Z0-9]/g, "").slice(0, 4) || orderIdToken;
-      return `ORD-${timestampPart}-${suffixPart}`;
-    }
-
-    if (normalizedRaw.length > 0) return normalizedRaw;
-    return `ORD-${String(order.id || "").replace(/-/g, "").slice(0, 12).toUpperCase()}`;
-  };
+  const getDisplayOrderNumber = (order: Order) => displayOrderNumber(order);
   const getFulfillmentLabel = (order: Order) => {
     const method = normalize(order.deliveryMethod);
     if (method === "pickup" || method === "store_pickup") return "Pickup";

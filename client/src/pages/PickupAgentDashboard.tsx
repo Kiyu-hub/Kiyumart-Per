@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { displayOrderNumber } from "@/lib/orderNumber";
 import { useLocation } from "wouter";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import DashboardLayout from "@/components/DashboardLayout";
@@ -236,7 +237,7 @@ export default function PickupAgentDashboard() {
                       <CardContent className="space-y-4 p-5">
                         <div className="flex items-start justify-between gap-3">
                           <div className="min-w-0 flex-1">
-                            <p className="text-lg font-semibold">#{order.orderNumber}</p>
+                            <p className="text-lg font-semibold">#{displayOrderNumber(order)}</p>
                             <p className="text-sm text-muted-foreground">
                               {new Date(order.createdAt).toLocaleString()}
                             </p>

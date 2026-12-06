@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { displayOrderNumber } from "@/lib/orderNumber";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import DashboardLayout from "@/components/DashboardLayout";
@@ -220,7 +221,7 @@ export default function RiderDeliveries() {
                 <div key={offer.orderId} className="rounded-lg border bg-background p-3">
                   <div className="flex items-center justify-between gap-3">
                     <div>
-                      <p className="font-semibold">Order #{offer.orderNumber}</p>
+                      <p className="font-semibold">Order #{displayOrderNumber(offer)}</p>
                       <p className="text-xs text-muted-foreground">{offer.deliveryAddress || "Delivery address unavailable"}</p>
                       <p className="text-[11px] text-muted-foreground mt-1">
                         Radius {typeof offer.radiusKm === "number" ? `${offer.radiusKm} km` : "N/A"}
@@ -292,7 +293,7 @@ export default function RiderDeliveries() {
                     <div className="flex items-center gap-3">
                       <Package className="h-5 w-5 text-muted-foreground" />
                       <div>
-                        <p className="font-semibold">Order #{delivery.orderNumber}</p>
+                        <p className="font-semibold">Order #{displayOrderNumber(delivery)}</p>
                         <p className="text-sm text-muted-foreground">
                           {delivery.buyer?.name || "Customer"}
                           {orderNumberFromUrl && delivery.id === focusedDeliveryId ? ` • Ref #${orderNumberFromUrl}` : ""}

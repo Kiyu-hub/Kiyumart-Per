@@ -1,4 +1,5 @@
 import { lazyWithRetry } from "@/lib/staleChunkReload";
+import { displayOrderNumber } from "@/lib/orderNumber";
 import { useEffect, Suspense } from "react";
 import { useLocation } from "wouter";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -246,7 +247,7 @@ export default function RiderDashboard() {
                 {currentOrder ? (
                   <Card className="p-4">
                     <div className="mb-3">
-                      <p className="font-semibold">Order #{currentOrder.orderNumber}</p>
+                      <p className="font-semibold">Order #{displayOrderNumber(currentOrder)}</p>
                       <p className="text-sm text-muted-foreground">{currentOrder.deliveryAddress || "Delivery address unavailable"}</p>
                     </div>
                     <OrderStatusTimeline

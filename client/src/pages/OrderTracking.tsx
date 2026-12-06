@@ -1,4 +1,5 @@
 import { canGoBackInApp, goBack } from "@/lib/navigation";
+import { displayOrderNumber } from "@/lib/orderNumber";
 import { lazyWithRetry } from "@/lib/staleChunkReload";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -302,7 +303,7 @@ function OrderTrackingMain() {
       // Show toast notification
       toast({
         title: "Order Status Updated",
-        description: `Order #${data.orderNumber} status updated to ${toCustomerStatusLabel(data.status)}`,
+        description: `Order #${displayOrderNumber(data)} status updated to ${toCustomerStatusLabel(data.status)}`,
       });
     });
 
@@ -328,7 +329,7 @@ function OrderTrackingMain() {
           
           toast({
             title: "Delivery Location Updated",
-            description: `Order #${data.orderNumber} delivery progress has been updated`,
+            description: `Order #${displayOrderNumber(data)} delivery progress has been updated`,
           });
         }
       });
@@ -591,7 +592,7 @@ function OrderTrackingMain() {
                           <div>
                             <p className="text-sm text-muted-foreground">Order Number</p>
                             <p className="text-lg font-semibold" data-testid={`text-order-number-${order.id}`}>
-                              #{order.orderNumber}
+                              #{displayOrderNumber(order)}
                             </p>
                           </div>
                           <OrderStatusBadge status={statusForDisplay} deliveryMethod={order.deliveryMethod} />
