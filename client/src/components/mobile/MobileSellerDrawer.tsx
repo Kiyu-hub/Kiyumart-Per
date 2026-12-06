@@ -4,6 +4,7 @@
  * DashboardSidebar "seller" menu. Type 1 styling: white, thin lines, teal for the
  * selected page.
  */
+import { countBadgeStyle } from "@/components/mobile/CountBadge";
 import { unreadCountQuery } from "@/lib/unreadCount";
 import { useEffect, type ReactNode } from "react";
 import { useLocation } from "wouter";
@@ -109,7 +110,7 @@ export function useSellerMenu(opts?: { pendingOrders?: number; needsPayoutSetup?
   ].filter((r) => (r.id === "payment-setup" ? on("payouts.request") : on("analytics.view")));
   const shop: SellerMenuItem[] = [
     { id: "settings", label: "Settings", icon: i.settings, to: "/seller/settings" },
-    { id: "notifications", label: "Notifications", icon: i.bell, to: "/seller/notifications", badge: unread ? String(unread > 99 ? "99+" : unread) : undefined },
+    { id: "notifications", label: "Notifications", icon: i.bell, to: "/seller/notifications", badge: unread ? String(unread > 9 ? "9+" : unread) : undefined },
     { id: "messages", label: "Messages", icon: i.message, to: "/seller/messages" },
     { id: "support", label: "Support", icon: i.headphones, to: "/support" },
     { id: "seller-chat", label: "Seller Chat", icon: i.chat, to: "/seller-chat" },
@@ -231,7 +232,9 @@ export function MobileSellerDrawer({ open, onClose, pendingOrders, needsPayoutSe
                     {active && <span aria-hidden="true" style={{ position: "absolute", left: 0, top: 10, bottom: 10, width: 3, borderRadius: "0 3px 3px 0", background: SELLER_TEAL }} />}
                     <SellerIcon d={it.icon} size={21} color={active ? SELLER_TEAL : "currentColor"} />
                     <span style={{ flex: 1 }}>{it.label}</span>
-                    {it.badge && <span style={{ minWidth: 22, height: 22, padding: "0 7px", borderRadius: 11, border: `1px solid ${SELLER_TEAL}`, color: SELLER_TEAL, font: `700 12px ${F}`, display: "grid", placeItems: "center", boxSizing: "border-box" }}>{it.badge}</span>}
+                    {it.badge && (/^\d+\+?$/.test(it.badge)
+                      ? <span style={countBadgeStyle()}>{it.badge}</span>
+                      : <span style={{ minWidth: 22, height: 22, padding: "0 7px", borderRadius: 11, border: `1px solid ${SELLER_TEAL}`, color: SELLER_TEAL, font: `700 12px ${F}`, display: "grid", placeItems: "center", boxSizing: "border-box" }}>{it.badge}</span>)}
                   </button>
                 );
               })}

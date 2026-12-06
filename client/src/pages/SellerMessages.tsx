@@ -1,3 +1,4 @@
+import { isPhoneScreen } from "@/hooks/useMobileDevice";
 import { canGoBackInApp, goBack } from "@/lib/navigation";
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useLocation } from "wouter";
@@ -56,7 +57,7 @@ interface Message {
 }
 
 // On phones this page skips DashboardLayout, so it runs the seller profile check itself.
-const isMobileWidth = () => typeof window !== "undefined" && window.innerWidth < 768;
+const isMobileWidth = () => typeof window !== "undefined" && isPhoneScreen();
 
 export default function SellerMessages() {
   const [selectedUserId, setSelectedUserId] = useState<string | null>(null);

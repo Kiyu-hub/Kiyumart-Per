@@ -1,3 +1,4 @@
+import { cleanNoticeText, cleanNoticeTitle } from "@shared/noticeText";
 import { createContext, useCallback, useContext, useEffect, useState, ReactNode } from "react";
 import { useAuth } from "@/lib/auth";
 import { useToast } from "@/hooks/use-toast";
@@ -386,13 +387,15 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
       queryClient.invalidateQueries({ queryKey: ["/api/auth/me"] });
       queryClient.invalidateQueries({ queryKey: ["/api/support/conversations"] });
 
+      const title = cleanNoticeTitle(data.title);
+      const message = cleanNoticeText(data.message);
       toast({
-        title: data.title,
-        description: data.message,
+        title,
+        description: message,
         variant: data.type === "error" ? "destructive" : "default",
         duration: 6000,
       });
-      showDeviceNotification(data.title, data.message, `notif-${Date.now()}`);
+      showDeviceNotification(title, message, `notif-${Date.now()}`);
       playNotificationSound();
     });
 

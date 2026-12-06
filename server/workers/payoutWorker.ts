@@ -207,8 +207,8 @@ export async function runPayoutWorker(io?: any) {
                 await storage.createNotification({
                   userId: payout.sellerId,
                   type: 'payout',
-                  title: 'Complete Payout Setup To Receive Funds',
-                  message: `We could not transfer your seller settlement because your mobile money setup is incomplete or invalid. Update your payout setup so ${payout.amount} can be transferred.`,
+                  title: 'Set up your payment details',
+                  message: `We couldn't send you ${payout.amount} because your Mobile Money details are missing or wrong. Update them on Payment Setup.`,
                   metadata: {
                     link: '/seller/payment-setup',
                     payoutId: payout.id,

@@ -9,6 +9,7 @@
  * the restaurants section keep the original behaviour. Colours are the
  * existing mobile palette only.
  */
+import { countBadgeStyle } from "@/components/mobile/CountBadge";
 import { unreadCountQuery } from "@/lib/unreadCount";
 import { useIsDark, toggleTheme as toggleAppTheme } from "@/lib/theme";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -581,12 +582,8 @@ export function MobileHomeFashion({
     : { '--mb': '#F5F5F7', '--ms': '#FFFFFF',  '--msh': '#E8E8ED',  '--mm': 'rgba(60,60,67,0.55)',  '--mo': 'rgba(0,0,0,0.09)',         '--mt': '#111111' };
 
   const badge = (n: number) => (
-    <div style={{
-      position: 'absolute', top: 6, right: 5, minWidth: 16, height: 16, borderRadius: 8,
-      background: TEAL, fontSize: 10, fontWeight: 700, color: '#fff', display: 'grid', placeItems: 'center',
-      padding: '0 4px', border: `1.5px solid ${vars['--mb']}`,
-    }}>
-      {n > 99 ? '99+' : n}
+    <div style={countBadgeStyle({ position: 'absolute', top: 2, right: 0, border: `2px solid ${vars['--mb']}` })}>
+      {n > 9 ? '9+' : n}
     </div>
   );
 

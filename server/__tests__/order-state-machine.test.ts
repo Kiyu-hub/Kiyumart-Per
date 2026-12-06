@@ -47,6 +47,21 @@ async function run() {
   const onWay = assertCanTransition({ order: { ...ext, status: "external_dispatch_arranged" }, targetStatus: "en_route", actorId: "s-1", actorRole: "seller", ...ctxExtra });
   if (!onWay.valid) throw new Error("Expected seller to mark own arranged delivery on the way: " + onWay.error);
 
+  // Who finishes a shop-booked delivery: the shop (Delivered) or the buyer (I've got my parcel).
+  const onTheWay = { ...ext, status: "en_route", buyerId: "b-1" };
+  const shopDone = assertCanTransition({ order: onTheWay, targetStatus: "delivered", actorId: "s-1", actorRole: "seller", ...ctxExtra });
+  if (!shopDone.valid) throw new Error("Expected seller to mark own booked delivery delivered: " + shopDone.error);
+  const otherShopDone = assertCanTransition({ order: onTheWay, targetStatus: "delivered", actorId: "s-2", actorRole: "seller", ...ctxExtra });
+  if (otherShopDone.valid) throw new Error("Expected another seller to be blocked from marking delivered");
+  const internalShopDone = assertCanTransition({ order: onTheWay, targetStatus: "delivered", actorId: "s-1", actorRole: "seller", isExternalRiderSystemEnabled: false } as any);
+  if (internalShopDone.valid) throw new Error("Expected seller to be blocked when KiyuMart riders deliver");
+  const buyerGot = assertCanTransition({ order: onTheWay, targetStatus: "completed", actorId: "b-1", actorRole: "buyer", ...ctxExtra });
+  if (!buyerGot.valid) throw new Error("Expected buyer to confirm own parcel: " + buyerGot.error);
+  const otherBuyer = assertCanTransition({ order: onTheWay, targetStatus: "completed", actorId: "b-2", actorRole: "buyer", ...ctxExtra });
+  if (otherBuyer.valid) throw new Error("Expected another buyer to be blocked");
+  const buyerAfterShop = assertCanTransition({ order: { ...onTheWay, status: "delivered" }, targetStatus: "completed", actorId: "b-1", actorRole: "buyer", ...ctxExtra });
+  if (!buyerAfterShop.valid) throw new Error("Expected buyer to confirm after the shop marked delivered: " + buyerAfterShop.error);
+
   console.log("✅ order-state-machine.test passed");
 }
 

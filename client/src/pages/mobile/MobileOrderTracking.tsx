@@ -1,7 +1,7 @@
 import { useEffect, type ReactNode } from "react";
 import { displayOrderNumber } from "@/lib/orderNumber";
 import { useLocation, useRoute } from "wouter";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import type { Socket } from "socket.io-client";
 import { connectRealtime } from "@/lib/realtimeSocket";
 import { Bike, Bus, Car, Check, Headphones, MapPin, Phone, QrCode, Store, Truck } from "lucide-react";
@@ -15,6 +15,8 @@ import RateYourItems from "@/components/RateYourItems";
 import { SubpageLabel, SubpageShell, SUB_F, SUB_TEAL, subpageColors, useSubpageDark } from "@/components/mobile/MobileSubpage";
 import { DELIVERY_COPY, formatGhanaPhone } from "@/lib/deliveryLocation";
 import { deliveryCopyKey } from "@/pages/mobile/MobileOrderPlaced";
+import { orderFlow, stepIndex, STEP_NAMES, buyerStepLines } from "@shared/orderSteps";
+import { apiRequest, queryClient } from "@/lib/queryClient";
 
 /*
  * Phone "Track order" page for shop orders (approved 28 Nov 2026,
@@ -65,25 +67,6 @@ interface HistoryEntry {
 
 type Kind = "third_party" | "bus" | "pickup" | "rider";
 
-const STEP_TITLES: Record<Kind, string[]> = {
-  third_party: ["Order placed", "Preparing delivery", "Packaged", "On the way", "Delivered"],
-  rider: ["Order placed", "Preparing delivery", "Packaged", "On the way", "Delivered"],
-  bus: ["Order placed", "Preparing bus handoff", "Packaged", "On the bus", "Completed"],
-  pickup: ["Order placed", "Preparing order", "Packaged", "Ready to collect", "Completed"],
-};
-
-function stepFor(status: string, kind: Kind): number {
-  const s = String(status || "").toLowerCase().trim();
-  if (["delivered", "completed"].includes(s)) return kind === "bus" && s === "delivered" ? 3 : 4;
-  if (["picked_up", "in_transit", "en_route", "out_for_delivery", "delivering"].includes(s)) return 3;
-  // Delivery booked but not moving yet: still "arranging delivery" for the buyer.
-  if (s === "external_dispatch_arranged") return 2;
-  if (s === "ready" || s === "ready_for_pickup") return kind === "pickup" ? 3 : 2;
-  if (["packaged", "rider_arrived"].includes(s)) return 2;
-  if (["confirmed", "processing", "searching_rider", "assigned", "assigned_to_rider"].includes(s)) return 1;
-  return 0;
-}
-
 function money(value: unknown) {
   const n = parseFloat(String(value ?? 0));
   return Number.isFinite(n) ? n : 0;
@@ -127,6 +110,18 @@ export default function MobileOrderTracking() {
     queryFn: () => fetchSameOriginJson(`/api/stores/by-seller/${encodeURIComponent(order!.sellerId!)}`),
   });
 
+  const confirmReceived = useMutation({
+    mutationFn: async () => {
+      const r = await apiRequest("PATCH", `/api/orders/${orderId}/status`, { status: "completed", reason: "buyer_confirmed_received" });
+      if (!r.ok) throw new Error((await r.json().catch(() => ({})))?.error || "Couldn't save. Please try again.");
+      return r.json();
+    },
+    onSuccess: () => {
+      void refetch();
+      queryClient.invalidateQueries({ queryKey: ["/api/orders"] });
+    },
+  });
+
   useEffect(() => {
     if (!user?.id || !orderId) return;
     const socket: Socket = connectRealtime({ withCredentials: true });
@@ -150,28 +145,29 @@ export default function MobileOrderTracking() {
   const shopName = order.sellerInfo?.storeName || store?.name || order.sellerInfo?.name || "Shop";
   const status = String(order.status || "").toLowerCase();
   const cancelled = status === "cancelled" || status === "disputed";
-  const current = stepFor(status, kind);
-  const titles = STEP_TITLES[kind];
+  // Same steps and words as the seller sees (shared/orderSteps.ts).
+  const flow = orderFlow(order, !isExternalRiderSystemEnabled);
+  const titles = STEP_NAMES[flow];
+  const last = titles.length - 1;
+  const rawStep = stepIndex(order, flow);
+  const current = Math.max(0, rawStep);
   const stepTimes = titles.map((_, index) => {
     if (index === 0) return order.createdAt;
-    const hit = history.find((h) => stepFor(h.toStatus, kind) >= index);
+    const hit = history.find((h) => stepIndex({ ...order, status: h.toStatus }, flow) >= index);
     return hit?.createdAt || null;
   });
-  const subs = [
-    "Payment received",
-    "The shop is getting it ready",
-    kind === "pickup" ? "Packed and almost ready" : kind === "rider" ? "Waiting for a KiyuMart rider" : kind === "bus" ? "The shop is booking the bus" : "The shop is arranging delivery",
-    copy.onTheWay,
-    kind === "pickup" ? "You've collected your order" : "You've received your parcel",
-  ];
-  const statusLabel = cancelled ? (status === "disputed" ? "Disputed" : "Cancelled") : current >= 4 ? "Completed" : titles[current];
-  const statusColor = cancelled ? "#B3261E" : current >= 4 ? "#1E7E34" : current === 0 ? c.soft : "#A35A00";
+  const subs = buyerStepLines(flow, order);
+  const finished = !cancelled && current >= last;
+  const statusLabel = cancelled ? (status === "disputed" ? "Problem reported" : "Cancelled") : titles[current];
+  const statusColor = cancelled ? "#B3261E" : finished ? "#1E7E34" : current === 0 ? c.soft : "#A35A00";
+  // Shop-booked delivery on its way: the buyer confirms they have it.
+  const canConfirmReceived = !cancelled && (flow === "bus" || flow === "courier") && current === last - 1;
   const MethodIcon = kind === "third_party" ? Car : kind === "bus" ? Bus : kind === "rider" ? Bike : Store;
   const pickupWhere = order.pickupStationInfo?.name
     ? [order.pickupStationInfo.name, order.pickupStationInfo.locationLabel || [order.pickupStationInfo.city, order.pickupStationInfo.region].filter(Boolean).join(", ")].filter(Boolean).join(" · ")
     : store?.location || "";
   const code = kind === "pickup" ? order.pickupOtp || order.deliveryOtp : order.deliveryOtp || order.pickupOtp;
-  const showCode = !cancelled && (kind === "pickup" || kind === "rider") && (order.qrCode || code) && current < 4;
+  const showCode = !cancelled && (kind === "pickup" || kind === "rider") && (order.qrCode || code) && !finished;
   const items = Array.isArray(order.items) ? order.items : [];
   const coupon = money(order.couponDiscount);
   const fee = money(order.deliveryFee);
@@ -200,8 +196,8 @@ export default function MobileOrderTracking() {
       <SubpageLabel isDark={isDark}>Progress</SubpageLabel>
       <div style={{ padding: "4px 24px 0" }}>
         {titles.map((title, index) => {
-          const done = !cancelled && (index < current || (index === current && current === 4));
-          const now = !cancelled && index === current && current < 4;
+          const done = !cancelled && (index < current || (index === current && finished));
+          const now = !cancelled && index === current && !finished;
           const last = index === titles.length - 1;
           const faded = !done && !now;
           return (
@@ -225,6 +221,17 @@ export default function MobileOrderTracking() {
             </div>
           );
         })}
+        {canConfirmReceived && (
+          <div style={{ margin: "6px 0 4px", padding: 14, border: `1px solid ${c.line}`, borderRadius: 14 }}>
+            <div style={{ fontSize: 15, fontWeight: 600 }}>Got your parcel?</div>
+            <div style={{ fontSize: 13, color: c.soft, marginTop: 2, lineHeight: 1.45 }}>Let the shop know it arrived safely.</div>
+            <button type="button" data-testid="button-confirm-received" onClick={() => confirmReceived.mutate()} disabled={confirmReceived.isPending}
+              style={{ marginTop: 12, width: "100%", height: 48, borderRadius: 24, border: "none", background: SUB_TEAL, color: "#fff", fontSize: 15, fontWeight: 700, fontFamily: SUB_F, cursor: "pointer", opacity: confirmReceived.isPending ? 0.6 : 1 }}>
+              {confirmReceived.isPending ? "Saving…" : "I've got my parcel"}
+            </button>
+            {confirmReceived.isError && <div style={{ fontSize: 13, color: "#B3261E", marginTop: 8 }}>{(confirmReceived.error as Error)?.message}</div>}
+          </div>
+        )}
         {cancelled && <p style={{ margin: "4px 0 0", fontSize: 14, color: "#B3261E" }}>This order was {statusLabel.toLowerCase()}. Contact support if you need help.</p>}
       </div>
 
@@ -299,7 +306,7 @@ export default function MobileOrderTracking() {
         ))}
       </div>
 
-      {!cancelled && current >= 4 && (
+      {finished && (
         <div id="rate">
           <RateYourItems variant="mobile" isDark={isDark} items={items.map((it) => ({ productId: it.productId, name: it.productName || "Item", image: it.image }))} />
         </div>

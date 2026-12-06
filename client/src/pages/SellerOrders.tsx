@@ -1,3 +1,4 @@
+import { sellerStep } from "@shared/orderSteps";
 import { canGoBackInApp, goBack } from "@/lib/navigation";
 import { displayOrderNumber } from "@/lib/orderNumber";
 import PickupVerificationScanner from "@/components/PickupVerificationScanner";
@@ -270,57 +271,16 @@ export default function SellerOrders() {
   // One place for what the seller sees for each order status. Labels use the
   // same words as the buyer's tracking page; hints say what the seller does next.
   const getSellerActionState = (order: Order): { label: string; hint: string; className: string; tone: BadgeTone; action: boolean } => {
-    const status = normalize(order.status);
-    const paymentStatus = normalizePaymentStatus(order.paymentStatus);
-    const pickupFlow = isPickupMethod(order.deliveryMethod);
-    const shopPickup = pickupFlow && !String((order as any).deliveryZoneId || "").trim();
-    const externalDeliveryFlow = !showInternalRiderFeatures && !pickupFlow;
-    const busOrder = isVipBusOrder(order);
-    const C = {
+    // One set of plain-word steps for seller, buyer and admin (shared/orderSteps.ts).
+    const C: Record<BadgeTone, string> = {
       act: "bg-orange-100 text-orange-900 dark:bg-orange-900/30 dark:text-orange-200",
       wait: "bg-yellow-100 text-yellow-900 dark:bg-yellow-900/30 dark:text-yellow-200",
       info: "bg-blue-100 text-blue-900 dark:bg-blue-900/30 dark:text-blue-200",
       ok: "bg-green-100 text-green-900 dark:bg-green-900/30 dark:text-green-200",
       no: "bg-red-100 text-red-900 dark:bg-red-900/30 dark:text-red-200",
     };
-    const st = (label: string, hint: string, tone: BadgeTone, action = false) => ({ label, hint, tone, action, className: C[tone] });
-
-    if (status === "cancelled") return st("Cancelled", "No action needed", "no");
-    if (status === "disputed") return st("Disputed", "Our team is looking into this order", "no");
-    if (status === "completed") return st("Completed", "No action needed", "ok");
-    if (status === "delivered") return st("Delivered", "No action needed", "ok");
-    if (paymentStatus !== "paid" && ["pending", "created", "unpaid"].includes(status)) {
-      return st("Awaiting payment", "Wait for the buyer to pay before packing", "wait");
-    }
-    if (["pending", "created", "paid"].includes(status)) {
-      return st("New order", "Start packing this order", "act", true);
-    }
-    if (["processing", "preparing", "confirmed"].includes(status)) {
-      return st("Packing", "Tick each item, then mark the order packed", "act", true);
-    }
-    if (status === "packaged") {
-      if (shopPickup) return st("Packed", "When the buyer arrives, scan their QR code or type their code on Verify pickup", "info");
-      if (pickupFlow) return st("Packed", "Waiting for the order to go to the pickup point", "info");
-      if (externalDeliveryFlow) return st("Packed", "Mark it ready for delivery", "act", true);
-      return st("Packed", "Mark it ready for dispatch", "act", true);
-    }
-    if (status === "ready") {
-      if (pickupFlow) return st("Ready to collect", shopPickup ? "Verify the buyer's code when they arrive" : "Waiting at the pickup point", "info");
-      if (externalDeliveryFlow) return busOrder
-        ? st("Ready for delivery", "Book the VIP bus, then tap \"I've booked the bus\"", "act", true)
-        : st("Ready for delivery", "Book a Yango or Bolt rider, then tap \"I've booked the rider\"", "act", true);
-      return st("Ready for dispatch", "Find a rider for this order", "act", true);
-    }
-    if (status === "searching_rider") return st("Finding a rider", "We are looking for a rider", "info");
-    if (status === "assigned") return st("Rider assigned", "The rider is coming to your shop", "info");
-    if (status === "rider_arrived") return st("Rider at your shop", "Hand the parcel to the rider", "act", true);
-    if (status === "external_dispatch_arranged") return busOrder
-      ? st("Bus booked", "When the bus leaves with the parcel, tap \"Bus has left\"", "act", true)
-      : st("Delivery arranged", "When the rider collects the parcel, tap \"Rider has picked it up\"", "act", true);
-    if (["picked_up", "in_transit", "en_route", "arrived"].includes(status)) {
-      return st("On the way", externalDeliveryFlow ? "The parcel is on its way to the buyer" : "The rider has the parcel", "ok");
-    }
-    return st("Order placed", "Review the order details", "info");
+    const step = sellerStep(order as any, showInternalRiderFeatures);
+    return { ...step, className: C[step.tone] };
   };
   const requiresSellerAction = (order?: Order) => {
     if (!order) return false;
@@ -406,6 +366,30 @@ export default function SellerOrders() {
         description: extractApiErrorMessage(error),
         variant: "destructive",
       });
+    },
+  });
+
+  // Shop-booked delivery: "I've booked the bus / a rider". An order still on
+  // "packaged" is moved to "ready" first, so it always works in one tap.
+  const bookDeliveryMutation = useMutation({
+    mutationFn: async ({ order, bus }: { order: Order; bus: boolean }) => {
+      const send = async (status: string, reason: string) => {
+        const r = await apiRequest("PATCH", `/api/orders/${order.id}/status`, { status, reason });
+        if (!r.ok) {
+          const err = await r.json().catch(() => ({}));
+          throw new Error(err?.error || err?.message || "Could not update the order");
+        }
+        return r.json();
+      };
+      if (normalize(order.status) === "packaged") await send("ready", "seller_marked_ready_for_external_delivery");
+      return send("external_dispatch_arranged", bus ? "seller_booked_vip_bus" : "seller_booked_external_rider");
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/orders"] });
+      toast({ title: "Saved", description: "The buyer can see the update." });
+    },
+    onError: (error: unknown) => {
+      toast({ title: "Couldn't save", description: extractApiErrorMessage(error), variant: "destructive" });
     },
   });
 
@@ -707,20 +691,21 @@ export default function SellerOrders() {
       const method = normalize(o.deliveryMethod);
       const isExternal = isExternalRiderSystemEnabled && method !== "pickup";
       const canStartPackaging = orderContext === "seller" && isPaid && ["created", "pending", "confirmed"].includes(st);
-      const canMarkReady = orderContext === "seller" && isPaid && method !== "pickup" &&
-        (isExternal ? ["packaged"].includes(st) : ["processing", "confirmed"].includes(st));
+      // Shop-booked delivery: "Done packing" goes straight to booking, so no separate "Mark ready" tap.
+      const canMarkReady = orderContext === "seller" && isPaid && method !== "pickup" && !isExternal && ["processing", "confirmed"].includes(st);
       const canMarkPackaged = orderContext === "seller" && isPaid && (method === "pickup" || isExternal) && ["processing", "confirmed"].includes(st);
       const canStartRiderMatching = orderContext === "seller" && !isExternalRiderSystemEnabled && isPaid && !o.riderId &&
         ["rider", "bus"].includes(method) && ["ready"].includes(st);
-      const canBookRider = orderContext === "seller" && isPaid && isExternal && st === "ready";
+      const canBookRider = orderContext === "seller" && isPaid && isExternal && ["packaged", "ready"].includes(st);
       const canMarkOnTheWay = orderContext === "seller" && isPaid && isExternal && st === "external_dispatch_arranged";
+      const canMarkDelivered = orderContext === "seller" && isPaid && isExternal && ["picked_up", "in_transit", "en_route", "arrived"].includes(st);
       const busOrder = isVipBusOrder(o);
       const showShopPickupCode = orderContext === "seller" && isPickupMethod(o.deliveryMethod) &&
         !String((o as any).deliveryZoneId || "").trim() && ["packaged", "ready"].includes(st);
       const items = o.items || [];
       const checked = items.reduce((n, _it, i) => n + (packagedItemChecks[`${o.id}-${i}`] ? 1 : 0), 0);
       const allChecked = items.length === 0 || checked === items.length;
-      const busy = updateOrderStatusMutation.isPending || startRiderMatchingMutation.isPending || markThirdPartyReadyMutation.isPending;
+      const busy = updateOrderStatusMutation.isPending || startRiderMatchingMutation.isPending || markThirdPartyReadyMutation.isPending || bookDeliveryMutation.isPending;
       const coupon = Math.max(0, Number(o.couponDiscount) || 0);
       const subtotal = Math.max(0, Number(o.subtotal) || 0);
       const deliveryFee = Math.max(0, Number(o.deliveryFee) || 0);
@@ -733,7 +718,7 @@ export default function SellerOrders() {
       );
       const showRider = showInternalRiderFeatures && o.riderInfo &&
         ["assigned", "rider_arrived", "picked_up", "in_transit", "en_route", "delivered", "completed"].includes(st);
-      const noAction = !canStartPackaging && !canMarkPackaged && !canMarkReady && !canStartRiderMatching && !showShopPickupCode && !canBookRider && !canMarkOnTheWay;
+      const noAction = !canStartPackaging && !canMarkPackaged && !canMarkReady && !canStartRiderMatching && !showShopPickupCode && !canBookRider && !canMarkOnTheWay && !canMarkDelivered;
       return (
         <MobileSellerShell title="Order details" back={listPath} testId="m-seller-order">
           <div style={{ padding: "0 24px", fontSize: 17, fontWeight: 700, wordBreak: "break-all" }} data-testid="m-order-number">#{displayOrderNumber(o)}</div>
@@ -744,12 +729,13 @@ export default function SellerOrders() {
 
           {items.length > 0 && (
             <>
-              <SectionLabel>Items{orderContext === "seller" && (canMarkPackaged || canStartPackaging) ? ` · tick each one as you pack it (${checked}/${items.length})` : ""}</SectionLabel>
+              <SectionLabel>Items{orderContext === "seller" && canMarkPackaged ? ` · tick each one as you pack it (${checked}/${items.length})` : ""}</SectionLabel>
               <div style={{ padding: "0 24px" }}>
                 {items.map((it, i) => {
                   const key = `${o.id}-${i}`;
                   const sel = [it.selectedColor, it.selectedSize].filter(Boolean).join(" · ");
-                  const tickable = orderContext === "seller";
+                  // Tick boxes only while packing; no empty boxes when there's nothing to tick.
+                  const tickable = orderContext === "seller" && canMarkPackaged;
                   return (
                     <label key={key} style={{ display: "flex", gap: 14, alignItems: "center", padding: "12px 0", borderBottom: i === items.length - 1 ? "none" : `1px solid ${p.line}`, cursor: tickable ? "pointer" : "default" }}>
                       {it.image
@@ -825,31 +811,37 @@ export default function SellerOrders() {
               )}
               {canMarkPackaged && isExternal && (
                 <PrimaryButton testId="m-order-packed-ready" disabled={busy || !allChecked} onClick={() => markThirdPartyReadyMutation.mutate(o.id)}>
-                  {markThirdPartyReadyMutation.isPending ? "Updating…" : "Packed and ready for delivery"}
+                  {markThirdPartyReadyMutation.isPending ? "Saving…" : "Done packing"}
                 </PrimaryButton>
               )}
               {canMarkPackaged && !isExternal && (
                 <PrimaryButton testId="m-order-packed" disabled={busy || !allChecked}
                   onClick={() => updateOrderStatusMutation.mutate({ orderId: o.id, status: "packaged", reason: "seller_packaged_for_pickup" })}>
-                  Mark as packaged
+                  Done packing
                 </PrimaryButton>
               )}
               {canMarkReady && (
                 <PrimaryButton testId="m-order-ready" disabled={busy}
                   onClick={() => updateOrderStatusMutation.mutate({ orderId: o.id, status: "ready", reason: isExternal ? "seller_marked_ready_for_external_delivery" : "seller_marked_ready_for_dispatch" })}>
-                  {isExternal ? "Mark ready for delivery" : "Mark ready"}
+                  Done packing
                 </PrimaryButton>
               )}
               {canBookRider && (
                 <PrimaryButton testId="m-order-booked-rider" disabled={busy}
-                  onClick={() => updateOrderStatusMutation.mutate({ orderId: o.id, status: "external_dispatch_arranged", reason: busOrder ? "seller_booked_vip_bus" : "seller_booked_external_rider" })}>
-                  {busOrder ? "I've booked the bus" : "I've booked the rider"}
+                  onClick={() => bookDeliveryMutation.mutate({ order: o, bus: busOrder })}>
+                  {busOrder ? "I've booked the bus" : "I've booked a rider"}
                 </PrimaryButton>
               )}
               {canMarkOnTheWay && (
                 <PrimaryButton testId="m-order-rider-picked-up" disabled={busy}
                   onClick={() => updateOrderStatusMutation.mutate({ orderId: o.id, status: "en_route", reason: busOrder ? "seller_vip_bus_left" : "seller_external_rider_picked_up" })}>
-                  {busOrder ? "Bus has left" : "Rider has picked it up"}
+                  {busOrder ? "Parcel is on the bus" : "Rider has the parcel"}
+                </PrimaryButton>
+              )}
+              {canMarkDelivered && (
+                <PrimaryButton testId="m-order-delivered" outline disabled={busy}
+                  onClick={() => updateOrderStatusMutation.mutate({ orderId: o.id, status: "delivered", reason: busOrder ? "seller_bus_parcel_collected" : "seller_external_delivery_done" })}>
+                  {busOrder ? "Buyer has it" : "Delivered"}
                 </PrimaryButton>
               )}
               {canStartRiderMatching && (
@@ -1051,20 +1043,21 @@ export default function SellerOrders() {
                 orderContext === "seller" &&
                 detailIsPaid &&
                 ["created", "pending", "confirmed"].includes(detailStatus);
+              // Shop-booked delivery skips "Mark ready": Done packing → book the bus / rider.
               const detailCanMarkReady =
                 orderContext === "seller" &&
                 detailIsPaid &&
                 detailDeliveryMethod !== "pickup" &&
-                (detailIsExternalDelivery
-                  ? ["packaged"].includes(detailStatus)
-                  : ["processing", "confirmed"].includes(detailStatus));
+                !detailIsExternalDelivery &&
+                ["processing", "confirmed"].includes(detailStatus);
               const detailCanMarkPackaged =
                 orderContext === "seller" &&
                 detailIsPaid &&
                 (detailDeliveryMethod === "pickup" || detailIsExternalDelivery) &&
                 ["processing", "confirmed"].includes(detailStatus);
               // The shop books the Yango/Bolt rider itself (owner, 6 Dec 2026). VIP bus stays with the admin bus flow.
-              const detailCanBookRider = orderContext === "seller" && detailIsPaid && detailIsExternalDelivery && detailStatus === "ready";
+              const detailCanBookRider = orderContext === "seller" && detailIsPaid && detailIsExternalDelivery && ["packaged", "ready"].includes(detailStatus);
+              const detailCanMarkDelivered = orderContext === "seller" && detailIsPaid && detailIsExternalDelivery && ["picked_up", "in_transit", "en_route", "arrived"].includes(detailStatus);
               const detailCanMarkOnTheWay = orderContext === "seller" && detailIsPaid && detailIsExternalDelivery && detailStatus === "external_dispatch_arranged";
               const detailBus = isVipBusOrder(orderDetails);
               const detailCanStartRiderMatching =
@@ -1120,7 +1113,7 @@ export default function SellerOrders() {
                   <div>
                     <h3 className="text-base font-semibold">Ordered Items</h3>
                     <p className="text-sm text-muted-foreground">
-                      Review the exact items and selected options before packaging.
+                      Check each item and its options before you pack.
                     </p>
                   </div>
                   <div className="space-y-3">
@@ -1132,7 +1125,7 @@ export default function SellerOrders() {
                         <div className="flex flex-wrap items-start justify-between gap-3">
                           <div className="min-w-0 flex-1 space-y-1">
                             <div className="flex items-start gap-3">
-                              {orderContext === "seller" && (
+                              {orderContext === "seller" && detailCanMarkPackaged && (
                                 <Checkbox
                                   checked={!!packagedItemChecks[`${orderDetails.id}-${index}`]}
                                   onCheckedChange={(checked) => {
@@ -1326,7 +1319,7 @@ export default function SellerOrders() {
                             })
                           }
                         >
-                          Start Packaging
+                          Start packing
                         </Button>
                       )}
                       {/* External delivery (Third-Party & VIP Bus): single combined button */}
@@ -1344,7 +1337,7 @@ export default function SellerOrders() {
                           {markThirdPartyReadyMutation.isPending ? (
                             <><Loader2 className="h-4 w-4 mr-2 animate-spin" />Updating…</>
                           ) : (
-                            <><Package className="h-4 w-4 mr-2" />Packaged &amp; Ready for Delivery</>
+                            <><Package className="h-4 w-4 mr-2" />Done packing</>
                           )}
                         </Button>
                       )}
@@ -1368,7 +1361,7 @@ export default function SellerOrders() {
                             })
                           }
                         >
-                          Mark Packaged
+                          Done packing
                         </Button>
                       )}
                       {detailCanMarkReady && (
@@ -1386,7 +1379,7 @@ export default function SellerOrders() {
                             })
                           }
                         >
-                          {detailIsExternalDelivery ? "Mark Ready for Delivery" : "Mark Ready"}
+                          Done packing
                         </Button>
                       )}
                       {orderDetails && isPickupMethod(orderDetails.deliveryMethod) &&
@@ -1402,15 +1395,21 @@ export default function SellerOrders() {
                           </div>
                         )}
                       {detailCanBookRider && (
-                        <Button className="w-full" disabled={updateOrderStatusMutation.isPending} data-testid="button-booked-rider"
-                          onClick={() => updateOrderStatusMutation.mutate({ orderId: orderDetails.id, status: "external_dispatch_arranged", reason: detailBus ? "seller_booked_vip_bus" : "seller_booked_external_rider" })}>
-                          {detailBus ? "I've booked the bus" : "I've booked the rider"}
+                        <Button className="w-full" disabled={updateOrderStatusMutation.isPending || bookDeliveryMutation.isPending} data-testid="button-booked-rider"
+                          onClick={() => bookDeliveryMutation.mutate({ order: orderDetails, bus: detailBus })}>
+                          {detailBus ? "I've booked the bus" : "I've booked a rider"}
                         </Button>
                       )}
                       {detailCanMarkOnTheWay && (
                         <Button className="w-full" disabled={updateOrderStatusMutation.isPending} data-testid="button-rider-picked-up"
                           onClick={() => updateOrderStatusMutation.mutate({ orderId: orderDetails.id, status: "en_route", reason: detailBus ? "seller_vip_bus_left" : "seller_external_rider_picked_up" })}>
-                          {detailBus ? "Bus has left" : "Rider has picked it up"}
+                          {detailBus ? "Parcel is on the bus" : "Rider has the parcel"}
+                        </Button>
+                      )}
+                      {detailCanMarkDelivered && (
+                        <Button variant="outline" className="w-full" disabled={updateOrderStatusMutation.isPending} data-testid="button-delivered"
+                          onClick={() => updateOrderStatusMutation.mutate({ orderId: orderDetails.id, status: "delivered", reason: detailBus ? "seller_bus_parcel_collected" : "seller_external_delivery_done" })}>
+                          {detailBus ? "Buyer has it" : "Delivered"}
                         </Button>
                       )}
                       {detailCanStartRiderMatching && (
@@ -1419,7 +1418,7 @@ export default function SellerOrders() {
                           disabled={updateOrderStatusMutation.isPending || startRiderMatchingMutation.isPending}
                           onClick={() => startRiderMatchingMutation.mutate(orderDetails.id)}
                         >
-                          Start Rider Matching
+                          Find a rider
                         </Button>
                       )}
                       {!detailCanStartPackaging &&
@@ -1427,10 +1426,11 @@ export default function SellerOrders() {
                         !detailCanMarkReady &&
                         !detailCanBookRider &&
                         !detailCanMarkOnTheWay &&
+                        !detailCanMarkDelivered &&
                         !detailCanStartRiderMatching &&
                         !markThirdPartyReadyMutation.isPending && (
                           <p className="text-sm text-muted-foreground">
-                            No seller action is required right now.
+                            Nothing to do on this order right now.
                           </p>
                         )}
                     </div>

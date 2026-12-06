@@ -21,8 +21,8 @@ export async function notifySellerSettlementSuccess(
   await storage.createNotification({
     userId: sellerId,
     type: "payout",
-    title: "Seller Settlement Sent",
-    message: `A settlement of ${sellerAmount} has been sent to your ${destinationLabel} for order #${orderNumber || orderId}.`,
+    title: "Money sent to you",
+    message: `We sent ${sellerAmount} to your ${destinationLabel} for order ${orderNumber || orderId}.`,
     metadata: {
       payoutId,
       orderId,
@@ -37,8 +37,8 @@ export async function notifySellerSettlementSuccess(
       storage.createNotification({
         userId: admin.id,
         type: "payout",
-        title: "Seller Settlement Sent",
-        message: `Seller settlement of ${sellerAmount} was sent for order #${orderNumber || orderId}.`,
+        title: "Seller paid",
+        message: `${sellerAmount} was sent to the seller for order ${orderNumber || orderId}.`,
         metadata: {
           payoutId,
           orderId,
@@ -249,15 +249,12 @@ export async function processPaystackChargeSuccess(eventData: any, storage: any,
               || String(order.externalDeliveryType || "").toLowerCase().trim() === "bus")
               ? "VIP Bus Delivery"
               : "Third-Party Delivery";
-            const sellerMessage = isPickup
-              ? `A new order #${order.orderNumber} has been placed and paid. Package it and mark it ready for pickup when it is prepared.`
-              : isExternalDelivery
-                ? `A new order #${order.orderNumber} has been placed and paid. Package and mark it ready — admin will arrange ${externalLabel}.`
-                : `A new order #${order.orderNumber} has been placed and paid. Start packaging and mark it ready when dispatch preparation is complete.`;
+            void isExternalDelivery; void externalLabel;
+            const sellerMessage = `Order ${order.orderNumber} is paid. Start packing it.${isPickup ? " The buyer will collect it." : ""}`;
             await storage.createNotification({
               userId: order.sellerId,
               type: "order",
-              title: "New Order Placed",
+              title: "New order",
               message: sellerMessage,
               metadata: {
                 orderId: order.id,
@@ -267,7 +264,7 @@ export async function processPaystackChargeSuccess(eventData: any, storage: any,
               },
             });
             io.to(order.sellerId).emit("notification", {
-              title: "New Order Placed",
+              title: "New order",
               message: sellerMessage,
               type: "default",
             });
@@ -284,8 +281,8 @@ export async function processPaystackChargeSuccess(eventData: any, storage: any,
           await storage.createNotification({
             userId: admin.id,
             type: "order",
-            title: "New Paid Order",
-            message: `Payment confirmed for ${orders.length} order(s): ${orderNumbers}. Total: ${eventData.currency} ${totalPaid}.`,
+            title: "New paid order",
+            message: `${orders.length === 1 ? "An order was" : `${orders.length} orders were`} paid: ${orderNumbers}. Total ${eventData.currency} ${totalPaid}.`,
             metadata: {
               reference,
               orderIds: orders.map((o: any) => o.id),
@@ -294,8 +291,8 @@ export async function processPaystackChargeSuccess(eventData: any, storage: any,
             },
           });
           io.to(admin.id).emit("notification", {
-            title: "New Paid Order",
-            message: `Payment confirmed for ${orders.length} order(s): ${orderNumbers}. Total: ${eventData.currency} ${totalPaid}.`,
+            title: "New paid order",
+            message: `${orders.length === 1 ? "An order was" : `${orders.length} orders were`} paid: ${orderNumbers}. Total ${eventData.currency} ${totalPaid}.`,
             type: "default",
           });
         })
@@ -317,8 +314,8 @@ export async function processPaystackChargeSuccess(eventData: any, storage: any,
                 storage.createNotification({
                   userId: agent.id,
                   type: "order",
-                  title: "New Pickup Order",
-                  message: `Order #${order.orderNumber} has been paid and assigned to your pickup station. The seller will prepare it for collection.`,
+                  title: "New pickup order",
+                  message: `Order ${order.orderNumber} is paid and will come to your pickup point. The shop is packing it.`,
                   metadata: {
                     orderId: order.id,
                     orderNumber: order.orderNumber,
@@ -441,7 +438,7 @@ export async function processPaystackChargeSuccess(eventData: any, storage: any,
       } else {
         await Promise.all(orders.map((order: any) => storage.updateOrder(order.id, { paymentStatus: 'failed' })));
       }
-      await storage.createNotification({ userId: primaryOrder.buyerId, type: 'order', title: 'Payment Failed', message: `Payment for ${orders.length} order(s) failed. Please try again.` });
+      await storage.createNotification({ userId: primaryOrder.buyerId, type: 'order', title: 'Payment didn\'t go through', message: `Your payment didn't go through. Please try again from My orders.` });
       io.to(primaryOrder.buyerId).emit('payment_failed', { orderId: primaryOrder.id, orderNumber: orders.map(o => o.orderNumber).join(', '), reason: eventData.gateway_response || 'Payment failed' });
     }
 

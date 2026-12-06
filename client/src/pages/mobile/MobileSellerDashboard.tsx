@@ -9,6 +9,7 @@
  *  - Orders that need your action (same rule as desktop) → open order
  *  - Every sidebar section, with the same feature/platform gates
  */
+import { countBadgeStyle } from "@/components/mobile/CountBadge";
 import { useState, type CSSProperties } from "react";
 import { displayOrderNumber } from "@/lib/orderNumber";
 import { useLocation } from "wouter";
@@ -229,7 +230,7 @@ export function MobileSellerDashboard(props: MobileSellerDashboardProps) {
           </button>
           <button type="button" aria-label={unread ? `Notifications, ${unread} unread` : "Notifications"} onClick={() => navigate("/seller/notifications")} style={iconBtn}>
             <Icon d={I.bell} size={22} />
-            {unread ? <span style={{ position: "absolute", top: 4, right: 4, minWidth: 18, height: 18, padding: "0 5px", borderRadius: 9, background: TEAL, color: "#fff", font: `700 11px ${F}`, display: "grid", placeItems: "center", boxSizing: "border-box" }}>{unread > 99 ? "99+" : unread}</span> : null}
+            {unread ? <span style={countBadgeStyle({ position: "absolute", top: 2, right: 2 })}>{unread > 9 ? "9+" : unread}</span> : null}
           </button>
         </div>
       </header>

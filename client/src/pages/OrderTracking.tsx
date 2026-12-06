@@ -9,6 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import QRCodeDisplay from "@/components/QRCodeDisplay";
 import ThemeToggle from "@/components/ThemeToggle";
 import OrderStatusTimeline from "@/components/OrderStatusTimeline";
+import { stepLabel } from "@shared/orderSteps";
 import OrderStatusBadge from "@/components/OrderStatusBadge";
 import DeliveryMap from "@/components/DeliveryMap";
 import { ArrowLeft, Search, Filter, Loader2, Navigation, Package } from "lucide-react";
@@ -212,11 +213,9 @@ function OrderTrackingMain() {
     }
     return "Delivery in Accra & nearby (Yango or Bolt rider)";
   };
-  const getStatusFilterProcessingLabel = () =>
-    isExternalRiderSystemEnabled ? "Preparing / Dispatching" : "Preparing Delivery";
-  const getStatusFilterEnRouteLabel = () =>
-    isExternalRiderSystemEnabled ? "In Delivery Process" : "On the Way";
-  const getStatusFilterCompletedLabel = () => "Delivered / Completed";
+  const getStatusFilterProcessingLabel = () => "Being packed";
+  const getStatusFilterEnRouteLabel = () => "On the way";
+  const getStatusFilterCompletedLabel = () => "Delivered";
   const toCustomerStatus = (value?: string, deliveryMethod?: string) => {
     const s = normalizeStatus(value);
     const isPickup = isPickupMethod(deliveryMethod);
@@ -303,8 +302,8 @@ function OrderTrackingMain() {
       
       // Show toast notification
       toast({
-        title: "Order Status Updated",
-        description: `Order #${displayOrderNumber(data)} status updated to ${toCustomerStatusLabel(data.status)}`,
+        title: "Order update",
+        description: `Order #${displayOrderNumber(data)}: ${stepLabel(data, !isExternalRiderSystemEnabled)}`,
       });
     });
 
@@ -512,12 +511,12 @@ function OrderTrackingMain() {
                         </SelectTrigger>
                           <SelectContent>
                             <SelectItem value="all">All Orders</SelectItem>
-                            <SelectItem value="pending">Pending</SelectItem>
+                            <SelectItem value="pending">Order received</SelectItem>
                             <SelectItem value="processing">{getStatusFilterProcessingLabel()}</SelectItem>
                             <SelectItem value="en_route">{getStatusFilterEnRouteLabel()}</SelectItem>
                             <SelectItem value="delivered">{getStatusFilterCompletedLabel()}</SelectItem>
                             <SelectItem value="cancelled">Cancelled</SelectItem>
-                          <SelectItem value="disputed">Disputed</SelectItem>
+                          <SelectItem value="disputed">Problem reported</SelectItem>
                         </SelectContent>
                       </Select>
                     </div>
@@ -596,7 +595,7 @@ function OrderTrackingMain() {
                               #{displayOrderNumber(order)}
                             </p>
                           </div>
-                          <OrderStatusBadge status={statusForDisplay} deliveryMethod={order.deliveryMethod} />
+                          <OrderStatusBadge status={statusForDisplay} deliveryMethod={order.deliveryMethod} label={stepLabel(order as any, !isExternalRiderSystemEnabled)} />
                         </div>
                       </CardHeader>
 
@@ -604,7 +603,9 @@ function OrderTrackingMain() {
                         {/* Order Status Timeline */}
                         <div>
                           <h3 className="text-sm font-medium mb-4">Order Progress</h3>
-                          <OrderStatusTimeline 
+                          <OrderStatusTimeline
+                            order={order as any}
+                            internalRiders={!isExternalRiderSystemEnabled}
                             currentStatus={statusForDisplay}
                             deliveryMethod={order.deliveryMethod}
                             busDeliveryWorkflow={order.busDeliveryWorkflow}

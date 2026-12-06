@@ -1,3 +1,4 @@
+import { staffOrderStatus } from "@/lib/orderStatusText";
 import { goBack } from "@/lib/navigation";
 import { Suspense } from "react";
 import { lazyWithRetry } from "@/lib/staleChunkReload";
@@ -1564,97 +1565,17 @@ function OrdersList({
     return method === "pickup" || method === "store_pickup" || method === "store pickup";
   };
 
+  // Same step names as the seller and buyer screens, plus who acts next (shared/orderSteps.ts).
   const getSellerActionState = (order: Order) => {
-    const status = normalize(order.status);
-    const paymentStatus = getPaymentLabel(order.paymentStatus);
-    const pickupFlow = isPickupMethod(order.deliveryMethod);
-    const externalDeliveryFlow = !showInternalRiderFeatures && !pickupFlow;
-
-    if (externalDeliveryFlow && ["rider_arrived", "delivered", "completed"].includes(status)) {
-      return {
-        label: "Completed",
-        hint: "No further seller action required",
-        className: "bg-green-100 text-green-900 dark:bg-green-900/30 dark:text-green-200",
-      };
-    }
-
-    if (paymentStatus !== "paid" && ["pending", "created", "unpaid"].includes(status)) {
-      return {
-        label: "Awaiting Payment",
-        hint: "Seller action not started",
-        className: "bg-yellow-100 text-yellow-900 dark:bg-yellow-900/30 dark:text-yellow-200",
-      };
-    }
-
-    if (["paid", "processing", "preparing", "confirmed"].includes(status)) {
-      return {
-        label: "Seller Action Required",
-        hint: pickupFlow
-          ? "Seller must prepare for pickup"
-          : externalDeliveryFlow
-            ? "Seller must prepare for external delivery handoff"
-            : "Seller must prepare for dispatch",
-        className: "bg-orange-100 text-orange-900 dark:bg-orange-900/30 dark:text-orange-200",
-      };
-    }
-
-    if (pickupFlow && status === "packaged") {
-      return {
-        label: "Packaged",
-        hint: "Super admin must assign a pickup station",
-        className: "bg-indigo-100 text-indigo-900 dark:bg-indigo-900/30 dark:text-indigo-200",
-      };
-    }
-
-    if (["ready", "searching_rider", "assigned", "rider_arrived"].includes(status)) {
-      return {
-        label: pickupFlow ? "Ready for Pickup" : externalDeliveryFlow ? "Awaiting External Dispatch" : "Ready for Dispatch",
-        hint: pickupFlow
-          ? "Awaiting buyer collection"
-          : externalDeliveryFlow
-            ? "Admin must arrange the external delivery service"
-            : "Awaiting rider/dispatch progression",
-        className: "bg-blue-100 text-blue-900 dark:bg-blue-900/30 dark:text-blue-200",
-      };
-    }
-
-    if (status === "external_dispatch_arranged") {
-      return {
-        label: "External Delivery Arranged",
-        hint: "Customer support or admin is coordinating the delivery handoff",
-        className: "bg-cyan-100 text-cyan-900 dark:bg-cyan-900/30 dark:text-cyan-200",
-      };
-    }
-
-    if (["picked_up", "in_transit", "en_route", "arrived"].includes(status)) {
-      return {
-        label: externalDeliveryFlow ? "Delivery In Progress" : "Seller Handoff Complete",
-        hint: externalDeliveryFlow ? "Delivery is being coordinated externally" : "No further seller action required",
-        className: "bg-green-100 text-green-900 dark:bg-green-900/30 dark:text-green-200",
-      };
-    }
-
-    if (["delivered", "completed"].includes(status)) {
-      return {
-        label: "Completed",
-        hint: "No further seller action required",
-        className: "bg-green-100 text-green-900 dark:bg-green-900/30 dark:text-green-200",
-      };
-    }
-
-    if (status === "cancelled") {
-      return {
-        label: "Order Cancelled",
-        hint: "No seller action required",
-        className: "bg-red-100 text-red-900 dark:bg-red-900/30 dark:text-red-200",
-      };
-    }
-
-    return {
-      label: "Seller Status Pending",
-      hint: "Review order details",
-      className: "bg-gray-100 text-gray-900 dark:bg-gray-800 dark:text-gray-200",
+    const st = staffOrderStatus(order, showInternalRiderFeatures);
+    const C: Record<string, string> = {
+      act: "bg-orange-100 text-orange-900 dark:bg-orange-900/30 dark:text-orange-200",
+      wait: "bg-yellow-100 text-yellow-900 dark:bg-yellow-900/30 dark:text-yellow-200",
+      info: "bg-blue-100 text-blue-900 dark:bg-blue-900/30 dark:text-blue-200",
+      ok: "bg-green-100 text-green-900 dark:bg-green-900/30 dark:text-green-200",
+      no: "bg-red-100 text-red-900 dark:bg-red-900/30 dark:text-red-200",
     };
+    return { label: st.label, hint: st.next, className: C[st.tone] };
   };
 
   const getRiderActionHint = (order: Order) => {

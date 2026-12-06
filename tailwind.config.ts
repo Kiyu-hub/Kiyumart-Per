@@ -4,6 +4,19 @@ export default {
   darkMode: ["class"],
   content: ["./client/index.html", "./client/src/**/*.{js,jsx,ts,tsx}"],
   theme: {
+    // Strictly phone for phone (owner, 6 Dec 2026): a phone turned sideways is
+    // wider than 768px but short and touch-only, so the md+ (desktop) layouts
+    // must not switch on there. Tablets (tall) and mouse screens still get them.
+    // Keep in step with isPhoneScreen() in hooks/useMobileDevice.ts.
+    screens: {
+      sm: "640px",
+      md: { raw: "(min-width: 768px) and (min-height: 600px), (min-width: 768px) and (hover: hover) and (pointer: fine)" },
+      lg: { raw: "(min-width: 1024px) and (min-height: 600px), (min-width: 1024px) and (hover: hover) and (pointer: fine)" },
+      xl: { raw: "(min-width: 1280px) and (min-height: 600px), (min-width: 1280px) and (hover: hover) and (pointer: fine)" },
+      "2xl": { raw: "(min-width: 1536px) and (min-height: 600px), (min-width: 1536px) and (hover: hover) and (pointer: fine)" },
+      // Phone layouts (portrait, or a phone turned sideways).
+      "max-md": { raw: "(max-width: 767px), (max-height: 599px) and (pointer: coarse)" },
+    },
     extend: {
       borderRadius: {
         lg: ".5625rem", /* 9px */

@@ -1,3 +1,4 @@
+import { cleanNoticeText, cleanNoticeTitle } from "@shared/noticeText";
 import { db } from "../db/index";
 import { splitOrderIdsFromTransaction } from "./sellerSplit";
 import { 
@@ -2669,8 +2670,8 @@ export class DbStorage implements IStorage {
           await this.createNotification({
             userId: commission.sellerId,
             type: "payout",
-            title: "Complete Payout Setup To Receive Funds",
-            message: `You have ${commission.sellerAmount} waiting from order #${order.orderNumber}. Complete your ${payoutMethod === "mobile_money" ? "mobile money" : "bank"} payout setup so we can transfer your settlement.`,
+            title: "Set up your payment details",
+            message: `${commission.sellerAmount} from order ${order.orderNumber} is waiting for you. Add your ${payoutMethod === "mobile_money" ? "Mobile Money" : "bank"} details on Payment Setup so we can send it.`,
             metadata: {
               link: "/seller/payment-setup",
               payoutId: createdPayout.id,
@@ -4709,7 +4710,13 @@ export class DbStorage implements IStorage {
 
   // Notification operations
   async createNotification(notification: InsertNotification): Promise<Notification> {
-    const [newNotification] = await db.insert(notifications).values(notification).returning();
+    // Plain, friendly text everywhere: no long dashes, no emoji, sentence-case titles.
+    const tidy = {
+      ...notification,
+      title: cleanNoticeTitle((notification as any).title),
+      message: cleanNoticeText((notification as any).message),
+    } as InsertNotification;
+    const [newNotification] = await db.insert(notifications).values(tidy).returning();
     return newNotification;
   }
 

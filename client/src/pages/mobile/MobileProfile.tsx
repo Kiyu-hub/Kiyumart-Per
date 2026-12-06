@@ -1,4 +1,5 @@
 ﻿import { useEffect, useState, useRef } from "react";
+import { countBadgeStyle } from "@/components/mobile/CountBadge";
 import { unreadCountQuery } from "@/lib/unreadCount";
 import { useLocation } from "wouter";
 import { useAuth } from "@/lib/auth";
@@ -108,7 +109,7 @@ function Row({
         {sub && <p style={{ fontSize: 12, color: subClr, marginTop: 2 }}>{sub}</p>}
       </div>
       {badge !== undefined && badge > 0 && (
-        <span style={{ minWidth: 20, height: 20, borderRadius: 12, background: '#FF453A', color: '#fff', fontSize: 11, fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '0 5px', marginRight: 2 }}>
+        <span style={countBadgeStyle({ marginRight: 2 })}>
           {badge > 99 ? '99+' : badge}
         </span>
       )}

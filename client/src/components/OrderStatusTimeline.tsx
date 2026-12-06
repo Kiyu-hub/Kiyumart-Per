@@ -1,7 +1,11 @@
 import { Check, Clock, Package, Truck, CheckCircle2, XCircle, AlertTriangle, MapPin } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { orderFlow, stepIndex, STEP_NAMES, buyerStepLines, type FlowOrder } from "@shared/orderSteps";
 
 interface OrderStatusTimelineProps {
+  /** When given, the timeline shows the shared plain-word steps (same as the seller sees). */
+  order?: FlowOrder;
+  internalRiders?: boolean;
   currentStatus: string;
   deliveryMethod?: string;
   busDeliveryWorkflow?: {
@@ -79,7 +83,7 @@ const pickupStatusSteps = [
 const deliveryStatusOrder = ["pending", "processing", "en_route", "delivered"];
 const pickupStatusOrder = ["pending", "processing", "packaged", "ready_for_pickup", "completed"];
 
-export default function OrderStatusTimeline({ 
+function LegacyOrderStatusTimeline({ 
   currentStatus, 
   deliveryMethod,
   busDeliveryWorkflow,
@@ -208,4 +212,54 @@ export default function OrderStatusTimeline({
       )}
     </div>
   );
+}
+
+
+/** Buyer timeline from the shared steps: same names and order as the seller's screen. */
+export function SharedOrderSteps({ order, internalRiders, className }: { order: FlowOrder; internalRiders: boolean; className?: string }) {
+  const flow = orderFlow(order, internalRiders);
+  const names = STEP_NAMES[flow];
+  const lines = buyerStepLines(flow, order);
+  const i = stepIndex(order, flow);
+  const last = names.length - 1;
+  if (i === -1) {
+    return (
+      <div className={cn("flex items-center gap-3 p-4 bg-destructive/10 rounded-lg border border-destructive/20", className)} data-testid="timeline-cancelled">
+        <XCircle className="h-5 w-5 text-destructive" />
+        <div>
+          <p className="font-semibold text-destructive">{String(order.status).toLowerCase() === "disputed" ? "Problem reported" : "Order cancelled"}</p>
+          <p className="text-sm text-muted-foreground">Contact support if you need help.</p>
+        </div>
+      </div>
+    );
+  }
+  const current = Math.max(0, i);
+  return (
+    <ol className={cn("space-y-0", className)} data-testid="timeline-steps">
+      {names.map((name, idx) => {
+        const done = idx < current || (idx === current && current === last);
+        const now = idx === current && current < last;
+        return (
+          <li key={name} className="flex gap-3">
+            <div className="flex flex-col items-center">
+              <span className={cn("flex h-6 w-6 items-center justify-center rounded-full border-2",
+                done ? "border-primary bg-primary text-primary-foreground" : now ? "border-primary" : "border-muted-foreground/30")}>
+                {done ? <Check className="h-3.5 w-3.5" /> : now ? <span className="h-2.5 w-2.5 rounded-full bg-primary" /> : null}
+              </span>
+              {idx < last && <span className={cn("w-0.5 flex-1 min-h-6", done ? "bg-primary" : "bg-muted-foreground/20")} />}
+            </div>
+            <div className="pb-4">
+              <p className={cn("text-sm", now ? "font-semibold" : done ? "font-medium" : "text-muted-foreground")}>{name}</p>
+              <p className="text-xs text-muted-foreground">{lines[idx]}</p>
+            </div>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+export default function OrderStatusTimeline(props: OrderStatusTimelineProps) {
+  if (props.order) return <SharedOrderSteps order={props.order} internalRiders={!!props.internalRiders} className={props.className} />;
+  return <LegacyOrderStatusTimeline {...props} />;
 }

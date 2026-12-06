@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { countBadgeStyle } from "@/components/mobile/CountBadge";
 import { useLocation } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/lib/auth";
@@ -166,15 +167,7 @@ export function MobileBottomTabBarClassic() {
                         </span>
                       </div>
                       {badge > 0 && (
-                        <span style={{
-                          position: "absolute", top: -5, right: -5,
-                          minWidth: 16, height: 16, borderRadius: 8,
-                          background: isDark ? "#111" : "#fff",
-                          color: activeClr, fontSize: 9, fontWeight: 900,
-                          display: "flex", alignItems: "center", justifyContent: "center",
-                          padding: "0 3px", border: `1.5px solid ${activeClr}`,
-                          zIndex: 2,
-                        }}>
+                        <span style={countBadgeStyle({ position: "absolute", top: -7, right: -9, zIndex: 2 })}>
                           {badge > 99 ? "99+" : badge}
                         </span>
                       )}
@@ -184,14 +177,7 @@ export function MobileBottomTabBarClassic() {
                       <div style={{ position: "relative" }}>
                         <Icon style={{ width: 21, height: 21, strokeWidth: 1.6, color: inactiveClr }} />
                         {badge > 0 && (
-                          <span style={{
-                            position: "absolute", top: -6, right: -10,
-                            minWidth: 17, height: 17, borderRadius: 9,
-                            background: activeClr, color: "#000",
-                            fontSize: 10, fontWeight: 900,
-                            display: "flex", alignItems: "center", justifyContent: "center",
-                            padding: "0 3px",
-                          }}>
+                          <span style={countBadgeStyle({ position: "absolute", top: -8, right: -12 })}>
                             {badge > 99 ? "99+" : badge}
                           </span>
                         )}

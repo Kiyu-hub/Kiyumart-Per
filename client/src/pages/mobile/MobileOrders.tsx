@@ -1,4 +1,6 @@
-﻿import { useState } from "react";
+﻿import { stepLabel } from "@shared/orderSteps";
+import { usePlatformSettings } from "@/hooks/usePlatformSettings";
+import { useState } from "react";
 import { displayOrderNumber } from "@/lib/orderNumber";
 import { useLocation } from "wouter";
 import { ChevronRight, ShoppingBag } from "lucide-react";
@@ -35,18 +37,9 @@ const isCancelled = (s: string) => String(s || "").toLowerCase() === "cancelled"
 const isPending = (s: string) => ["pending", "created"].includes(String(s || "").toLowerCase());
 const isActive = (s: string) => !isCompleted(s) && !isCancelled(s);
 
-export function orderStatusLabel(status: string, extType?: string | null, deliveryMethod?: string | null): string {
-  const s = String(status || "").toLowerCase();
-  const pickup = ["pickup", "store_pickup"].includes(String(deliveryMethod || "").toLowerCase());
-  // Same words as the Track order page.
-  const labels: Record<string, string> = {
-    pending: "Order placed", created: "Order placed", confirmed: "Preparing", processing: "Preparing", packaged: "Packaged",
-    ready: pickup ? "Ready to collect" : "Ready for delivery", searching_rider: "Finding rider", assigned: "Rider assigned",
-    rider_arrived: "Rider arrived", picked_up: "On the way", in_transit: "On the way",
-    en_route: "On the way", delivered: pickup ? "Completed" : "Delivered", completed: pickup ? "Completed" : "Delivered", cancelled: "Cancelled",
-    external_dispatch_arranged: ["vip bus", "bus"].includes(String(extType || "").toLowerCase()) ? "Bus booked" : "Delivery arranged",
-  };
-  return labels[s] || (s ? s.charAt(0).toUpperCase() + s.slice(1).replace(/_/g, " ") : "Pending");
+/** The current step name — the same word the seller and the Track order page use. */
+export function orderStatusLabel(order: { status: string; paymentStatus?: string | null; deliveryMethod?: string | null; deliveryZoneId?: string | null; externalDeliveryType?: string | null; externalDeliveryByBus?: boolean | null }, internalRiders: boolean): string {
+  return stepLabel(order, internalRiders);
 }
 
 /** Distinct colours that also differ in lightness (readable on white and dark). */
@@ -69,6 +62,7 @@ export function MobileOrders({ orders, isLoading, onDeleteOrder }: MobileOrdersP
   const [, navigate] = useLocation();
   const { trigger: haptic } = useHaptic();
   const [tab, setTab] = useState<FilterTab>("all");
+  const { isExternalRiderSystemEnabled } = usePlatformSettings();
 
   const list = (orders || []).filter((o) =>
     tab === "all" ? true : tab === "active" ? isActive(o.status) : tab === "completed" ? isCompleted(o.status) : isCancelled(o.status),
@@ -130,7 +124,7 @@ export function MobileOrders({ orders, isLoading, onDeleteOrder }: MobileOrdersP
                   <span style={{ display: "block", fontSize: 14, fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>#{displayOrderNumber(o)}</span>
                   <span style={{ display: "block", fontSize: 13, color: c.soft, marginTop: 2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{detail}</span>
                   <span data-testid="order-status" style={{ display: "block", fontSize: 13, fontWeight: 700, color: orderStatusColor(o.status, isDark), marginTop: 4 }}>
-                    {orderStatusLabel(o.status, o.externalDeliveryType, (o as any).deliveryMethod)}
+                    {orderStatusLabel(o as any, !isExternalRiderSystemEnabled)}
                     {isCompleted(o.status) && <span style={{ fontWeight: 600, color: "#00796B" }}> · Rate items</span>}
                   </span>
                 </span>

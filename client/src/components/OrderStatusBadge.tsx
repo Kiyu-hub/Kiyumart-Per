@@ -6,6 +6,8 @@ interface OrderStatusBadgeProps {
   status: string;
   deliveryMethod?: string;
   className?: string;
+  /** Plain-word step name from shared/orderSteps.ts; overrides the old label. */
+  label?: string;
 }
 
 const normalizeStatus = (status?: string) => {
@@ -96,20 +98,20 @@ const statusConfig = {
   },
 };
 
-export default function OrderStatusBadge({ status, deliveryMethod, className }: OrderStatusBadgeProps) {
+export default function OrderStatusBadge({ status, deliveryMethod, className, label: labelOverride }: OrderStatusBadgeProps) {
   const isPickup = isPickupMethod(deliveryMethod);
   const normalizedStatus = isPickup ? normalizeForPickup(status) : normalizeStatus(status);
   const config = statusConfig[normalizedStatus as keyof typeof statusConfig] || statusConfig.pending;
   const Icon = config.icon;
 
-  const label =
-    isPickup && normalizedStatus === "processing"
+  const label = labelOverride ||
+    (isPickup && normalizedStatus === "processing"
       ? "Preparing Order"
       : isPickup && normalizedStatus === "packaged"
         ? "Packaged"
       : isPickup && normalizedStatus === "completed"
         ? "Completed"
-      : config.label;
+      : config.label);
 
   return (
     <Badge

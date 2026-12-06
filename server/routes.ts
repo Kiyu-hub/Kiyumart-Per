@@ -83,6 +83,8 @@ import {
 } from "./cloudinary";
 import multer from "multer";
 import sharp from "sharp";
+import { cleanNoticeText, cleanNoticeTitle } from "@shared/noticeText";
+import { orderUpdateNotice, orderNo } from "@shared/orderSteps";
 import { insertUserSchema, insertProductSchema, insertDeliveryZoneSchema, insertOrderSchema, insertWishlistSchema, insertReviewSchema, insertRiderReviewSchema, insertBannerCollectionSchema, insertMarketplaceBannerSchema, insertFooterPageSchema, vehicleInfoSchema, type User } from "@shared/schema";
 import {
   getStoreTypeSchema,
@@ -919,10 +921,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // Broadcast notification to all active users
       try {
         const allUsers = await db.select({ id: users.id, role: users.role }).from(users);
-        const notifTitle = enable ? "Platform Maintenance" : "Platform Back Online";
+        const notifTitle = enable ? "Short break for updates" : "We're back";
         const notifMessage = enable
-          ? (message || "The platform will undergo maintenance shortly. Please save your work and complete any pending actions.")
-          : "Maintenance is complete. The platform is fully operational again.";
+          ? (message || "KiyuMart will be down for a short update soon. Please finish what you're doing.")
+          : "The update is done. Everything is working again.";
 
         for (const u of allUsers) {
           if (u.role === "admin" || u.role === "super_admin") continue; // skip admins
@@ -1908,14 +1910,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
             await storage.createNotification({
               userId: user.id,
               type: "message",
-              title: `Welcome to ${platformName}, ${displayName}! 🎉`,
+              title: `Welcome to ${platformName}, ${displayName}`,
               message: welcomeMessage,
               metadata: { messageId: "welcome", senderId: systemSender.id } as any,
             });
 
             io.to(user.id).emit("notification", {
               type: "message",
-              title: `Welcome to ${platformName}, ${displayName}! 🎉`,
+              title: `Welcome to ${platformName}, ${displayName}`,
               message: welcomeMessage,
               data: { senderId: systemSender.id },
             });
@@ -3280,7 +3282,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       await storage.createNotification({
         userId: approvedUser.id,
         type: "system",
-        title: `Welcome aboard — you're a KiyuMart ${approvedRoleLabel}! 🎉`,
+        title: `Welcome, you're now a KiyuMart ${approvedRoleLabel}`,
         message: approvalMessage,
         metadata: {
           role: targetRole,
@@ -3418,7 +3420,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       await storage.createNotification({
         userId: updatedUser.id,
         type: "system",
-        title: `Let's chat about your ${roleLabel} application 🎉`,
+        title: `Let's talk about your ${roleLabel} application`,
         message,
         metadata: {
           role: targetRole,
@@ -3761,7 +3763,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       await storage.createNotification({
         userId: updated.id,
         type: 'system',
-        title: `${role.charAt(0).toUpperCase() + role.slice(1)} application received — pending review`,
+        title: `We got your ${role} application`,
         message: role === "seller"
           ? "Your application to become a seller is pending review. Our team may call or WhatsApp you for a short chat or extra checks before we make a decision. We'll let you know by email within 72 hours."
           : `Your application to become a ${role} is pending review. Our team may contact you for further verification before we make a decision.`
@@ -3848,7 +3850,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       await storage.createNotification({
         userId: rejectedUser.id,
         type: "system",
-        title: `${rejectedRoleLabel} Application Rejected`,
+        title: `${rejectedRoleLabel} application not approved`,
         message: rejectionMessage,
         metadata: {
           role: rejectedRole,
@@ -3951,7 +3953,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         await storage.createNotification({
           userId: updatedUser.id,
           type: "system",
-          title: `${roleLabel} Application Record Cleared`,
+          title: `${roleLabel} application cleared`,
           message:
             `Your rejected ${roleLabel.toLowerCase()} application record was removed by platform administration. ` +
             `Your account remains active and you can submit a new application when ready.`,
@@ -4054,7 +4056,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         await storage.createNotification({
           userId: updatedUser.id,
           type: "system",
-          title: isActive ? "Account Reactivated" : "Account Deactivated",
+          title: isActive ? "Your account is active again" : "Your account is paused",
           message,
           metadata: {
             reason: updatePayload.rejectionReason || null,
@@ -4568,8 +4570,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
           await storage.createNotification({
             userId: admin.id,
             type: "system",
-            title: "New Promotion Awaiting Approval",
-            message: `A paid promotion for "${application.targetName}" is awaiting your review and activation.`,
+            title: "Promotion to review",
+            message: `A paid promotion for "${application.targetName}" is waiting for you to review and switch on.`,
             metadata: { link: "/admin/promotions" } as any,
           });
           io.to(admin.id).emit("notification", {
@@ -8352,8 +8354,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
       await storage.createNotification({
         userId: updated.riderId,
         type: "payout",
-        title: "Payment Processed",
-        message: `Payment for Order #${orderNumber} has been processed. Amount: ${updated.currency || 'GHS'} ${updated.amount}`,
+        title: "Payment sent",
+        message: `We sent ${updated.currency || 'GHS'} ${updated.amount} for order ${orderNumber}.`,
         metadata: { 
           link: `/rider/earnings`,
           payoutId,
@@ -8412,8 +8414,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
       await storage.createNotification({
         userId: updated.riderId,
         type: "payout",
-        title: "Payout Rejected",
-        message: `Your payment for Order #${orderNumber} was not approved. ${reason ? `Reason: ${reason}` : 'Please contact support for more information.'}`,
+        title: "Payment not approved",
+        message: `Your payment for order ${orderNumber} wasn't approved. ${reason ? `Reason: ${reason}` : "Contact support to find out more."}`,
         metadata: { 
           link: `/rider/earnings`,
           payoutId,
@@ -10018,8 +10020,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
         storage.createNotification({
           userId: adminUser.id,
           type: "order",
-          title: "Rider Assignment Failed",
-          message: `No rider accepted order #${order.orderNumber}. Manual assignment may be required.`,
+          title: "No rider yet",
+          message: `No rider took order ${order.orderNumber}. Please assign one.`,
           metadata: { orderId: order.id, orderNumber: order.orderNumber, attempts: attempts.length, link: "/admin/orders" } as any,
         })
       ),
@@ -10028,8 +10030,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
         ? storage.createNotification({
             userId: order.buyerId,
             type: "order",
-            title: "Finding Your Rider",
-            message: `We're still working on assigning a rider to your order #${order.orderNumber}. Our team has been alerted and will sort this out shortly.`,
+            title: "Finding your rider",
+            message: `We're still finding a rider for order ${order.orderNumber}. Our team is on it.`,
             metadata: { orderId: order.id, orderNumber: order.orderNumber, link: "/orders" } as any,
           })
         : Promise.resolve(),
@@ -10110,8 +10112,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
     await storage.createNotification({
       userId: nextCandidate.riderId,
       type: "order",
-      title: "Delivery Offer",
-      message: `You have a new delivery offer for order #${order.orderNumber}.`,
+      title: "New delivery for you",
+      message: `Can you deliver order ${order.orderNumber}? Open it to accept.`,
       metadata: { orderId: order.id, orderNumber: order.orderNumber, expiresAt: pending.expiresAt } as any,
     });
 
@@ -10532,8 +10534,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
                 storage.createNotification({
                   userId: adminUser.id,
                   type: "order",
-                  title: "Rider Awaiting Confirmation",
-                  message: `Rider accepted order #${order.orderNumber}. Confirm assignment to proceed.`,
+                  title: "Rider accepted",
+                  message: `A rider took order ${order.orderNumber}. Confirm to continue.`,
                   metadata: {
                     orderId: order.id,
                     orderNumber: order.orderNumber,
@@ -10785,16 +10787,16 @@ export async function registerRoutes(app: Express): Promise<Server> {
     await storage.createNotification({
       userId: order.buyerId,
       type: "order",
-      title: "Order Completed!",
-      message: `Your order #${order.orderNumber} has been successfully delivered and verified.`,
+      title: "Delivered",
+      message: `Order ${order.orderNumber} was delivered. Enjoy your order.`,
       metadata: { link: `/orders/${orderId}` } as any,
     });
 
     await storage.createNotification({
       userId: order.sellerId,
       type: "order",
-      title: "Order Completed",
-      message: `Order #${order.orderNumber} delivery has been verified and completed.`,
+      title: "Delivered",
+      message: `Order ${order.orderNumber} was delivered to the buyer.`,
       metadata: { link: `/seller/orders?orderId=${orderId}` } as any,
     });
 
@@ -12341,11 +12343,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
           },
           recipient.label
         );
+        // Plain words, same step names as the order screens (shared/orderSteps.ts).
+        const notice = orderUpdateNotice(updatedOrder as any, recipient.label as "buyer" | "seller" | "rider", !externalRiderSystemEnabled);
         await storage.createNotification({
           userId: recipient.userId!,
           type: "order",
-          title: "Order Status Updated",
-          message: `Order #${updatedOrder.orderNumber} is now ${recipientStatus}`,
+          title: notice.title,
+          message: notice.message,
           metadata: {
             orderId: updatedOrder.id,
             orderNumber: updatedOrder.orderNumber,
@@ -12412,8 +12416,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
                   storage.createNotification({
                     userId: agent.id,
                     type: "order",
-                    title: "Pickup Order Ready",
-                    message: `Order #${updatedOrder.orderNumber} is ready for customer pickup at your station. Verify when the customer arrives.`,
+                    title: "Ready to collect",
+                    message: `Order ${updatedOrder.orderNumber} is at your pickup point. Check the buyer's code when they come.`,
                     metadata: {
                       orderId: updatedOrder.id,
                       orderNumber: updatedOrder.orderNumber,
@@ -12568,8 +12572,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
               storage.createNotification({
                 userId: userId!,
                 type: "order",
-                title: "External Delivery Arranged",
-                message: `Order #${updatedOrder.orderNumber} has been arranged for ${externalDeliveryTypeLabel}.`,
+                title: "Delivery booked",
+                message: `The shop booked ${externalDeliveryTypeLabel} for order ${updatedOrder.orderNumber}.`,
                 metadata: {
                   orderId: updatedOrder.id,
                   orderNumber: updatedOrder.orderNumber,
@@ -12646,8 +12650,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
             storage.createNotification({
               userId: agent.id,
               type: "order",
-              title: "Pickup Order Assigned",
-              message: `Pickup order #${updatedOrder.orderNumber} is ready for collection at ${stationLocationLabel || station.name}.`,
+              title: "New pickup at your point",
+              message: `Order ${updatedOrder.orderNumber} is ready to collect at ${stationLocationLabel || station.name}.`,
               metadata: {
                 orderId: updatedOrder.id,
                 orderNumber: updatedOrder.orderNumber,
@@ -12664,7 +12668,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         await storage.createNotification({
           userId: updatedOrder.buyerId,
           type: "order",
-          title: "Order Ready for Pickup",
+          title: "Ready to collect",
           message: `Order #${updatedOrder.orderNumber} is ready for pickup at ${stationLocationLabel || station.name}.${primaryAgent?.phone ? ` Contact ${resolveUserDisplayName(primaryAgent)} on ${primaryAgent.phone}.` : ""}`,
           metadata: {
             orderId: updatedOrder.id,
@@ -12683,8 +12687,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
         await storage.createNotification({
           userId: updatedOrder.sellerId,
           type: "order",
-          title: "Pickup Station Assigned",
-          message: `Order #${updatedOrder.orderNumber} is now ready for pickup at ${stationLocationLabel || station.name}.`,
+          title: "Ready to collect",
+          message: `Order ${updatedOrder.orderNumber} is ready to collect at ${stationLocationLabel || station.name}.`,
           metadata: {
             orderId: updatedOrder.id,
             orderNumber: updatedOrder.orderNumber,
@@ -12767,8 +12771,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
               storage.createNotification({
                 userId: userId!,
                 type: "order",
-                title: "External Delivery Completed",
-                message: `Order #${updatedOrder.orderNumber} has been manually confirmed as completed.`,
+                title: "Delivered",
+                message: `Order ${updatedOrder.orderNumber} is marked delivered.`,
                 metadata: {
                   orderId: updatedOrder.id,
                   orderNumber: updatedOrder.orderNumber,
@@ -12991,8 +12995,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
     await storage.createNotification({
       userId: order.buyerId,
       type: "order",
-      title: "Rider Assigned",
-      message: `A rider has been assigned to deliver your order #${order.orderNumber}. You can track the delivery in real-time.`,
+      title: "Rider on the way",
+      message: `A rider will deliver order ${order.orderNumber}. You can follow it on Track order.`,
       metadata: { link: `/track?orderId=${orderId}` } as any,
     });
 
@@ -13373,8 +13377,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
           await storage.createNotification({
             userId: admin.id,
             type: "order",
-            title: "BUS Transport Proof Submitted",
-            message: `Order #${workingOrder.orderNumber} BUS transport proof is ready for verification.`,
+            title: "Bus receipt to check",
+            message: `The shop sent the bus receipt for order ${workingOrder.orderNumber}. Please check it.`,
             metadata: {
               orderId,
               orderNumber: workingOrder.orderNumber,
@@ -13537,8 +13541,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
               storage.createNotification({
                 userId: target.userId!,
                 type: "order",
-                title: "BUS Delivery Completed",
-                message: `Order #${workingOrder.orderNumber} was confirmed and completed by super admin.`,
+                title: "Collected",
+                message: `Order ${workingOrder.orderNumber} is marked collected.`,
                 metadata: {
                   orderId,
                   orderNumber: workingOrder.orderNumber,
@@ -13746,8 +13750,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
             await storage.createNotification({
               userId: actorId,
               type: "order",
-              title: "Pickup Verified",
-              message: `You successfully verified order #${updated.orderNumber}. The order is now marked as completed.`,
+              title: "Handed over",
+              message: `Order ${updated.orderNumber} was collected. All done.`,
               metadata: {
                 orderId: updated.id,
                 orderNumber: updated.orderNumber,
@@ -13920,8 +13924,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const shift = agentShifts.get(actorId);
       if (shift) shift.verificationsThisShift += 1;
       storage.createNotification({
-        userId: actorId, type: "order", title: "Pickup Verified",
-        message: `You successfully verified order #${updated.orderNumber}. The order is now marked as completed.`,
+        userId: actorId, type: "order", title: "Handed over",
+        message: `Order ${updated.orderNumber} was collected. All done.`,
         metadata: { orderId: updated.id, orderNumber: updated.orderNumber, link: "/pickup-agent/verify" } as any,
       }).catch(() => {});
       const items = await storage.getOrderItems(updated.id).catch(() => [] as any[]);
@@ -18749,8 +18753,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
         await storage.createNotification({
           userId: application.sellerId,
           type: "system" as any,
-          title: "Promotion payment confirmed",
-          message: `Your ${application.type} promotion payment has been confirmed. Your request is now under final review.`,
+          title: "Promotion paid",
+          message: `We got your payment for the ${application.type} promotion. We'll check it and switch it on soon.`,
           metadata: {
             promotionApplicationId: application.id,
             status: "payment_confirmed",
@@ -18791,8 +18795,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
         await storage.createNotification({
           userId: application.sellerId,
           type: "system" as any,
-          title: "Promotion application rejected",
-          message: rejectionReason || "Your promotion application was rejected. Contact customer support for more details.",
+          title: "Promotion not approved",
+          message: rejectionReason || "Your promotion wasn't approved. Contact support to find out why.",
           metadata: {
             promotionApplicationId: application.id,
             status: "rejected",
@@ -18862,8 +18866,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
         await storage.createNotification({
           userId: application.sellerId,
           type: "system" as any,
-          title: "Promotion is now live!",
-          message: `Your ${application.type} promotion has been approved and is now active.`,
+          title: "Your promotion is live",
+          message: `Your ${application.type} promotion is now showing to buyers.`,
           metadata: {
             promotionApplicationId: application.id,
             promotionId: createdPromotion.id,
@@ -19424,8 +19428,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
       await storage.createNotification({
         userId: user.id,
         type: "system" as any,
-        title: "Promotion application received",
-        message: "Customer service will call you to facilitate payment for this promotion request.",
+        title: "Promotion request received",
+        message: "Our team will call you to arrange payment for this promotion.",
         metadata: {
           promotionApplicationId: application.id,
           targetName,
@@ -20655,13 +20659,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
                 .map(async (order: any) => {
                   const deliveryMethod = String(order.deliveryMethod || "").toLowerCase().trim();
                   const isPickup = deliveryMethod === "pickup" || deliveryMethod === "store_pickup";
-                  const sellerMessage = isPickup
-                    ? `A new order #${order.orderNumber} has been placed and paid. Start packaging and mark it as packaged when the pickup order is prepared.`
-                    : `A new order #${order.orderNumber} has been placed and paid. Start packaging and mark it ready when dispatch preparation is complete.`;
+                  const sellerMessage = `Order ${order.orderNumber} is paid. Start packing it.${isPickup ? " The buyer will collect it." : ""}`;
                   await storage.createNotification({
                     userId: order.sellerId,
                     type: "order",
-                    title: "New Order Placed",
+                    title: "New order",
                     message: sellerMessage,
                     metadata: {
                       orderId: order.id,
@@ -21157,8 +21159,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
                 await storage.createNotification({
                   userId: sellerId,
                   type: "system",
-                  title: "Payment Confirmed — Awaiting Approval",
-                  message: `Your payment for the promotion of "${targetName}" has been received. Our team will review and activate it shortly.`,
+                  title: "Promotion paid",
+                  message: `We got your payment to promote "${targetName}". We'll check it and switch it on soon.`,
                   metadata: { upgradeType: "seller_promotion", reference, link: "/seller/promotions" } as any,
                 });
                 io.to(sellerId).emit("notification", {
@@ -21188,8 +21190,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
                   await storage.createNotification({
                     userId: admin.id,
                     type: "system",
-                    title: "New Promotion Awaiting Approval",
-                    message: `A paid promotion for "${targetName}" is awaiting your review and activation.`,
+                    title: "Promotion to review",
+                    message: `A paid promotion for "${targetName}" is waiting for you to review and switch on.`,
                     metadata: { link: "/admin/promotions" } as any,
                   });
                   io.to(admin.id).emit("notification", {
@@ -21566,8 +21568,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
           await storage.createNotification({
             userId: updated.sellerId,
             type: "payout",
-            title: "Seller Settlement Sent",
-            message: `A settlement of ${updated.amount} has been sent to your payout account.`,
+            title: "Money sent to you",
+            message: `We sent ${updated.amount} to your payout account.`,
             metadata: {
               payoutId: updated.id,
             } as any,
@@ -21580,8 +21582,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
               storage.createNotification({
                 userId: admin.id,
                 type: "payout",
-                title: "Seller Settlement Sent",
-                message: `Seller settlement of ${updated.amount} was completed.`,
+                title: "Seller paid",
+                message: `${updated.amount} was sent to the seller.`,
                 metadata: {
                   payoutId: updated.id,
                   sellerId: updated.sellerId,
@@ -23904,14 +23906,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
           await storage.createNotification({
             userId: staff.id,
             type: "message",
-            title: "New Support Ticket",
+            title: "New support ticket",
             message: ticketPreview,
             metadata: { conversationId: conversation.id, customerId: user.id, link: supportLink } as any,
           });
 
           io.to(staff.id).emit("notification", {
             type: "message",
-            title: "New Support Ticket",
+            title: "New support ticket",
             message: ticketPreview,
             data: { conversationId: conversation.id, customerId: user.id, link: supportLink },
           });
@@ -24099,14 +24101,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
           await storage.createNotification({
             userId: conversation.customerId,
             type: "message",
-            title: "Support Reply",
+            title: "Support replied",
             message: supportReplyPreview,
             metadata: { conversationId: id, senderId: user.id, link: customerLink } as any,
           });
 
           io.to(conversation.customerId).emit("notification", {
             type: "message",
-            title: "Support Reply",
+            title: "Support replied",
             message: supportReplyPreview,
             data: { conversationId: id, senderId: user.id, link: customerLink },
           });
@@ -24130,14 +24132,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
             await storage.createNotification({
               userId: staff.id,
               type: "message",
-              title: "New Support Message",
+              title: "New support message",
               message: supportMessagePreview,
               metadata: { conversationId: id, customerId: user.id, link: supportLink } as any,
             });
 
             io.to(staff.id).emit("notification", {
               type: "message",
-              title: "New Support Message",
+              title: "New support message",
               message: supportMessagePreview,
               data: { conversationId: id, customerId: user.id, link: supportLink },
             });
@@ -24302,14 +24304,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
         await storage.createNotification({
           userId: conversation.customerId,
           type: "message",
-          title: normalizedDecision === "activate" ? "Appeal Approved" : "Appeal Rejected",
+          title: normalizedDecision === "activate" ? "Appeal approved" : "Appeal not approved",
           message: notificationBody,
           metadata: { conversationId: id, senderId: user.id, link: customerLink } as any,
         });
 
         io.to(conversation.customerId).emit("notification", {
           type: "message",
-          title: normalizedDecision === "activate" ? "Appeal Approved" : "Appeal Rejected",
+          title: normalizedDecision === "activate" ? "Appeal approved" : "Appeal not approved",
           message: notificationBody,
           data: { conversationId: id, senderId: user.id, link: customerLink },
         });
@@ -24960,8 +24962,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
           await storage.createNotification({
             userId: admin.id,
             type: "system",
-            title: "New Verification Application",
-            message: `${store.name} has submitted documents for store verification.`,
+            title: "Store to verify",
+            message: `${store.name} sent documents to get verified.`,
             metadata: { storeId: store.id } as any,
           });
         }
@@ -24995,8 +24997,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
         await storage.createNotification({
           userId: store.primarySellerId,
           type: "system",
-          title: "Store Verified!",
-          message: `Congratulations! Your store "${store.name}" has been verified.`,
+          title: "Your store is verified",
+          message: `Great news! "${store.name}" now shows the verified badge.`,
           metadata: { storeId: store.id } as any,
         }).catch(() => {});
       }
@@ -25019,8 +25021,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
         await storage.createNotification({
           userId: store.primarySellerId,
           type: "system",
-          title: "Verification Not Approved",
-          message: `Your verification for "${store.name}" was not approved. Reason: ${reason.trim()}`,
+          title: "Verification not approved",
+          message: `We couldn't verify "${store.name}". Reason: ${reason.trim()}`,
           metadata: { storeId: store.id } as any,
         }).catch(() => {});
       }
@@ -25161,8 +25163,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
         await storage.createNotification({
           userId: req.user!.id,
           type: "system",
-          title: "Category request submitted",
-          message: `"${category.name}" is pending admin approval.`,
+          title: "Category request sent",
+          message: `We'll let you know when "${category.name}" is approved.`,
           metadata: {
             categoryRequestKind: "seller_category_request",
             categoryId: category.id,
@@ -26074,7 +26076,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
         }).slice(0, limit);
       }
 
-      res.json(filtered);
+      // Older notifications get the same plain wording as new ones.
+      res.json(filtered.map((n: any) => ({ ...n, title: cleanNoticeTitle(n.title), message: cleanNoticeText(n.message) })));
     } catch (error: any) {
       sendApiError(res, error);
     }
@@ -26362,7 +26365,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         await storage.createNotification({
           userId: store.primarySellerId!,
           type: "payout",
-          title: "Payout Setup Complete",
+          title: "Payment setup done",
           message: payoutSetupMessage,
           metadata: {
             link: "/seller/payment-setup",
@@ -26374,7 +26377,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
         io.to(store.primarySellerId!).emit("notification", {
           type: "payout",
-          title: "Payout Setup Complete",
+          title: "Payment setup done",
           message: payoutSetupMessage,
         });
       } catch (notifyError: any) {
@@ -26926,8 +26929,8 @@ Analyze this error and provide a specific fix. Respond with ONLY a valid JSON ob
         await storage.createNotification({
           userId: sa.id,
           type: "system",
-          title: `New ${validPriority.toUpperCase()} Case Reported`,
-          message: `${req.user!.role === "agent" ? "Customer Agent" : "Pickup Agent"}: ${subject.trim()}`,
+          title: `New ${validPriority} priority case`,
+          message: `${req.user!.role === "agent" ? "Support agent" : "Pickup agent"}: ${subject.trim()}`,
         });
         io.to(sa.id).emit("reported_case_new", { caseId: newCase.id, priority: validPriority });
       }
@@ -26983,8 +26986,8 @@ Analyze this error and provide a specific fix. Respond with ONLY a valid JSON ob
       await storage.createNotification({
         userId: updated.reporterId,
         type: "system",
-        title: "Your Reported Case Was Updated",
-        message: `Case "${updated.subject}" is now ${status || updated.status}.`,
+        title: "Your case was updated",
+        message: `"${updated.subject}" is now ${String(status || updated.status).replace(/_/g, " ")}.`,
       });
       io.to(updated.reporterId).emit("reported_case_update", { caseId: updated.id, status: updated.status });
       res.json(updated);
@@ -27009,7 +27012,7 @@ Analyze this error and provide a specific fix. Respond with ONLY a valid JSON ob
         await storage.createNotification({
           userId: sa.id,
           type: "system",
-          title: "New Suggestion Received",
+          title: "New suggestion",
           message: message.trim().slice(0, 100),
         });
         io.to(sa.id).emit("suggestion_new", { suggestionId: newSuggestion.id });
@@ -27068,7 +27071,7 @@ Analyze this error and provide a specific fix. Respond with ONLY a valid JSON ob
       await storage.createNotification({
         userId: updated.userId,
         type: "system",
-        title: "Kiyumart Team Replied",
+        title: "The KiyuMart team replied",
         message: reply.trim().slice(0, 100),
       });
       io.to(updated.userId).emit("suggestion_reply", { suggestionId: updated.id });

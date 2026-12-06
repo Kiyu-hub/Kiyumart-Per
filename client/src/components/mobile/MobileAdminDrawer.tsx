@@ -4,6 +4,7 @@
  * Items, permission gates, rider-mode rules and badges come from the desktop
  * sidebar (useDashboardMenu), grouped for the phone.
  */
+import { countBadgeStyle } from "@/components/mobile/CountBadge";
 import { useEffect } from "react";
 import { useLocation } from "wouter";
 import { Store, X, UserRound } from "lucide-react";
@@ -80,7 +81,7 @@ export function MobileAdminDrawer({ open, onClose, role }: { open: boolean; onCl
       {active && <span aria-hidden="true" style={{ position: "absolute", left: 0, top: 10, bottom: 10, width: 3, borderRadius: "0 3px 3px 0", background: SELLER_TEAL }} />}
       <SellerIcon d={icon} size={21} color={active ? SELLER_TEAL : "currentColor"} />
       <span style={{ flex: 1 }}>{label}</span>
-      {badge && <span style={{ minWidth: 22, height: 22, padding: "0 7px", borderRadius: 11, border: `1px solid ${SELLER_TEAL}`, color: SELLER_TEAL, font: `700 12px ${F}`, display: "grid", placeItems: "center", boxSizing: "border-box" }}>{badge}</span>}
+      {badge && <span style={countBadgeStyle()}>{badge}</span>}
     </button>
   );
 

@@ -11,6 +11,7 @@
  * The original role-specific bar is kept as MobileBottomTabBarClassic; which one renders
  * is chosen by getMobileNavVariant() (default "classic"). Colours: existing mobile palette only.
  */
+import { countBadgeStyle } from "@/components/mobile/CountBadge";
 import React, { useEffect, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import { useQuery } from "@tanstack/react-query";
@@ -172,11 +173,7 @@ export function MobileBottomNavA() {
         <span style={{ position: "relative", display: "grid", placeItems: "center" }}>
           <Icon size={22} color={color} strokeWidth={t.active ? 2.3 : 1.7} />
           {t.badge > 0 && (
-            <span style={{
-              position: "absolute", top: -6, right: -10, minWidth: 16, height: 16, borderRadius: 8,
-              background: TEAL, color: "#fff", fontSize: 10, fontWeight: 800, lineHeight: "16px",
-              textAlign: "center", padding: "0 4px", border: `1.5px solid ${bar}`,
-            }}>
+            <span style={countBadgeStyle({ position: "absolute", top: -8, right: -12, border: `2px solid ${bar}` })}>
               {t.badge > 99 ? "99+" : t.badge}
             </span>
           )}

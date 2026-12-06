@@ -524,12 +524,18 @@ const TRANSITION_RULES: Record<CanonicalOrderStatus, Partial<Record<CanonicalOrd
   },
 
   en_route: {
+    // Shop-booked deliveries (Yango/Bolt, VIP bus): the buyer taps "I've got
+    // my parcel" (owner, 6 Dec 2026). The shop can't complete it on its own.
     completed: {
-      allowedRoles: ["super_admin"],
+      allowedRoles: ["buyer", "super_admin"],
       preconditions: [
         (ctx) => ({
           valid: isExternallyDispatchedDelivery(ctx),
           error: "Only externally dispatched deliveries can complete from en route in this flow",
+        }),
+        (ctx) => ({
+          valid: ctx.actorRole !== "buyer" || String(ctx.order.buyerId || "") === String(ctx.actorId),
+          error: "Only the buyer can confirm they received this order",
         }),
         (ctx) => ({
           valid: ctx.order.paymentStatus === "completed",
@@ -543,9 +549,16 @@ const TRANSITION_RULES: Record<CanonicalOrderStatus, Partial<Record<CanonicalOrd
         }),
       ],
     },
+    // The shop marks its own booked delivery as delivered when the Yango/Bolt
+    // app (or the bus company) says it was handed over.
     delivered: {
-      allowedRoles: ["rider", "admin", "super_admin"],
-      preconditions: [],
+      allowedRoles: ["rider", "seller", "admin", "super_admin"],
+      preconditions: [
+        (ctx) => ({
+          valid: ctx.actorRole !== "seller" || (String(ctx.order.sellerId || "") === String(ctx.actorId) && isExternallyDispatchedDelivery(ctx)),
+          error: "The shop can only mark its own booked deliveries as delivered",
+        }),
+      ],
       sideEffects: [(order) => ({ deliveredAt: new Date() })],
     },
     cancelled: {
@@ -644,13 +657,20 @@ const TRANSITION_RULES: Record<CanonicalOrderStatus, Partial<Record<CanonicalOrd
 
   delivered: {
     completed: {
-      allowedRoles: ["admin", "super_admin", "rider"],
+      // The buyer confirms "I've got my parcel" after the shop marked it delivered.
+      allowedRoles: ["admin", "super_admin", "rider", "buyer"],
       preconditions: [
         (ctx) => {
           if (ctx.actorRole === "rider") {
             return {
               valid: ctx.order.riderId === ctx.actorId,
               error: "Only the assigned rider can complete this delivery",
+            };
+          }
+          if (ctx.actorRole === "buyer") {
+            return {
+              valid: String(ctx.order.buyerId || "") === String(ctx.actorId),
+              error: "Only the buyer can confirm they received this order",
             };
           }
           return { valid: true };
