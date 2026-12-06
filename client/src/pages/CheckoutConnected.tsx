@@ -205,7 +205,7 @@ export default function CheckoutConnected() {
   const [paystackWindowStarted, setPaystackWindowStarted] = useState(false);
   // Phone: paying on KiyuMart's own screens (approved proposal 2, 5 Dec 2026).
   const [mobilePayStep, setMobilePayStep] = useState<null | "choose" | "number">(null);
-  const [momoSession, setMomoSession] = useState<{ reference: string; phone: string; status: string } | null>(null);
+  const [momoSession, setMomoSession] = useState<{ reference: string; phone: string; status: string; provider?: string } | null>(null);
   const [momoError, setMomoError] = useState("");
   const paymentChoiceRef = useRef<null | { method: "card" } | { method: "momo"; provider: MomoProvider; phone: string }>(null);
   const [isVerifyingInlinePayment, setIsVerifyingInlinePayment] = useState(false);
@@ -729,10 +729,10 @@ export default function CheckoutConnected() {
 
       // Mobile Money on our own screens: the request is on the buyer's phone now.
       if ((paymentData as any)?.momo && (paymentData as any)?.reference) {
-        const momoChoice = choice as { method: "momo"; phone: string };
+        const momoChoice = choice as { method: "momo"; phone: string; provider?: string };
         setMomoError("");
         setMobilePayStep(null);
-        setMomoSession({ reference: String((paymentData as any).reference), phone: momoChoice.phone, status: String((paymentData as any).status || "pay_offline") });
+        setMomoSession({ reference: String((paymentData as any).reference), phone: momoChoice.phone, provider: momoChoice.provider, status: String((paymentData as any).status || "pay_offline") });
         return;
       }
 
@@ -1384,7 +1384,11 @@ export default function CheckoutConnected() {
     };
     return (
       <>
-      {mobilePaymentState && <PaymentStatusScreen state={mobilePaymentState} isDark={isDarkMobile} />}
+      {mobilePaymentState === "opening" && <PaymentStatusScreen state="opening" isDark={isDarkMobile} />}
+      {mobilePaymentState === "confirming" && (
+        <PaymentStatusScreen state="confirming" isDark={isDarkMobile} amountLabel={payAmountLabel}
+          methodLabel={paymentChoiceRef.current?.method === "momo" ? "Mobile Money" : "Card"} />
+      )}
       {!mobilePaymentState && mobilePaymentNotCompleted && (
         <PaymentStatusScreen
           state="failed"
@@ -1429,6 +1433,7 @@ export default function CheckoutConnected() {
           reference={momoSession.reference}
           phone={momoSession.phone}
           initialStatus={momoSession.status}
+          provider={momoSession.provider}
           amountLabel={payAmountLabel}
           onPaid={(orderId) => { setMomoSession(null); paymentChoiceRef.current = null; finishPaidCheckout(orderId); }}
           onFailed={() => { setMomoSession(null); setMobilePaymentNotCompleted(true); }}

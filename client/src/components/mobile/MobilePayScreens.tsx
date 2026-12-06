@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronLeft, Clock, CreditCard, Lock, Smartphone } from "lucide-react";
+import { ChevronLeft, CreditCard, Lock, Smartphone } from "lucide-react";
 import { SUB_F, SUB_TEAL } from "@/components/mobile/MobileSubpage";
 import { fetchSameOriginJson } from "@/lib/queryClient";
+import { ConfirmingRing } from "@/components/mobile/PaymentStatusScreen";
 
 /**
  * Paying on KiyuMart's own screens (approved proposal 2, 5 Dec 2026):
@@ -171,14 +172,15 @@ export function MomoNumberScreen({ isDark, amountLabel, initialNumber, initialNe
 }
 
 /* B3 + B4 — Check your phone (polls), and the code screen when the network asks */
-export function MomoApproveScreen({ isDark, reference, phone, amountLabel, initialStatus, onPaid, onFailed, onChangeNumber }: {
-  isDark?: boolean; reference: string; phone: string; amountLabel: string; initialStatus?: string;
+export function MomoApproveScreen({ isDark, reference, phone, amountLabel, initialStatus, provider, onPaid, onFailed, onChangeNumber }: {
+  isDark?: boolean; reference: string; phone: string; amountLabel: string; initialStatus?: string; provider?: string;
   onPaid: (orderId: string) => void; onFailed: () => void; onChangeNumber: () => void;
 }) {
   const c = colors(Boolean(isDark));
   const WINDOW = 180;
   const [left, setLeft] = useState(WINDOW);
   const [needsCode, setNeedsCode] = useState(initialStatus === "send_otp");
+  const [status, setStatus] = useState(String(initialStatus || ""));
   const [code, setCode] = useState("");
   const [codeBusy, setCodeBusy] = useState(false);
   const [codeError, setCodeError] = useState("");
@@ -206,6 +208,7 @@ export function MomoApproveScreen({ isDark, reference, phone, amountLabel, initi
         if (r.status === "success" && (r.orderId || r.orderIds?.[0])) { done.current = true; onPaidRef.current(String(r.orderId || r.orderIds![0])); return; }
         if (r.status === "failed") { done.current = true; onFailedRef.current(); return; }
         if (r.status === "send_otp") setNeedsCode(true);
+        if (r.status) setStatus(String(r.status));
       } catch { /* keep waiting; network blips are normal on phones */ }
       // A little past Paystack's 3-minute window, give up and offer Try again.
       if (Date.now() - started > (WINDOW + 30) * 1000) { done.current = true; onFailedRef.current(); return; }
@@ -221,7 +224,7 @@ export function MomoApproveScreen({ isDark, reference, phone, amountLabel, initi
       const r = await fetchSameOriginJson<{ status: string }>(`/api/payments/momo/${encodeURIComponent(reference)}/otp`, {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ otp: code }),
       });
-      if (r.status !== "send_otp") setNeedsCode(false);
+      if (r.status !== "send_otp") { setNeedsCode(false); setStatus(String(r.status || "processing")); }
     } catch (e: any) {
       setCodeError(e?.userMessage || "That code didn't work. Check it and try again.");
     } finally {
@@ -230,6 +233,7 @@ export function MomoApproveScreen({ isDark, reference, phone, amountLabel, initi
   };
 
   const mm = Math.floor(left / 60), ss = String(left % 60).padStart(2, "0");
+  const networkName = ({ mtn: "MTN MoMo", vod: "Telecel Cash", atl: "AirtelTigo Money" } as Record<string, string>)[String(provider || guessNetwork(phone) || "")] || "";
 
   if (needsCode) {
     return (
@@ -252,27 +256,29 @@ export function MomoApproveScreen({ isDark, reference, phone, amountLabel, initi
     );
   }
 
+  // While the request waits on the buyer's phone we say so; once there is nothing for
+  // them to do (or the network needs no prompt), it is simply "confirming".
+  const waitingOnPhone = status === "pay_offline" || status === "" || status === "pending";
   return (
-    <div style={fullScreen(c)} data-testid="momo-approve-screen">
-      <Header title="Approve payment" onBack={onChangeNumber} c={c} />
-      <div style={{ padding: "64px 32px 0", textAlign: "center" }}>
-        <Smartphone size={56} color={SUB_TEAL} strokeWidth={1.5} aria-hidden="true" style={{ display: "block", margin: "0 auto" }} />
-        <div style={{ fontSize: 22, fontWeight: 800, marginTop: 24 }}>Check your phone</div>
-        <div style={{ fontSize: 15, color: c.soft, marginTop: 8, lineHeight: 1.5 }}>
-          We sent a payment request to<br /><b style={{ color: c.ink }}>{formatNumber(phone)}</b>. Enter your MoMo PIN to approve {amountLabel}.
+    <ConfirmingRing
+      isDark={isDark}
+      testId="momo-approve-screen"
+      amountLabel={amountLabel}
+      methodLabel={`${networkName || "Mobile Money"} · ${formatNumber(phone)}`}
+      kicker={waitingOnPhone ? "APPROVE" : "CONFIRMING"}
+      title={waitingOnPhone ? "Approve on your phone" : undefined}
+      text={waitingOnPhone
+        ? <>Enter your MoMo PIN in the prompt on your phone.<br />{left > 0 ? `${mm}:${ss} left` : "Checking…"}</>
+        : undefined}
+    >
+      {waitingOnPhone && (
+        <div style={{ textAlign: "center", marginTop: 18 }}>
+          <div style={{ fontSize: 13, color: c.soft, lineHeight: 1.5 }}>No prompt? Open your MoMo menu and look under <b style={{ color: c.ink }}>My Approvals</b>.</div>
+          <button type="button" onClick={onChangeNumber} data-testid="momo-change-number" style={{ marginTop: 10, border: 0, background: "transparent", color: SUB_TEAL, fontSize: 15, fontWeight: 700, fontFamily: SUB_F, cursor: "pointer" }}>
+            Change number
+          </button>
         </div>
-        <div style={{ display: "inline-flex", alignItems: "center", gap: 8, marginTop: 22, height: 36, padding: "0 14px", borderRadius: 18, background: c.chip, fontSize: 14, fontWeight: 600 }}>
-          <Clock size={16} color={c.ink} /> {left > 0 ? `${mm}:${ss} left` : "Checking…"}
-        </div>
-      </div>
-      <div style={{ margin: "34px 24px 0", padding: "14px 16px", borderRadius: 14, background: c.panel, fontSize: 13, color: c.soft, lineHeight: 1.6 }}>
-        No pop-up? Open your MoMo menu and look under <b style={{ color: c.ink }}>My Approvals</b>.
-      </div>
-      <div style={{ textAlign: "center", marginTop: 18 }}>
-        <button type="button" onClick={onChangeNumber} data-testid="momo-change-number" style={{ border: 0, background: "transparent", color: SUB_TEAL, fontSize: 15, fontWeight: 700, fontFamily: SUB_F, cursor: "pointer" }}>
-          Change number
-        </button>
-      </div>
-    </div>
+      )}
+    </ConfirmingRing>
   );
 }
