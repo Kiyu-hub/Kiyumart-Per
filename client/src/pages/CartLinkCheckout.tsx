@@ -398,7 +398,7 @@ export default function CartLinkCheckout() {
   const brandColor = cart?.storeColor || "#16a34a";
   const frontendSubtotal = isBrowseMode
     ? selectedBrowseItems.reduce((sum, e) => sum + e.product.price * e.qty, 0)
-    : cart?.items.reduce((sum, item) => sum + item.price * item.quantity, 0) ?? 0;
+    : cart?.items?.reduce((sum, item) => sum + item.price * item.quantity, 0) ?? 0;
 
   const checkoutMutation = useMutation({
     mutationFn: async () => {
@@ -528,7 +528,7 @@ export default function CartLinkCheckout() {
     );
   }
 
-  if (error || !cart) {
+  if (error || !cart || !Array.isArray(cart.items)) {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center gap-3 p-6 text-center">
         <AlertTriangle className="h-12 w-12 text-destructive" />

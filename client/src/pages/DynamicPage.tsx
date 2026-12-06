@@ -6,6 +6,9 @@ import { ArrowLeft, AlertCircle } from "lucide-react";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
 import ThemeToggle from "@/components/ThemeToggle";
+import { useMobileDevice } from "@/hooks/useMobileDevice";
+import { SubpageShell, useSubpageDark } from "@/components/mobile/MobileSubpage";
+import { goBack } from "@/lib/navigation";
 
 /**
  * Strips dangerous HTML that could cause XSS: script tags, on* event handlers,
@@ -106,6 +109,34 @@ export default function DynamicPage() {
   });
 
   const page = pages.find((p) => p.slug === slug);
+  const { isMobile } = useMobileDevice();
+  const isDark = useSubpageDark();
+
+  // Phone: one plain page with a back arrow and the page title (no stacked headers).
+  if (isMobile) {
+    return (
+      <SubpageShell title={page?.title || (isLoading ? "" : "Page not found")} isDark={isDark} onBack={() => goBack("/")} testId="mobile-dynamic-page">
+        <div className="px-5 pb-12 pt-2">
+          {isLoading ? (
+            <p className="text-center text-muted-foreground py-12">Loading…</p>
+          ) : !page ? (
+            <div className="text-center py-12 space-y-4">
+              <p className="text-muted-foreground">This page doesn't exist or has been removed.</p>
+              <Button onClick={() => navigate("/")} data-testid="button-home">Go to home</Button>
+            </div>
+          ) : page.content ? (
+            <div
+              className="prose prose-slate dark:prose-invert max-w-none prose-headings:font-semibold prose-h2:text-lg prose-p:text-[15px]"
+              dangerouslySetInnerHTML={{ __html: sanitizeHtml(formatContent(page.content)) }}
+              data-testid="text-page-content"
+            />
+          ) : (
+            <p className="text-center text-muted-foreground py-12">This page is being written. Please check back later.</p>
+          )}
+        </div>
+      </SubpageShell>
+    );
+  }
 
   if (isLoading) {
     return (

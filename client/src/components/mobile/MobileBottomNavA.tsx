@@ -24,7 +24,7 @@ import {
 } from "lucide-react";
 
 // Same full-screen pages that hide the classic bar.
-const HIDE_ROUTES = ["/auth", "/checkout", "/payment", "/live-tracking", "/cart", "/search", "/mobile/vendors", "/mobile/stores", "/become-seller", "/become-rider", "/sellers/", "/product/", "/seller/messages", "/seller-chat"]; // product page and cart are full screen on phones (cart has its own checkout bar)
+const HIDE_ROUTES = ["/auth", "/checkout", "/payment", "/live-tracking", "/cart", "/p/", "/search", "/mobile/vendors", "/mobile/stores", "/become-seller", "/become-rider", "/sellers/", "/product/", "/seller/messages", "/seller-chat"]; // product page and cart are full screen on phones (cart has its own checkout bar)
 
 const TEAL = "#009688";
 
@@ -135,6 +135,7 @@ export function MobileBottomNavA() {
 
   if (!isMobile || !isDrawer) return null;
   if (HIDE_ROUTES.some((r) => location.startsWith(r))) return null;
+  if (location.endsWith("/receipt")) return null; // full-screen receipt
 
   const centre = getCentreAction(user?.role ?? null, { allowSellerRegistration, isExternalRiderSystemEnabled });
   const centreActive = centre.area(location);

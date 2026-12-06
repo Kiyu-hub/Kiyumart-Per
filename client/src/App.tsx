@@ -127,7 +127,6 @@ const AdminProductCreate = lazyWithRetry(() => import("@/pages/AdminProductCreat
 const SuperAdminPermissions = lazyWithRetry(() => import("@/pages/SuperAdminPermissions"));
 const DynamicPage = lazyWithRetry(() => import("@/pages/DynamicPage"));
 const SearchPage = lazyWithRetry(() => import("@/pages/SearchPage"));
-const BuyerOrderTracking = lazyWithRetry(() => import("@/pages/BuyerOrderTracking"));
 const EReceipt = lazyWithRetry(() => import("@/pages/EReceipt"));
 const SellerRatings = lazyWithRetry(() => import("@/pages/SellerRatings"));
 const PickupAgentEarnings = lazyWithRetry(() => import("@/pages/PickupAgentEarnings"));
@@ -521,6 +520,19 @@ function RouteScrollManager() {
   return null;
 }
 
+// /buyer: on phones the buyer's account page is Profile (same orders, active
+// count and referral as the desktop buyer dashboard).
+function BuyerHomeRoute() {
+  const { isMobile } = useMobileDevice();
+  return isMobile ? <Redirect to="/profile" /> : <BuyerDashboard />;
+}
+
+// Old /buyer/tracking/:id links open the one order tracking page.
+function BuyerTrackingRedirect() {
+  const [, params] = useRoute("/buyer/tracking/:orderId");
+  return <Redirect to={`/orders/${params?.orderId ?? ""}`} />;
+}
+
 // /stores: phones get the approved storefront-tiles page (MobileAllStores), the
 // same page the mobile "See all stores" links open; desktop keeps BrowseStores.
 function StoresRoute() {
@@ -659,9 +671,9 @@ function Router() {
       <Route path="/rider/messages" component={GuardedRiderMessages} />
       <Route path="/rider/earnings" component={GuardedRiderEarnings} />
       <Route path="/rider/settings" component={GuardedRiderSettings} />
-      <Route path="/buyer" component={BuyerDashboard} />
+      <Route path="/buyer" component={BuyerHomeRoute} />
       <Route path="/buyer/orders" component={BuyerOrders} />
-      <Route path="/buyer/tracking/:orderId" component={BuyerOrderTracking} />
+      <Route path="/buyer/tracking/:orderId" component={BuyerTrackingRedirect} />
       <Route path="/referral" component={ReferralPage} />
       <Route path="/staff-chat" component={() => <GroupChatPage group="staff" />} />
       <Route path="/seller-chat" component={() => <GroupChatPage group="sellers" />} />

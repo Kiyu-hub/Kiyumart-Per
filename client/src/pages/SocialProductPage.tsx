@@ -638,7 +638,7 @@ export default function SocialProductPage() {
     );
   }
 
-  if (error || !product) {
+  if (error || !product?.id) {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center bg-background gap-4 px-4 text-center">
         <ShoppingBag className="h-16 w-16 text-muted-foreground/40" />
@@ -716,7 +716,7 @@ export default function SocialProductPage() {
         </div>
 
         {/* Modifiers */}
-        {product.modifiers.length > 0 && (
+        {(product.modifiers?.length ?? 0) > 0 && (
           <div className="space-y-4 border rounded-xl p-4 bg-muted/30">
             <p className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">Customize your order</p>
             {product.modifiers.map((mod) => (
@@ -837,7 +837,7 @@ export default function SocialProductPage() {
             {paying ? (
               <><Loader2 className="h-5 w-5 mr-2 animate-spin" /> Calculating total…</>
             ) : (
-              <>Pay Now — GHS {totalAmount.toFixed(2)}</>
+              <>Pay GHS {totalAmount.toFixed(2)}</>
             )}
           </Button>
         )}

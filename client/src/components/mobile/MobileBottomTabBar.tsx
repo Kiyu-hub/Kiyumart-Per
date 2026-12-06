@@ -52,7 +52,7 @@ const ADMIN_TABS: Tab[] = [
   { label: "Settings", icon: Settings,        href: "/admin/settings" },
 ];
 
-const HIDE_ROUTES = ["/auth", "/checkout", "/payment", "/live-tracking", "/cart-link", "/search", "/mobile/vendors", "/mobile/stores", "/become-seller", "/become-rider", "/sellers/", "/seller/messages", "/seller-chat"];
+const HIDE_ROUTES = ["/auth", "/checkout", "/payment", "/live-tracking", "/cart-link", "/cart/", "/p/", "/search", "/mobile/vendors", "/mobile/stores", "/become-seller", "/become-rider", "/sellers/", "/seller/messages", "/seller-chat"];
 
 interface CartItem { id: string; quantity: number; }
 
@@ -92,6 +92,7 @@ export function MobileBottomTabBarClassic() {
 
   if (!isMobile) return null;
   if (HIDE_ROUTES.some((r) => location.startsWith(r))) return null;
+  if (location.endsWith("/receipt")) return null; // full-screen receipt
 
   const role = user?.role ?? "buyer";
   let tabs: Tab[] = BUYER_TABS;

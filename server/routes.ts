@@ -59,6 +59,7 @@ import {
   productModifiers,
 } from "@shared/schema";
 import { eq, or, isNotNull, isNull, and, desc, sql, inArray, asc, lte, gte, ne } from "drizzle-orm";
+import { canAccessOrderReceipt, isReceiptStaff, receiptPayloadFor } from "./receiptPrivacy";
 import { 
   hashPassword, 
   comparePassword, 
@@ -10405,14 +10406,6 @@ export async function registerRoutes(app: Express): Promise<Server> {
     return results;
   };
 
-  const canAccessOrderReceipt = (order: any, requester: { id: string; role: string }) => {
-    const role = String(requester.role || "").toLowerCase().trim();
-    if (role === "admin" || role === "super_admin") return true;
-    if (role === "buyer") return String(order.buyerId || "") === String(requester.id);
-    if (role === "seller") return String(order.sellerId || "") === String(requester.id);
-    if (role === "rider") return String(order.riderId || "") === String(requester.id);
-    return false;
-  };
 
   const logReportActivity = async (params: {
     requester: { id: string; role: string; email?: string | null };
@@ -21998,8 +21991,16 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.get("/api/receipts", requireAuth, async (req: AuthRequest, res) => {
     try {
       const limit = Math.min(200, Math.max(1, Number(req.query.limit || 50)));
+      const me = String(req.user!.id);
+      const staff = isReceiptStaff(req.user!);
       const role = String(req.user!.role || "").toLowerCase().trim().replace(/[\s-]+/g, "_");
-      const scopedRole = role === "superadmin" ? "super_admin" : role;
+      // Only this person's own receipts, fetched directly (not picked out of the newest 200 on the platform).
+      const ownScope =
+        role === "seller"
+          ? or(eq(orders.sellerId, me), eq(orders.buyerId, me))
+          : role === "rider"
+            ? eq(orders.riderId, me)
+            : eq(orders.buyerId, me);
 
       const rows = await db
         .select({
@@ -22023,16 +22024,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
         })
         .from(receipts)
         .innerJoin(orders, eq(orders.id, receipts.orderId))
+        .where(staff ? undefined : ownScope)
         .orderBy(desc(receipts.updatedAt))
-        .limit(Math.max(limit * 4, 200));
+        .limit(limit);
 
-      const scoped = rows.filter((row) => {
-        if (scopedRole === "super_admin" || scopedRole === "admin") return true;
-        if (scopedRole === "buyer") return String(row.buyerId || "") === String(req.user!.id);
-        if (scopedRole === "seller") return String(row.sellerId || "") === String(req.user!.id);
-        if (scopedRole === "rider") return String(row.riderId || "") === String(req.user!.id);
-        return false;
-      });
+      // Staff get the full record; everyone else gets the summary only (no stored payload).
+      const scoped = staff ? rows : rows.map(({ payload: _payload, ...row }) => row);
 
       return res.json(scoped.slice(0, limit));
     } catch (error: any) {
@@ -22075,7 +22072,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           createdAt: receipt.createdAt,
           updatedAt: receipt.updatedAt,
         },
-        ...(payload as Record<string, any>),
+        ...receiptPayloadFor(payload as Record<string, any>, order, req.user!),
       });
     } catch (error: any) {
       return sendApiError(res, error);

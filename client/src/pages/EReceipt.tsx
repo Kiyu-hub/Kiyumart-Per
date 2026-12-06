@@ -4,7 +4,6 @@ import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, ChevronDown, Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { useToast } from "@/hooks/use-toast";
@@ -14,6 +13,20 @@ import { usePlatformSettings } from "@/hooks/usePlatformSettings";
 import QRCode from "react-qr-code";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
+import { useMobileDevice } from "@/hooks/useMobileDevice";
+import { SubpageShell, useSubpageDark } from "@/components/mobile/MobileSubpage";
+import { goBack } from "@/lib/navigation";
+import { stepLabel, stepTone } from "@shared/orderSteps";
+
+const PAYMENT_WORDS: Record<string, string> = { paid: "Paid", success: "Paid", pending: "Not paid yet", failed: "Payment failed", refunded: "Refunded" };
+const TONE_COLOUR: Record<string, string> = { ok: "text-green-600 dark:text-green-400", act: "text-primary", wait: "text-amber-600 dark:text-amber-400", no: "text-red-600 dark:text-red-400" };
+const deliveryWords = (method?: string | null) => {
+  const m = String(method || "").toLowerCase();
+  if (m.includes("pickup")) return "Collect at pickup point";
+  if (m.includes("bus")) return "Bus";
+  if (m === "rider" || m.includes("courier") || m.includes("delivery")) return "Delivery to your address";
+  return m ? m.charAt(0).toUpperCase() + m.slice(1) : "Not set";
+};
 
 type ReceiptPayload = {
   receipt: {
@@ -75,6 +88,8 @@ export default function EReceipt() {
   const { formatPrice } = useLanguage();
   const { toast } = useToast();
   const platform = usePlatformSettings();
+  const { isMobile } = useMobileDevice();
+  const isDark = useSubpageDark();
   const [showExportOptions, setShowExportOptions] = useState(false);
   const [exporting, setExporting] = useState<"none" | "csv" | "pdf">("none");
 
@@ -102,7 +117,7 @@ export default function EReceipt() {
     );
   }
 
-  if (!data) {
+  if (!data?.receipt || !data?.order) {
     return (
       <div className="min-h-screen bg-background flex items-center justify-center p-4">
         <div className="text-center">
@@ -188,28 +203,26 @@ export default function EReceipt() {
     }
   };
 
-  return (
-    <div className="min-h-screen bg-background flex flex-col">
-      <Header />
+  const internalRiders = !platform.isExternalRiderSystemEnabled;
+  const statusOrder = { status: data.order.status, deliveryMethod: data.order.deliveryMethod } as any;
+  const orderStatusText = stepLabel(statusOrder, internalRiders);
+  const orderStatusTone = TONE_COLOUR[stepTone(statusOrder, internalRiders)] || "text-foreground";
+  const paidKey = String(data.order.paymentStatus || "pending").toLowerCase();
+  const paymentText = PAYMENT_WORDS[paidKey] || paidKey.charAt(0).toUpperCase() + paidKey.slice(1);
+  const provider = data.transaction?.provider ? data.transaction.provider.charAt(0).toUpperCase() + data.transaction.provider.slice(1) : "Not recorded";
+  const busStage = data.busDeliveryWorkflow?.stage;
 
-      <main className="flex-1 container mx-auto px-4 py-8 max-w-3xl">
-        <div className="mb-6">
-          <Button variant="ghost" onClick={() => navigate(`/orders/${id}`)} className="mb-4" data-testid="button-back">
-            <ArrowLeft className="h-4 w-4 mr-2" />
-            Back to Order
-          </Button>
-          <h1 className="text-3xl font-bold">E-Receipt</h1>
-        </div>
-
+  const body = (
         <div className="space-y-6">
           <Card className="p-6 space-y-4">
             <div className="text-center">
               <p className="text-sm text-muted-foreground mb-2">Receipt Number</p>
-              <div className="flex items-center justify-center gap-2 mb-4 flex-wrap">
-                <h2 className="text-xl font-bold" data-testid="text-receipt-number">{data.receipt.receiptNumber}</h2>
-                <Badge variant="secondary" className="bg-primary/10 text-primary">{data.order.paymentStatus || "pending"}</Badge>
-                <Badge variant="secondary" className="bg-muted text-foreground">{data.order.status}</Badge>
-              </div>
+              <h2 className="text-xl font-bold" data-testid="text-receipt-number">{data.receipt.receiptNumber}</h2>
+              <p className="text-sm mt-1 mb-4">
+                <span className={paidKey === "paid" || paidKey === "success" ? "text-green-600 dark:text-green-400 font-medium" : "text-amber-600 dark:text-amber-400 font-medium"}>{paymentText}</span>
+                <span className="text-muted-foreground"> · </span>
+                <span className={`${orderStatusTone} font-medium`}>{orderStatusText}</span>
+              </p>
               <div className="inline-block p-4 bg-white rounded-lg">
                 <QRCode value={`RECEIPT:${data.receipt.receiptNumber}|ORDER:${data.order.id}`} size={200} level="H" data-testid="qr-code-receipt" />
               </div>
@@ -246,27 +259,27 @@ export default function EReceipt() {
           </Card>
 
           <Card className="p-4 space-y-2">
-            <div className="flex justify-between text-sm"><span className="text-muted-foreground">Payment Provider</span><span className="font-medium">{data.transaction?.provider || "N/A"}</span></div>
-            <div className="flex justify-between text-sm"><span className="text-muted-foreground">Transaction Ref</span><span className="font-mono text-xs">{data.transaction?.reference || "N/A"}</span></div>
-            <div className="flex justify-between text-sm"><span className="text-muted-foreground">Delivery Method</span><span className="font-medium capitalize">{data.order.deliveryMethod}</span></div>
-            <div className="flex justify-between text-sm"><span className="text-muted-foreground">BUS Stage</span><span className="font-medium">{data.busDeliveryWorkflow?.stage || "N/A"}</span></div>
-            <div className="flex justify-between text-sm"><span className="text-muted-foreground">Status Flow</span><span className="font-medium text-right">{data.statusFlow || data.order.status}</span></div>
+            <div className="flex justify-between gap-3 text-sm"><span className="text-muted-foreground">Paid with</span><span className="font-medium">{provider}</span></div>
+            <div className="flex justify-between gap-3 text-sm"><span className="text-muted-foreground">Payment reference</span><span className="font-mono text-xs break-all text-right">{data.transaction?.reference || "Not recorded"}</span></div>
+            <div className="flex justify-between gap-3 text-sm"><span className="text-muted-foreground">How you get it</span><span className="font-medium text-right">{deliveryWords(data.order.deliveryMethod)}</span></div>
+            {busStage ? <div className="flex justify-between gap-3 text-sm"><span className="text-muted-foreground">Bus progress</span><span className="font-medium text-right capitalize">{String(busStage).replace(/_/g, " ")}</span></div> : null}
+            <div className="flex justify-between gap-3 text-sm"><span className="text-muted-foreground">Order status</span><span className={`font-medium text-right ${orderStatusTone}`}>{orderStatusText}</span></div>
           </Card>
 
           <Card>
             <button onClick={() => setShowExportOptions(!showExportOptions)} className="w-full flex items-center justify-between p-4 text-left" data-testid="button-export-options">
-              <span className="font-medium">Export Options</span>
+              <span className="font-medium">Download receipt</span>
               <ChevronDown className={`h-5 w-5 transition-transform ${showExportOptions ? "rotate-180" : ""}`} />
             </button>
             {showExportOptions && (
               <div className="px-4 pb-4 space-y-2">
                 <Button variant="outline" className="w-full" data-testid="button-export-pdf" onClick={() => void exportPdf()} disabled={exporting !== "none"}>
                   <Download className="h-4 w-4 mr-2" />
-                  {exporting === "pdf" ? "Preparing PDF..." : "Export as PDF"}
+                  {exporting === "pdf" ? "Preparing PDF..." : "Download PDF"}
                 </Button>
                 <Button variant="outline" className="w-full" data-testid="button-export-csv" onClick={() => void exportCsv()} disabled={exporting !== "none"}>
                   <Download className="h-4 w-4 mr-2" />
-                  {exporting === "csv" ? "Preparing CSV..." : "Export as CSV"}
+                  {exporting === "csv" ? "Preparing CSV..." : "Download spreadsheet (CSV)"}
                 </Button>
                 <Button variant="secondary" className="w-full" onClick={() => navigate(`/orders/${id}`)}>
                   View Order Details
@@ -276,9 +289,32 @@ export default function EReceipt() {
           </Card>
 
           <p className="text-xs text-muted-foreground text-center">
-            Generated from live transaction and order status records.
+            This receipt updates as your order moves along.
           </p>
         </div>
+  );
+
+  if (isMobile) {
+    return (
+      <SubpageShell title="Receipt" isDark={isDark} onBack={() => goBack(`/orders/${id}`)} testId="mobile-receipt">
+        <div className="px-4 pb-10 pt-1">{body}</div>
+      </SubpageShell>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-background flex flex-col">
+      <Header />
+
+      <main className="flex-1 container mx-auto px-4 py-8 max-w-3xl">
+        <div className="mb-6">
+          <Button variant="ghost" onClick={() => navigate(`/orders/${id}`)} className="mb-4" data-testid="button-back">
+            <ArrowLeft className="h-4 w-4 mr-2" />
+            Back to Order
+          </Button>
+          <h1 className="text-3xl font-bold">Receipt</h1>
+        </div>
+        {body}
       </main>
 
       <Footer />
