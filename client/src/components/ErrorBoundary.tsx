@@ -1,6 +1,7 @@
 import React from 'react';
 import { isStaleChunkError, reloadForStaleChunk, hardRefresh } from '@/lib/staleChunkReload';
 import { goBack } from '@/lib/navigation';
+import { queryClient } from '@/lib/queryClient';
 
 interface ErrorBoundaryState {
   hasError: boolean;
@@ -48,6 +49,11 @@ export default class ErrorBoundary extends React.Component<React.PropsWithChildr
     // Many first-render errors are momentary (data still arriving). Try once more,
     // quietly, before showing anything to the shopper.
     if (!this.state.retried) {
+      // A wrongly shaped cached answer keeps crashing the same page, so drop
+      // cached server data (not the signed-in user) and load it fresh.
+      try {
+        queryClient.removeQueries({ predicate: (q) => !String(q.queryKey?.[0] ?? '').startsWith('/api/auth') });
+      } catch { /* ignore */ }
       this.retryTimer = window.setTimeout(() => this.setState({ hasError: false, error: null, retried: true }), 400);
     }
   }
@@ -80,7 +86,7 @@ export default class ErrorBoundary extends React.Component<React.PropsWithChildr
             <h1 style={{ fontSize: 20, fontWeight: 700, marginBottom: 8 }}>This page didn't load</h1>
             <p style={{ fontSize: 14, opacity: 0.7, marginBottom: 16 }}>Please try again. If it keeps happening, go back to the home page.</p>
             <div style={{ display: 'flex', gap: 8, justifyContent: 'center' }}>
-              <button type="button" onClick={() => this.setState({ hasError: false, error: null })} style={buttonStyle}>Try again</button>
+              <button type="button" onClick={() => { try { queryClient.removeQueries({ predicate: (q) => !String(q.queryKey?.[0] ?? '').startsWith('/api/auth') }); } catch { /* ignore */ } this.setState({ hasError: false, error: null }); }} style={buttonStyle}>Try again</button>
               <button type="button" onClick={() => { window.location.href = '/'; }} style={ghostStyle}>Home</button>
             </div>
           </div>

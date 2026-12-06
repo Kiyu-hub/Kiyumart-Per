@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { unreadCountQuery } from "@/lib/unreadCount";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useAuth } from "@/lib/auth";
 import { useLocation } from "wouter";
@@ -70,17 +71,7 @@ export default function NotificationPopover({ className }: NotificationPopoverPr
     refetchInterval: 30000,
   });
 
-  const { data: unreadCount = 0 } = useQuery<number>({
-    queryKey: ["/api/notifications/unread-count", user?.id],
-    queryFn: async () => {
-      const res = await fetch("/api/notifications/unread-count", { credentials: "include" });
-      if (!res.ok) return 0;
-      const data = await res.json();
-      return data.count || 0;
-    },
-    enabled: !!user && isAuthenticated,
-    refetchInterval: 30000,
-  });
+  const { data: unreadCount = 0 } = useQuery({ ...unreadCountQuery(user?.id, isAuthenticated), refetchInterval: 30000 });
 
   const markAsReadMutation = useMutation({
     mutationFn: (notificationId: string) =>

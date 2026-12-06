@@ -1,4 +1,5 @@
 import { isSellerPageOn, sellerPageIdForMenuItem } from "@/lib/sellerPages";
+import { unreadCountQuery } from "@/lib/unreadCount";
 import {
   LayoutDashboard,
   Package,
@@ -336,19 +337,8 @@ export default function DashboardSidebar({
     refetchIntervalInBackground: true,
   });
 
-  const { data: notificationCount = 0 } = useQuery<number>({
-    queryKey: ["/api/notifications/unread-count", currentUser?.id || "anonymous"],
-    queryFn: async () => {
-      if (!currentUser?.id) return 0;
-      const res = await fetch("/api/notifications/unread-count", {
-        credentials: "include",
-        cache: "no-store",
-      });
-      if (!res.ok) return 0;
-      const payload = await res.json();
-      const parsed = Number(payload?.count ?? 0);
-      return Number.isFinite(parsed) ? parsed : 0;
-    },
+  const { data: notificationCount = 0 } = useQuery({
+    ...unreadCountQuery(currentUser?.id),
     enabled: !!currentUser?.id,
     staleTime: 0,
     refetchInterval: 15000,

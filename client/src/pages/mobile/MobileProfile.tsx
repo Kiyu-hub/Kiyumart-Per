@@ -1,4 +1,5 @@
 ﻿import { useEffect, useState, useRef } from "react";
+import { unreadCountQuery } from "@/lib/unreadCount";
 import { useLocation } from "wouter";
 import { useAuth } from "@/lib/auth";
 import { useQuery } from "@tanstack/react-query";
@@ -185,15 +186,7 @@ export function MobileProfile() {
   const { data: fullProfile } = useQuery<any>({ queryKey: ['/api/profile'], enabled: !!user });
   const { data: orders = [] } = useQuery<any[]>({ queryKey: ['/api/orders'], enabled: !!user && user.role === 'buyer' });
   const { data: wishlist = [] } = useQuery<any[]>({ queryKey: ['/api/wishlist'], enabled: !!user && user.role === 'buyer' });
-  const { data: notifCount = 0 } = useQuery<number>({
-    queryKey: ['/api/notifications/unread-count', user?.id],
-    queryFn: async () => {
-      const r = await fetch('/api/notifications/unread-count', { credentials: 'include' });
-      if (!r.ok) return 0;
-      const d = await r.json();
-      return typeof d === 'number' ? d : (d?.count ?? 0);
-    },
-    enabled: !!user, staleTime: 30_000, refetchInterval: 60_000,
+  const { data: notifCount = 0 } = useQuery({ ...unreadCountQuery(user?.id), staleTime: 30_000, refetchInterval: 60_000,
   });
   const { data: store } = useQuery<any>({ queryKey: ['/api/stores/my-store', 'profile'], enabled: !!user && user.role === 'seller' });
 

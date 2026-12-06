@@ -4,6 +4,7 @@
  * DashboardSidebar "seller" menu. Type 1 styling: white, thin lines, teal for the
  * selected page.
  */
+import { unreadCountQuery } from "@/lib/unreadCount";
 import { useEffect, type ReactNode } from "react";
 import { useLocation } from "wouter";
 import { useQuery } from "@tanstack/react-query";
@@ -64,15 +65,8 @@ export type SellerMenuGroup = { title: string; items: SellerMenuItem[] };
 
 export function useSellerUnreadCount() {
   const { user } = useAuth();
-  const { data = 0 } = useQuery<number>({
-    queryKey: ["/api/notifications/unread-count", (user as any)?.id || "anonymous"],
-    queryFn: async () => {
-      const res = await fetch("/api/notifications/unread-count", { credentials: "include", cache: "no-store" });
-      if (!res.ok) return 0;
-      const n = Number((await res.json())?.count ?? 0);
-      return Number.isFinite(n) ? n : 0;
-    },
-    enabled: !!(user as any)?.id,
+  const { data = 0 } = useQuery({
+    ...unreadCountQuery((user as any)?.id),
     refetchInterval: 15000,
   });
   return data;

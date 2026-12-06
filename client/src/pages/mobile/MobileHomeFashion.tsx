@@ -9,6 +9,7 @@
  * the restaurants section keep the original behaviour. Colours are the
  * existing mobile palette only.
  */
+import { unreadCountQuery } from "@/lib/unreadCount";
 import { useIsDark, toggleTheme as toggleAppTheme } from "@/lib/theme";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { FashionProductCard, FashionProductSkeleton, priceInfo } from "@/components/mobile/FashionProductCard";
@@ -473,15 +474,7 @@ export function MobileHomeFashion({
   const isDark = useIsDark();
   const toggleTheme = () => { toggleAppTheme(); };
 
-  const { data: unreadCount = 0 } = useQuery<number>({
-    queryKey: ['/api/notifications/unread-count', user?.id],
-    queryFn: async () => {
-      const res = await fetch('/api/notifications/unread-count', { credentials: 'include' });
-      if (!res.ok) return 0;
-      return res.json();
-    },
-    enabled: !!user,
-  });
+  const { data: unreadCount = 0 } = useQuery(unreadCountQuery(user?.id));
 
   const { data: cartData } = useQuery<any>({
     queryKey: ['/api/cart'],
