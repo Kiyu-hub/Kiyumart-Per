@@ -73,8 +73,8 @@ interface RiderInfo {
 const FOOD_STATUS_FLOW: { key: string; label: string; sub: string; aliases: string[] }[] = [
   { key: 'confirmed', label: 'Order confirmed',  sub: "Restaurant received your order", aliases: ['pending', 'created', 'confirmed'] },
   { key: 'preparing', label: 'Preparing food',   sub: 'Your meal is being cooked',       aliases: ['processing', 'packaged', 'preparing'] },
-  { key: 'ready',     label: 'Ready for pickup', sub: 'Waiting for a rider',             aliases: ['ready', 'searching_rider'] },
-  { key: 'pickedup',  label: 'Rider on the way', sub: 'Heading to your address',         aliases: ['assigned', 'rider_arrived', 'picked_up', 'in_transit', 'en_route'] },
+  { key: 'ready',     label: 'Ready',            sub: 'Waiting for delivery',            aliases: ['ready', 'searching_rider', 'external_dispatch_arranged'] },
+  { key: 'pickedup',  label: 'On the way',       sub: 'Heading to your address',         aliases: ['assigned', 'rider_arrived', 'picked_up', 'in_transit', 'en_route'] },
   { key: 'delivered', label: 'Delivered',        sub: 'Enjoy your meal!',                aliases: ['delivered', 'completed'] },
 ];
 

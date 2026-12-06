@@ -223,105 +223,59 @@ export default function SellerOrders() {
     }
     return normalized.replace(/_/g, " ");
   };
-  const getSellerActionState = (order: Order) => {
+  // One place for what the seller sees for each order status. Labels use the
+  // same words as the buyer's tracking page; hints say what the seller does next.
+  const getSellerActionState = (order: Order): { label: string; hint: string; className: string; tone: BadgeTone; action: boolean } => {
     const status = normalize(order.status);
     const paymentStatus = normalizePaymentStatus(order.paymentStatus);
     const pickupFlow = isPickupMethod(order.deliveryMethod);
+    const shopPickup = pickupFlow && !String((order as any).deliveryZoneId || "").trim();
     const externalDeliveryFlow = !showInternalRiderFeatures && !pickupFlow;
-
-    if (externalDeliveryFlow && ["rider_arrived", "delivered", "completed"].includes(status)) {
-      return {
-        label: "Completed",
-        hint: "No further seller action required",
-        className: "bg-green-100 text-green-900 dark:bg-green-900/30 dark:text-green-200",
-      };
-    }
-
-    if (paymentStatus !== "paid" && ["pending", "created", "unpaid"].includes(status)) {
-      return {
-        label: "Awaiting Payment",
-        hint: "Seller action not started",
-        className: "bg-yellow-100 text-yellow-900 dark:bg-yellow-900/30 dark:text-yellow-200",
-      };
-    }
-
-    if (["paid", "processing", "preparing", "confirmed"].includes(status)) {
-      return {
-        label: "Seller Action Required",
-        hint: pickupFlow
-          ? "Seller must prepare for pickup"
-          : externalDeliveryFlow
-            ? "Seller must prepare for external delivery handoff"
-            : "Seller must prepare for dispatch",
-        className: "bg-orange-100 text-orange-900 dark:bg-orange-900/30 dark:text-orange-200",
-      };
-    }
-
-    if (status === "packaged") {
-      return {
-        label: "Packaged",
-        hint: pickupFlow
-          ? "Awaiting pickup station assignment"
-          : externalDeliveryFlow
-            ? "Order packaged — mark ready to hand off for external delivery"
-            : "Order is packaged",
-        className: "bg-indigo-100 text-indigo-900 dark:bg-indigo-900/30 dark:text-indigo-200",
-      };
-    }
-
-    if (["ready", "searching_rider", "assigned", "rider_arrived"].includes(status)) {
-      return {
-        label: pickupFlow ? "Ready for Pickup" : externalDeliveryFlow ? "Awaiting External Dispatch" : "Ready for Dispatch",
-        hint: pickupFlow
-          ? "Awaiting buyer collection"
-          : externalDeliveryFlow
-            ? "Admin must arrange the external delivery service"
-            : "Awaiting rider/dispatch progression",
-        className: "bg-blue-100 text-blue-900 dark:bg-blue-900/30 dark:text-blue-200",
-      };
-    }
-
-    if (status === "external_dispatch_arranged") {
-      return {
-        label: "External Delivery Arranged",
-        hint: "Customer support or admin is coordinating the delivery handoff",
-        className: "bg-cyan-100 text-cyan-900 dark:bg-cyan-900/30 dark:text-cyan-200",
-      };
-    }
-
-    if (["picked_up", "in_transit", "en_route", "arrived"].includes(status)) {
-      return {
-        label: externalDeliveryFlow ? "Delivery In Progress" : "Seller Handoff Complete",
-        hint: externalDeliveryFlow ? "Delivery is being coordinated externally" : "No further seller action required",
-        className: "bg-green-100 text-green-900 dark:bg-green-900/30 dark:text-green-200",
-      };
-    }
-
-    if (["delivered", "completed"].includes(status)) {
-      return {
-        label: "Completed",
-        hint: "No further seller action required",
-        className: "bg-green-100 text-green-900 dark:bg-green-900/30 dark:text-green-200",
-      };
-    }
-
-    if (status === "cancelled") {
-      return {
-        label: "Order Cancelled",
-        hint: "No seller action required",
-        className: "bg-red-100 text-red-900 dark:bg-red-900/30 dark:text-red-200",
-      };
-    }
-
-    return {
-      label: "Seller Status Pending",
-      hint: "Review order details",
-      className: "bg-gray-100 text-gray-900 dark:bg-gray-800 dark:text-gray-200",
+    const C = {
+      act: "bg-orange-100 text-orange-900 dark:bg-orange-900/30 dark:text-orange-200",
+      wait: "bg-yellow-100 text-yellow-900 dark:bg-yellow-900/30 dark:text-yellow-200",
+      info: "bg-blue-100 text-blue-900 dark:bg-blue-900/30 dark:text-blue-200",
+      ok: "bg-green-100 text-green-900 dark:bg-green-900/30 dark:text-green-200",
+      no: "bg-red-100 text-red-900 dark:bg-red-900/30 dark:text-red-200",
     };
+    const st = (label: string, hint: string, tone: BadgeTone, action = false) => ({ label, hint, tone, action, className: C[tone] });
+
+    if (status === "cancelled") return st("Cancelled", "No action needed", "no");
+    if (status === "disputed") return st("Disputed", "Our team is looking into this order", "no");
+    if (status === "completed") return st("Completed", "No action needed", "ok");
+    if (status === "delivered") return st("Delivered", "No action needed", "ok");
+    if (paymentStatus !== "paid" && ["pending", "created", "unpaid"].includes(status)) {
+      return st("Awaiting payment", "Wait for the buyer to pay before packing", "wait");
+    }
+    if (["pending", "created", "paid"].includes(status)) {
+      return st("New order", "Start packing this order", "act", true);
+    }
+    if (["processing", "preparing", "confirmed"].includes(status)) {
+      return st("Packing", "Tick each item, then mark the order packed", "act", true);
+    }
+    if (status === "packaged") {
+      if (shopPickup) return st("Packed", "When the buyer arrives, scan their QR code or type their code on Verify pickup", "info");
+      if (pickupFlow) return st("Packed", "Waiting for the order to go to the pickup point", "info");
+      if (externalDeliveryFlow) return st("Packed", "Mark it ready for delivery", "act", true);
+      return st("Packed", "Mark it ready for dispatch", "act", true);
+    }
+    if (status === "ready") {
+      if (pickupFlow) return st("Ready to collect", shopPickup ? "Verify the buyer's code when they arrive" : "Waiting at the pickup point", "info");
+      if (externalDeliveryFlow) return st("Ready for delivery", "KiyuMart is arranging the delivery", "info");
+      return st("Ready for dispatch", "Find a rider for this order", "act", true);
+    }
+    if (status === "searching_rider") return st("Finding a rider", "We are looking for a rider", "info");
+    if (status === "assigned") return st("Rider assigned", "The rider is coming to your shop", "info");
+    if (status === "rider_arrived") return st("Rider at your shop", "Hand the parcel to the rider", "act", true);
+    if (status === "external_dispatch_arranged") return st("Delivery arranged", "A delivery rider has been booked", "info");
+    if (["picked_up", "in_transit", "en_route", "arrived"].includes(status)) {
+      return st("On the way", externalDeliveryFlow ? "The parcel is on its way to the buyer" : "The rider has the parcel", "ok");
+    }
+    return st("Order placed", "Review the order details", "info");
   };
   const requiresSellerAction = (order?: Order) => {
     if (!order) return false;
-    return getSellerActionState(order).label === "Seller Action Required";
+    return getSellerActionState(order).action;
   };
   const getSellerOrderFlowFilterValue = (order: Order): SellerOrderFlowFilter => {
     const status = normalize(order.status);
@@ -685,13 +639,8 @@ export default function SellerOrders() {
         const st = getDisplayStatus(order);
         return { label: st.charAt(0).toUpperCase() + st.slice(1), tone: "wait" };
       }
-      const flow = getSellerOrderFlowFilterValue(order);
-      if (flow === "cancelled") return { label: "Cancelled", tone: "no" };
-      if (flow === "completed") return { label: "Completed", tone: "ok" };
-      if (flow === "action_required") return { label: "Pack this order", tone: "act" };
-      if (["created", "pending", "confirmed"].includes(normalize(order.status)) && normalizePaymentStatus(order.paymentStatus) === "paid") return { label: "New order", tone: "act" };
-      const st = getDisplayStatus(order);
-      return { label: st.charAt(0).toUpperCase() + st.slice(1), tone: "info" };
+      const state = getSellerActionState(order);
+      return { label: state.label, tone: state.tone };
     };
     const listPath = orderContext === "buyer" ? "/seller/personal-orders" : "/seller/orders";
 
@@ -1084,14 +1033,11 @@ export default function SellerOrders() {
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
-                <Badge className={`${getStatusColor(orderDetails.status)} text-white text-xs`}>
-                  {getDisplayStatus(orderDetails)}
-                </Badge>
                 <Badge
                   variant={normalizePaymentStatus(orderDetails.paymentStatus) === "paid" ? "default" : "outline"}
                   className="text-xs"
                 >
-                  {normalizePaymentStatus(orderDetails.paymentStatus)}
+                  {normalizePaymentStatus(orderDetails.paymentStatus) === "paid" ? "Paid" : "Not paid"}
                 </Badge>
                 <Badge className={`text-xs border-0 ${getSellerActionState(orderDetails).className}`}>
                   {getSellerActionState(orderDetails).label}
@@ -1466,11 +1412,8 @@ export default function SellerOrders() {
                   )}
                 </div>
                 <div className="flex items-center gap-2 mb-3 flex-wrap">
-                  <Badge className={`${getStatusColor(order.status)} text-white text-xs`}>
-                    {getDisplayStatus(order)}
-                  </Badge>
                   <Badge variant={paymentStatusLabel === "paid" ? "default" : "outline"} className="text-xs">
-                    {paymentStatusLabel}
+                    {paymentStatusLabel === "paid" ? "Paid" : "Not paid"}
                   </Badge>
                   <Badge className={`text-xs border-0 ${sellerState.className}`}>
                     {sellerState.label}

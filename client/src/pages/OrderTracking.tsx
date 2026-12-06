@@ -223,7 +223,7 @@ function OrderTrackingMain() {
     const isBus = normalizeDeliveryMethod(deliveryMethod) === "bus";
     if (["pending"].includes(s)) return "pending";
     if (isBus) {
-      if (["searching_rider", "confirmed", "ready", "processing", "assigned", "rider_arrived"].includes(s)) {
+      if (["searching_rider", "confirmed", "packaged", "ready", "external_dispatch_arranged", "processing", "assigned", "rider_arrived"].includes(s)) {
         return "processing";
       }
       if (["picked_up", "in_transit", "en_route", "delivered"].includes(s)) {
@@ -242,7 +242,8 @@ function OrderTrackingMain() {
       if (["cancelled", "disputed"].includes(s)) return s;
       return "pending";
     }
-    if (["searching_rider", "confirmed", "ready", "processing", "assigned", "rider_arrived"].includes(s)) return "processing";
+    // Packed, ready and "delivery arranged" are still being prepared from the buyer's side.
+    if (["searching_rider", "confirmed", "packaged", "ready", "external_dispatch_arranged", "processing", "assigned", "rider_arrived"].includes(s)) return "processing";
     if (["picked_up", "in_transit", "en_route"].includes(s)) return "en_route";
     if (["delivered", "completed"].includes(s)) return "delivered";
     if (["cancelled", "disputed"].includes(s)) return s;
@@ -254,7 +255,7 @@ function OrderTrackingMain() {
     const isBus = normalizeDeliveryMethod(deliveryMethod) === "bus";
     switch (s) {
       case "pending":
-        return "Pending";
+        return "Order placed";
       case "processing":
         return isPickup ? "Preparing Order" : isBus ? "Preparing BUS Handoff" : "Preparing Delivery";
       case "packaged":
@@ -707,7 +708,7 @@ function OrderTrackingMain() {
                             <div>
                               <p className="text-sm text-muted-foreground">Total Amount</p>
                               <p className="text-lg font-semibold" data-testid={`text-amount-${order.id}`}>
-                                {formatPrice(parseFloat(order.totalAmount as any || "0"))}
+                                {formatPrice(parseFloat((order.totalAmount ?? (order as any).total ?? "0") as any))}
                               </p>
                             </div>
                             <div>

@@ -147,6 +147,13 @@ if (process.env.MOCK_SELLER === "1") {
   const sellerOrders = [so("so1", "ORD-1796492441599-X7K2", "pending", "p1", "640.00", 1), so("so2", "ORD-1796492441588-X7K2", "processing", "p2", "320.00", 3), so("so3", "ORD-1796492441540-X7K2", "ready", "p3", "260.00", 30), so("so4", "ORD-1796492441502-X7K2", "completed", "p5", "590.00", 60), so("so5", "ORD-1796492441470-X7K2", "cancelled", "p6", "210.00", 90)];
   app.get("/api/auth/me", (_q, r) => send(r, { user: seller, ...seller }));
   app.get("/api/stores/my-store", (_q, r) => send(r, myStore));
+  if (process.env.MOCK_STATUS_MATRIX === "1") {
+    sellerOrders.length = 0; let k = 0;
+    for (const m of ["pickup", "rider"]) for (const st of ["pending", "processing", "packaged", "ready", "external_dispatch_arranged", "en_route", "delivered", "completed", "cancelled"]) {
+      if (m === "pickup" && ["external_dispatch_arranged", "en_route", "delivered"].includes(st)) continue;
+      k++; const o = so("mx" + k, "ORD-17964924415" + String(k).padStart(2, "0") + "-MX" + k, st, "p1", "100.00", k, m); o.buyerId = "u1"; o.sellerId = "u1"; sellerOrders.push(o);
+    }
+  }
   app.get("/api/orders", (_q, r) => send(r, sellerOrders));
   app.get("/api/orders/:id", (q, r) => { const o = sellerOrders.find((x) => x.id === q.params.id); o ? send(r, o) : r.status(404).json({ error: "Order not found" }); });
   app.patch("/api/orders/:id/status", (q, r) => { const o = sellerOrders.find((x) => x.id === q.params.id); if (o) o.status = q.body.status; send(r, o || {}); });

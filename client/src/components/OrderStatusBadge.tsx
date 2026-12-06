@@ -41,7 +41,7 @@ const normalizeForPickup = (status?: string) => {
 
 const statusConfig = {
   pending: {
-    label: "Pending",
+    label: "Order placed",
     icon: Clock,
     variant: "secondary" as const,
     className: "bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300",

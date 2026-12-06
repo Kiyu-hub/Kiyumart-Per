@@ -66,8 +66,8 @@ interface HistoryEntry {
 type Kind = "third_party" | "bus" | "pickup" | "rider";
 
 const STEP_TITLES: Record<Kind, string[]> = {
-  third_party: ["Order placed", "Preparing delivery", "Packaged", "On the way", "Completed"],
-  rider: ["Order placed", "Preparing delivery", "Packaged", "On the way", "Completed"],
+  third_party: ["Order placed", "Preparing delivery", "Packaged", "On the way", "Delivered"],
+  rider: ["Order placed", "Preparing delivery", "Packaged", "On the way", "Delivered"],
   bus: ["Order placed", "Preparing bus handoff", "Packaged", "On the bus", "Completed"],
   pickup: ["Order placed", "Preparing order", "Packaged", "Ready to collect", "Completed"],
 };
@@ -76,8 +76,9 @@ function stepFor(status: string, kind: Kind): number {
   const s = String(status || "").toLowerCase().trim();
   if (["delivered", "completed"].includes(s)) return kind === "bus" && s === "delivered" ? 3 : 4;
   if (["picked_up", "in_transit", "en_route", "out_for_delivery", "delivering"].includes(s)) return 3;
-  if (s === "external_dispatch_arranged") return 3;
-  if (s === "ready" || s === "ready_for_pickup") return kind === "rider" ? 2 : kind === "bus" ? 2 : 3;
+  // Delivery booked but not moving yet: still "arranging delivery" for the buyer.
+  if (s === "external_dispatch_arranged") return 2;
+  if (s === "ready" || s === "ready_for_pickup") return kind === "pickup" ? 3 : 2;
   if (["packaged", "rider_arrived"].includes(s)) return 2;
   if (["confirmed", "processing", "searching_rider", "assigned", "assigned_to_rider"].includes(s)) return 1;
   return 0;

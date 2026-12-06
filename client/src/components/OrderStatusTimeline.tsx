@@ -42,7 +42,7 @@ const toCustomerTimelineStatus = (status?: string, deliveryMethod?: string, busS
     if (stage === "COMPLETED") return "delivered";
     if (stage === "IN_TRANSIT_BUS" || stage === "AWAITING_CONFIRMATION") return "en_route";
     if (stage === "READY" || stage === "ASSIGNED" || stage === "AT_BUS_STATION") return "processing";
-    if (["searching_rider", "confirmed", "ready", "processing", "assigned", "rider_arrived"].includes(s)) return "processing";
+    if (["searching_rider", "confirmed", "packaged", "ready", "processing", "assigned", "rider_arrived"].includes(s)) return "processing";
     if (["picked_up", "in_transit", "en_route", "delivered"].includes(s)) return "en_route";
     if (["completed"].includes(s)) return "delivered";
     return "pending";
@@ -55,7 +55,7 @@ const toCustomerTimelineStatus = (status?: string, deliveryMethod?: string, busS
     if (["delivered", "completed"].includes(s)) return "completed";
     return "pending";
   }
-  if (["searching_rider", "confirmed", "ready", "processing", "assigned", "rider_arrived"].includes(s)) return "processing";
+  if (["searching_rider", "confirmed", "packaged", "ready", "processing", "assigned", "rider_arrived"].includes(s)) return "processing";
   if (["picked_up", "in_transit", "en_route"].includes(s)) return "en_route";
   if (["delivered", "completed"].includes(s)) return "delivered";
   return "pending";
