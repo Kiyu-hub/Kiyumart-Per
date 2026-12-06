@@ -347,6 +347,9 @@ function SellerDashboardContent() {
       case "orders":
         navigate("/seller/orders");
         break;
+      case "verify-pickup":
+        navigate("/seller/verify-pickup");
+        break;
       case "coupons":
         // Stays on dashboard showing coupons section
         break;

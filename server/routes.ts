@@ -13749,6 +13749,69 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   );
 
+  // Standalone "Verify pickup" page for sellers: the code finds the order.
+  // Searches only this seller's own paid, packed/ready shop-pickup orders and
+  // completes the matching one. Failed attempts are limited to slow guessing.
+  const sellerPickupMisses = new Map<string, { count: number; at: number }>();
+  app.post("/api/seller/pickup/verify", requireAuth, requireRole("seller"), async (req: AuthRequest, res) => {
+    try {
+      const sellerId = req.user!.id;
+      const qrCode = String(req.body?.qrCode || "").trim();
+      const otp = normalizeOtp(req.body?.otp);
+      if (!qrCode && !otp) return res.status(400).json({ error: "Scan the buyer's QR code or type their 6-digit pickup code." });
+
+      const now = Date.now();
+      const miss = sellerPickupMisses.get(sellerId);
+      if (miss && now - miss.at < 10 * 60_000 && miss.count >= 10) {
+        return res.status(429).json({ error: "Too many wrong codes. Please wait a few minutes and try again." });
+      }
+
+      const orders = await storage.getOrdersByUser(sellerId, "seller");
+      const open = orders.filter((o: any) => {
+        const st = canonicalizeOrderStatus(o.status);
+        return o.deliveryMethod === "pickup" && !String(o.deliveryZoneId || "").trim() &&
+          ["completed", "paid"].includes(String(o.paymentStatus || "").toLowerCase()) &&
+          (st === "packaged" || st === "ready");
+      });
+      const matches = open.filter((o: any) =>
+        (qrCode && o.qrCode && String(o.qrCode) === qrCode) || (otp && normalizeOtp(o.pickupOtp) === otp));
+
+      if (matches.length === 0) {
+        const fresh = !miss || now - miss.at >= 10 * 60_000;
+        sellerPickupMisses.set(sellerId, fresh ? { count: 1, at: now } : { count: miss!.count + 1, at: miss!.at });
+        console.warn(`[SELLER_PICKUP_VERIFY_DENIED] seller=${sellerId} reason=no_match`);
+        return res.status(404).json({ error: "No packed pickup order matches this code. Check the code, or pack the order first." });
+      }
+      if (matches.length > 1) {
+        return res.status(409).json({ error: "This code matches more than one order. Please scan the buyer's QR code instead." });
+      }
+      sellerPickupMisses.delete(sellerId);
+
+      const order = matches[0] as any;
+      const isQrValid = Boolean(qrCode && order.qrCode === qrCode);
+      const isOtpValid = Boolean(otp && normalizeOtp(order.pickupOtp) === otp);
+      const verificationMethod = resolveVerificationMethod(isQrValid, isOtpValid);
+      const updated = await storage.applyOrderStatusTransition(order.id, "completed", sellerId, "seller", `verification:seller_to_buyer:${verificationMethod}`);
+      if (!updated) return res.status(404).json({ error: "Order not found" });
+      await emitOrderStatusUpdateToStakeholders(updated, "completed");
+      if (updated.buyerId) checkAndCompleteReferral(updated.buyerId, io).catch(() => {});
+
+      const items = await storage.getOrderItems(updated.id).catch(() => [] as any[]);
+      return res.json({
+        success: true,
+        order: {
+          id: updated.id,
+          orderNumber: updated.orderNumber,
+          createdAt: updated.createdAt,
+          total: updated.total,
+          items: (items || []).map((it: any) => ({ productName: it.productName, quantity: it.quantity })),
+        },
+      });
+    } catch (error: any) {
+      return res.status((error as any)?.code || 400).json({ error: error.message });
+    }
+  });
+
   app.get("/api/orders/policy", requireAuth, async (_req: AuthRequest, res) => {
     res.json({
       assignment: {

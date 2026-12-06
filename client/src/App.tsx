@@ -86,6 +86,7 @@ const SellerCategories = lazyWithRetry(() => import("@/pages/SellerCategories"))
 const SellerOrders = lazyWithRetry(() => import("@/pages/SellerOrders"));
 const SellerPromotions = lazyWithRetry(() => import("@/pages/SellerPromotions"));
 const SellerDeliveries = lazyWithRetry(() => import("@/pages/SellerDeliveries"));
+const SellerVerifyPickup = lazyWithRetry(() => import("@/pages/SellerVerifyPickup"));
 const SellerNotifications = lazyWithRetry(() => import("@/pages/SellerNotifications"));
 const SellerMessages = lazyWithRetry(() => import("@/pages/SellerMessages"));
 const SellerAnalytics = lazyWithRetry(() => import("@/pages/SellerAnalytics"));
@@ -639,6 +640,7 @@ function Router() {
       <Route path="/seller/coupons" component={SellerDashboard} />
       <Route path="/seller/promotions" component={GuardedSellerPromotions} />
       <Route path="/seller/deliveries" component={GuardedSellerDeliveries} />
+      <Route path="/seller/verify-pickup" component={SellerVerifyPickup} />
       <Route path="/seller/notifications" component={SellerNotifications} />
       <Route path="/seller/messages" component={SellerMessages} />
       <Route path="/seller/analytics" component={SellerAnalytics} />

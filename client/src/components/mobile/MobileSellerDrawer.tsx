@@ -12,7 +12,7 @@ import { useAuth } from "@/lib/auth";
 import { usePlatformSettings } from "@/hooks/usePlatformSettings";
 import { isSellerPageOn, sellerPageIdForMenuItem } from "@/lib/sellerPages";
 import {
-  LayoutDashboard, ShoppingBag, Package, Grid3x3, ImagePlus, Tag, Truck, Star, DollarSign, BarChart3, Settings, Bell,
+  LayoutDashboard, PackageCheck, ShoppingBag, Package, Grid3x3, ImagePlus, Tag, Truck, Star, DollarSign, BarChart3, Settings, Bell,
   MessageSquare, MessagesSquare, Headphones, Lightbulb, Gift, ShoppingCart, Heart, Store, X, Menu, ChevronRight, type LucideIcon,
 } from "lucide-react";
 
@@ -83,6 +83,7 @@ export function useSellerMenu(opts?: { pendingOrders?: number; needsPayoutSetup?
 
   const sell: SellerMenuItem[] = [
     { id: "orders", label: "Orders", icon: i.orders, to: "/seller/orders", badge: opts?.pendingOrders ? String(opts.pendingOrders) : undefined },
+    { id: "verify-pickup", label: "Verify Pickup", icon: PackageCheck, to: "/seller/verify-pickup" },
     { id: "products", label: "My Products", icon: i.package, to: "/seller/products" },
     { id: "categories", label: "Categories", icon: i.grid, to: "/seller/categories" },
     { id: "media-library", label: "Media Library", icon: i.image, to: "/seller/media-library" },
@@ -95,6 +96,7 @@ export function useSellerMenu(opts?: { pendingOrders?: number; needsPayoutSetup?
     if (r.id === "products") return on(["products.create", "products.edit", "products.delete"]);
     if (r.id === "categories") return on("categories.manage");
     if (r.id === "orders") return on("orders.view");
+    if (r.id === "verify-pickup") return on("orders.manage");
     if (r.id === "coupons") return on("promotions.manage");
     if (r.id === "promotions") return features["promotions.manage"] !== false && isMultiVendor;
     if (r.id === "deliveries") return features["deliveries.view"] !== false && !isExternalRiderSystemEnabled;
@@ -156,7 +158,7 @@ export function sellerMenuIdForPath(path: string): string {
   const p = path.split("?")[0].replace(/\/+$/, "") || "/";
   if (p === "/seller" || p === "/seller/dashboard") return "dashboard";
   const map: [string, string][] = [
-    ["/seller/orders", "orders"], ["/seller/products", "products"], ["/seller/categories", "categories"],
+    ["/seller/orders", "orders"], ["/seller/verify-pickup", "verify-pickup"], ["/seller/products", "products"], ["/seller/categories", "categories"],
     ["/seller/media-library", "media-library"], ["/seller/coupons", "coupons"], ["/seller/promotions", "promotions"],
     ["/seller/deliveries", "deliveries"], ["/seller/reviews", "reviews"], ["/seller/payment-setup", "payment-setup"],
     ["/seller/analytics", "analytics"], ["/seller/settings", "settings"], ["/seller/notifications", "notifications"],

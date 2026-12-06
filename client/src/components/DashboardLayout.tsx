@@ -80,6 +80,7 @@ const routeToMenuId: Record<string, string> = {
   "/seller/products": "products",
   "/seller/categories": "categories",
   "/seller/orders": "orders",
+  "/seller/verify-pickup": "verify-pickup",
   "/seller/coupons": "coupons",
   "/seller/promotions": "promotions",
   "/seller/deliveries": "deliveries",
