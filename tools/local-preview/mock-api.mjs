@@ -151,7 +151,7 @@ if (process.env.MOCK_SELLER === "1") {
     sellerOrders.length = 0; let k = 0;
     for (const m of ["pickup", "rider"]) for (const st of ["pending", "processing", "packaged", "ready", "external_dispatch_arranged", "en_route", "delivered", "completed", "cancelled"]) {
       if (m === "pickup" && ["external_dispatch_arranged", "en_route", "delivered"].includes(st)) continue;
-      k++; const o = so("mx" + k, "ORD-17964924415" + String(k).padStart(2, "0") + "-MX" + k, st, "p1", "100.00", k, m); o.buyerId = "u1"; o.sellerId = "u1"; sellerOrders.push(o);
+      k++; const o = so("mx" + k, "ORD-17964924415" + String(k).padStart(2, "0") + "-MX" + k, st, "p1", "100.00", k, m); o.buyerId = "u1"; o.sellerId = "u1"; if (process.env.MOCK_BUS === "1" && m === "rider") { o.externalDeliveryType = "bus"; o.externalDeliveryByBus = true; } sellerOrders.push(o);
     }
   }
   app.get("/api/orders", (_q, r) => send(r, sellerOrders));

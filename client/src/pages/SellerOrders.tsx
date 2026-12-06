@@ -102,6 +102,10 @@ type SellerOrderFlowFilter =
   | "cancelled";
 
 
+/** VIP bus delivery (bus to other regions), booked by the shop like Yango/Bolt. */
+const isVipBusOrder = (order: any) =>
+  String(order?.externalDeliveryType || "").toLowerCase().trim() === "bus" || order?.externalDeliveryByBus === true;
+
 export default function SellerOrders() {
   const { user } = useAuth();
   const { formatPrice, t } = useLanguage();
@@ -231,6 +235,7 @@ export default function SellerOrders() {
     const pickupFlow = isPickupMethod(order.deliveryMethod);
     const shopPickup = pickupFlow && !String((order as any).deliveryZoneId || "").trim();
     const externalDeliveryFlow = !showInternalRiderFeatures && !pickupFlow;
+    const busOrder = isVipBusOrder(order);
     const C = {
       act: "bg-orange-100 text-orange-900 dark:bg-orange-900/30 dark:text-orange-200",
       wait: "bg-yellow-100 text-yellow-900 dark:bg-yellow-900/30 dark:text-yellow-200",
@@ -261,13 +266,17 @@ export default function SellerOrders() {
     }
     if (status === "ready") {
       if (pickupFlow) return st("Ready to collect", shopPickup ? "Verify the buyer's code when they arrive" : "Waiting at the pickup point", "info");
-      if (externalDeliveryFlow) return st("Ready for delivery", "Book a Yango or Bolt rider, then tap \"I've booked the rider\"", "act", true);
+      if (externalDeliveryFlow) return busOrder
+        ? st("Ready for delivery", "Book the VIP bus, then tap \"I've booked the bus\"", "act", true)
+        : st("Ready for delivery", "Book a Yango or Bolt rider, then tap \"I've booked the rider\"", "act", true);
       return st("Ready for dispatch", "Find a rider for this order", "act", true);
     }
     if (status === "searching_rider") return st("Finding a rider", "We are looking for a rider", "info");
     if (status === "assigned") return st("Rider assigned", "The rider is coming to your shop", "info");
     if (status === "rider_arrived") return st("Rider at your shop", "Hand the parcel to the rider", "act", true);
-    if (status === "external_dispatch_arranged") return st("Delivery arranged", "When the rider collects the parcel, tap \"Rider has picked it up\"", "act", true);
+    if (status === "external_dispatch_arranged") return busOrder
+      ? st("Bus booked", "When the bus leaves with the parcel, tap \"Bus has left\"", "act", true)
+      : st("Delivery arranged", "When the rider collects the parcel, tap \"Rider has picked it up\"", "act", true);
     if (["picked_up", "in_transit", "en_route", "arrived"].includes(status)) {
       return st("On the way", externalDeliveryFlow ? "The parcel is on its way to the buyer" : "The rider has the parcel", "ok");
     }
@@ -663,8 +672,9 @@ export default function SellerOrders() {
       const canMarkPackaged = orderContext === "seller" && isPaid && (method === "pickup" || isExternal) && ["processing", "confirmed"].includes(st);
       const canStartRiderMatching = orderContext === "seller" && !isExternalRiderSystemEnabled && isPaid && !o.riderId &&
         ["rider", "bus"].includes(method) && ["ready"].includes(st);
-      const canBookRider = orderContext === "seller" && isPaid && isExternal && method !== "bus" && st === "ready";
-      const canMarkOnTheWay = orderContext === "seller" && isPaid && isExternal && method !== "bus" && st === "external_dispatch_arranged";
+      const canBookRider = orderContext === "seller" && isPaid && isExternal && st === "ready";
+      const canMarkOnTheWay = orderContext === "seller" && isPaid && isExternal && st === "external_dispatch_arranged";
+      const busOrder = isVipBusOrder(o);
       const showShopPickupCode = orderContext === "seller" && isPickupMethod(o.deliveryMethod) &&
         !String((o as any).deliveryZoneId || "").trim() && ["packaged", "ready"].includes(st);
       const items = o.items || [];
@@ -789,14 +799,14 @@ export default function SellerOrders() {
               )}
               {canBookRider && (
                 <PrimaryButton testId="m-order-booked-rider" disabled={busy}
-                  onClick={() => updateOrderStatusMutation.mutate({ orderId: o.id, status: "external_dispatch_arranged", reason: "seller_booked_external_rider" })}>
-                  I've booked the rider
+                  onClick={() => updateOrderStatusMutation.mutate({ orderId: o.id, status: "external_dispatch_arranged", reason: busOrder ? "seller_booked_vip_bus" : "seller_booked_external_rider" })}>
+                  {busOrder ? "I've booked the bus" : "I've booked the rider"}
                 </PrimaryButton>
               )}
               {canMarkOnTheWay && (
                 <PrimaryButton testId="m-order-rider-picked-up" disabled={busy}
-                  onClick={() => updateOrderStatusMutation.mutate({ orderId: o.id, status: "en_route", reason: "seller_external_rider_picked_up" })}>
-                  Rider has picked it up
+                  onClick={() => updateOrderStatusMutation.mutate({ orderId: o.id, status: "en_route", reason: busOrder ? "seller_vip_bus_left" : "seller_external_rider_picked_up" })}>
+                  {busOrder ? "Bus has left" : "Rider has picked it up"}
                 </PrimaryButton>
               )}
               {canStartRiderMatching && (
@@ -1011,10 +1021,9 @@ export default function SellerOrders() {
                 (detailDeliveryMethod === "pickup" || detailIsExternalDelivery) &&
                 ["processing", "confirmed"].includes(detailStatus);
               // The shop books the Yango/Bolt rider itself (owner, 6 Dec 2026). VIP bus stays with the admin bus flow.
-              const detailCanBookRider = orderContext === "seller" && detailIsPaid && detailIsExternalDelivery &&
-                detailDeliveryMethod !== "bus" && detailStatus === "ready";
-              const detailCanMarkOnTheWay = orderContext === "seller" && detailIsPaid && detailIsExternalDelivery &&
-                detailDeliveryMethod !== "bus" && detailStatus === "external_dispatch_arranged";
+              const detailCanBookRider = orderContext === "seller" && detailIsPaid && detailIsExternalDelivery && detailStatus === "ready";
+              const detailCanMarkOnTheWay = orderContext === "seller" && detailIsPaid && detailIsExternalDelivery && detailStatus === "external_dispatch_arranged";
+              const detailBus = isVipBusOrder(orderDetails);
               const detailCanStartRiderMatching =
                 orderContext === "seller" &&
                 !isExternalRiderSystemEnabled &&
@@ -1348,14 +1357,14 @@ export default function SellerOrders() {
                         )}
                       {detailCanBookRider && (
                         <Button className="w-full" disabled={updateOrderStatusMutation.isPending} data-testid="button-booked-rider"
-                          onClick={() => updateOrderStatusMutation.mutate({ orderId: orderDetails.id, status: "external_dispatch_arranged", reason: "seller_booked_external_rider" })}>
-                          I've booked the rider
+                          onClick={() => updateOrderStatusMutation.mutate({ orderId: orderDetails.id, status: "external_dispatch_arranged", reason: detailBus ? "seller_booked_vip_bus" : "seller_booked_external_rider" })}>
+                          {detailBus ? "I've booked the bus" : "I've booked the rider"}
                         </Button>
                       )}
                       {detailCanMarkOnTheWay && (
                         <Button className="w-full" disabled={updateOrderStatusMutation.isPending} data-testid="button-rider-picked-up"
-                          onClick={() => updateOrderStatusMutation.mutate({ orderId: orderDetails.id, status: "en_route", reason: "seller_external_rider_picked_up" })}>
-                          Rider has picked it up
+                          onClick={() => updateOrderStatusMutation.mutate({ orderId: orderDetails.id, status: "en_route", reason: detailBus ? "seller_vip_bus_left" : "seller_external_rider_picked_up" })}>
+                          {detailBus ? "Bus has left" : "Rider has picked it up"}
                         </Button>
                       )}
                       {detailCanStartRiderMatching && (

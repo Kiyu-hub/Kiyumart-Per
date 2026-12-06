@@ -44,7 +44,7 @@ export function orderStatusLabel(status: string, extType?: string | null, delive
     ready: pickup ? "Ready to collect" : "Ready for delivery", searching_rider: "Finding rider", assigned: "Rider assigned",
     rider_arrived: "Rider arrived", picked_up: "On the way", in_transit: "On the way",
     en_route: "On the way", delivered: pickup ? "Completed" : "Delivered", completed: pickup ? "Completed" : "Delivered", cancelled: "Cancelled",
-    external_dispatch_arranged: extType === "VIP Bus" ? "Bus delivery arranged" : "Delivery arranged",
+    external_dispatch_arranged: ["vip bus", "bus"].includes(String(extType || "").toLowerCase()) ? "Bus booked" : "Delivery arranged",
   };
   return labels[s] || (s ? s.charAt(0).toUpperCase() + s.slice(1).replace(/_/g, " ") : "Pending");
 }

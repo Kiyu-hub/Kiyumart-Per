@@ -251,10 +251,9 @@ const TRANSITION_RULES: Record<CanonicalOrderStatus, Partial<Record<CanonicalOrd
     external_dispatch_arranged: {
       allowedRoles: ["seller", "admin", "super_admin"],
       preconditions: [
-        // Sellers book the Yango/Bolt rider for their own delivery orders (owner, 6 Dec 2026).
-        // VIP bus orders keep their own admin-run bus workflow.
+        // Sellers book the Yango/Bolt rider or the VIP bus for their own delivery orders (owner, 6 Dec 2026).
         (ctx) => ({
-          valid: ctx.actorRole !== "seller" || (String(ctx.order.sellerId || "") === String(ctx.actorId) && String(ctx.order.deliveryMethod || "").toLowerCase().trim() !== "bus"),
+          valid: ctx.actorRole !== "seller" || String(ctx.order.sellerId || "") === String(ctx.actorId),
           error: "Only the shop can arrange delivery for its own orders",
         }),
         (ctx) => ({
@@ -309,10 +308,9 @@ const TRANSITION_RULES: Record<CanonicalOrderStatus, Partial<Record<CanonicalOrd
     en_route: {
       allowedRoles: ["seller", "admin", "super_admin"],
       preconditions: [
-        // Sellers book the Yango/Bolt rider for their own delivery orders (owner, 6 Dec 2026).
-        // VIP bus orders keep their own admin-run bus workflow.
+        // Sellers book the Yango/Bolt rider or the VIP bus for their own delivery orders (owner, 6 Dec 2026).
         (ctx) => ({
-          valid: ctx.actorRole !== "seller" || (String(ctx.order.sellerId || "") === String(ctx.actorId) && String(ctx.order.deliveryMethod || "").toLowerCase().trim() !== "bus"),
+          valid: ctx.actorRole !== "seller" || String(ctx.order.sellerId || "") === String(ctx.actorId),
           error: "Only the shop can arrange delivery for its own orders",
         }),
         (ctx) => ({

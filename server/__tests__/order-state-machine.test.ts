@@ -42,8 +42,8 @@ async function run() {
   if (!ownBook.valid) throw new Error("Expected seller to arrange delivery for own order: " + ownBook.error);
   const otherBook = assertCanTransition({ order: ext, targetStatus: "external_dispatch_arranged", actorId: "s-2", actorRole: "seller", ...ctxExtra });
   if (otherBook.valid) throw new Error("Expected another seller to be blocked");
-  const busBook = assertCanTransition({ order: { ...ext, deliveryMethod: "bus" }, targetStatus: "external_dispatch_arranged", actorId: "s-1", actorRole: "seller", ...ctxExtra });
-  if (busBook.valid) throw new Error("Expected VIP bus orders to stay with the admin bus flow");
+  const busBook = assertCanTransition({ order: { ...ext, externalDeliveryType: "bus", externalDeliveryByBus: true }, targetStatus: "external_dispatch_arranged", actorId: "s-1", actorRole: "seller", ...ctxExtra });
+  if (!busBook.valid) throw new Error("Expected seller to book the VIP bus for own order: " + busBook.error);
   const onWay = assertCanTransition({ order: { ...ext, status: "external_dispatch_arranged" }, targetStatus: "en_route", actorId: "s-1", actorRole: "seller", ...ctxExtra });
   if (!onWay.valid) throw new Error("Expected seller to mark own arranged delivery on the way: " + onWay.error);
 
