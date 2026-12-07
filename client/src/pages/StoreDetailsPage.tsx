@@ -639,7 +639,7 @@ export default function StoreDetailsPage() {
                   {commissions.length === 0 ? <p className="text-sm text-muted-foreground">No commission records.</p> : commissions.map((commission) => (
                     <div key={commission.id} className="rounded-xl border p-4">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <p className="font-medium">Order {commission.orderId.slice(0, 8)}</p>
+                        <p className="font-medium">Order {String(commission.orderId || "").slice(0, 8)}</p>
                         <Badge variant={statusTone(commission.status) as any}>{commission.status}</Badge>
                       </div>
                       <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-4 text-sm">

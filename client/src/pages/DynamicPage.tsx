@@ -1,3 +1,4 @@
+import DOMPurify from "dompurify";
 import { useRoute, useLocation } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -14,16 +15,13 @@ import { goBack } from "@/lib/navigation";
  * Strips dangerous HTML that could cause XSS: script tags, on* event handlers,
  * javascript: hrefs, and data: URIs. Safe for rendering admin-entered footer page content.
  */
+/** Admin-written page content, cleaned with DOMPurify: no scripts, event handlers or unsafe links. */
 function sanitizeHtml(html: string): string {
-  return html
-    // Remove entire <script> blocks including content
-    .replace(/<script[\s\S]*?<\/script>/gi, "")
-    // Remove <iframe>, <object>, <embed>, <link>, <meta> tags
-    .replace(/<(iframe|object|embed|link|meta|base)[^>]*>/gi, "")
-    // Remove on* event handlers (onclick, onload, onerror, etc.)
-    .replace(/\bon\w+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]*)/gi, "")
-    // Remove javascript: and data: URIs from href/src/action attributes
-    .replace(/\b(href|src|action)\s*=\s*["']?\s*(?:javascript|data|vbscript):[^"'\s>]*/gi, "");
+  return DOMPurify.sanitize(html, {
+    USE_PROFILES: { html: true },
+    FORBID_TAGS: ["style", "form", "input", "button", "iframe", "object", "embed"],
+    FORBID_ATTR: ["style"],
+  });
 }
 
 /**

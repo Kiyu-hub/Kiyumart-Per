@@ -731,9 +731,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
         !origin || // native apps, server-to-server
         process.env.NODE_ENV !== "production" ||
         isSameSiteOrigin(origin, req) ||
-        socketIoAllowedOrigins.some(
-          (entry) => origin === entry || origin.startsWith(entry.replace(/\/$/, "")),
-        );
+        // Exact match only ("https://kiyumart.com.evil.example" must not pass).
+        socketIoAllowedOrigins.some((entry) => origin.replace(/\/$/, "") === entry.replace(/\/$/, ""));
       if (!allowed) return callback(new Error("Socket.IO origin not allowed"));
       callback(null, { origin: origin || true, methods: ["GET", "POST"], credentials: true });
     }) as any,
@@ -1975,7 +1974,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const code = String(req.body?.code || "").trim();
       if (!code || code.length !== 6) return res.status(400).json({ error: "Enter the 6-digit code." });
 
-      const otpEmail = user.email.toLowerCase();
+      const savedUser: any = await storage.getUser(user.id).catch(() => null);
+      const otpEmail = String(savedUser?.email || user.email).toLowerCase();
       const otp = await storage.getValidEmailOtp(otpEmail, code);
       if (!otp) {
         // 5 wrong codes and the code stops working (stops guessing).
@@ -2578,9 +2578,20 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       // Check if email is being changed and if it's already in use
       if (updateData.email) {
+        updateData.email = String(updateData.email).trim().toLowerCase();
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(updateData.email)) {
+          return res.status(400).json({ error: "Enter a valid email address" });
+        }
         const existingUser = await storage.getUserByEmail(updateData.email);
         if (existingUser && existingUser.id !== req.user!.id) {
           return res.status(400).json({ error: "Email already in use" });
+        }
+        // A new email must be confirmed with a code before it is trusted
+        // (password resets go to it).
+        if (String(currentUser?.email || "").toLowerCase() !== updateData.email) {
+          updateData.emailVerified = false;
+        } else {
+          delete updateData.email;
         }
       }
       
@@ -4349,6 +4360,15 @@ export async function registerRoutes(app: Express): Promise<Server> {
         )
         .limit(1);
       if (!pricing) return res.status(404).json({ error: "No active pricing found for this selection" });
+
+      // Sellers can only promote their own shop or their own products.
+      if (type === "store") {
+        const [ownStore] = await db.select({ id: stores.id, primarySellerId: stores.primarySellerId }).from(stores).where(eq(stores.id, String(targetId))).limit(1);
+        if (!ownStore || ownStore.primarySellerId !== req.user!.id) return res.status(403).json({ error: "You can only promote your own shop." });
+      } else {
+        const [ownProduct] = await db.select({ id: products.id, sellerId: products.sellerId }).from(products).where(eq(products.id, String(targetId))).limit(1);
+        if (!ownProduct || ownProduct.sellerId !== req.user!.id) return res.status(403).json({ error: "You can only promote your own products." });
+      }
 
       const totalPrice = Number(pricing.price) * Number(duration);
       const amountKobo = Math.round(totalPrice * 100);
@@ -8531,8 +8551,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.post("/api/seed/test-users", async (req, res) => {
     try {
       // Reject seed endpoints in production
-      if (process.env.NODE_ENV === 'production') {
-        console.warn(`[SECURITY] Blocked seed endpoint /api/seed/test-users in production`);
+      // Two locks: never in production, and only when ALLOW_SEED_ENDPOINTS=true.
+      if (process.env.NODE_ENV === 'production' || process.env.ALLOW_SEED_ENDPOINTS !== 'true') {
+        console.warn(`[SECURITY] Blocked seed endpoint /api/seed/test-users`);
         return res.status(403).json({ error: "Seed endpoints are disabled in production" });
       }
       
@@ -8729,8 +8750,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.post("/api/seed/complete-marketplace", async (req, res) => {
     try {
       // Reject seed endpoints in production
-      if (process.env.NODE_ENV === 'production') {
-        console.warn(`[SECURITY] Blocked seed endpoint /api/seed/complete-marketplace in production`);
+      // Two locks: never in production, and only when ALLOW_SEED_ENDPOINTS=true.
+      if (process.env.NODE_ENV === 'production' || process.env.ALLOW_SEED_ENDPOINTS !== 'true') {
+        console.warn(`[SECURITY] Blocked seed endpoint /api/seed/complete-marketplace`);
         return res.status(403).json({ error: "Seed endpoints are disabled in production" });
       }
       
@@ -8889,8 +8911,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.post("/api/seed/islamic-fashion", async (req, res) => {
     try {
       // Reject seed endpoints in production
-      if (process.env.NODE_ENV === 'production') {
-        console.warn(`[SECURITY] Blocked seed endpoint /api/seed/islamic-fashion in production`);
+      // Two locks: never in production, and only when ALLOW_SEED_ENDPOINTS=true.
+      if (process.env.NODE_ENV === 'production' || process.env.ALLOW_SEED_ENDPOINTS !== 'true') {
+        console.warn(`[SECURITY] Blocked seed endpoint /api/seed/islamic-fashion`);
         return res.status(403).json({ error: "Seed endpoints are disabled in production" });
       }
       
@@ -20363,9 +20386,15 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(400).json({ error: "Payment reference is required", userMessage: "Invalid payment reference." });
       }
 
-      // Reuse same verification helper but without a current user id (no ownership checks)
-      const result = await verifyReferenceAndProcess(reference, undefined);
-      res.json(result);
+      // Reuse same verification helper but without a current user id (no ownership checks).
+      // Anyone with the reference can call this, so only the outcome goes back:
+      // never the stored transaction (it can hold the payer's email or card details).
+      const result: any = await verifyReferenceAndProcess(reference, undefined);
+      const { transaction, ...outcome } = result || {};
+      res.json({
+        ...outcome,
+        transaction: transaction ? { status: transaction.status, amount: transaction.amount, currency: transaction.currency, orderId: transaction.orderId } : null,
+      });
     } catch (error: any) {
       console.error("Payment verification public error:", error);
       res.status(500).json({ 
@@ -20946,10 +20975,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
         .digest('hex');
 
       const paystackSignature = req.headers['x-paystack-signature'];
-      if (hash !== paystackSignature) {
+      const signatureOk = typeof paystackSignature === 'string' && paystackSignature.length === hash.length &&
+        crypto.timingSafeEqual(Buffer.from(paystackSignature), Buffer.from(hash));
+      if (!signatureOk) {
         console.error('[SECURITY] Invalid Paystack webhook signature', {
-          expected: hash.substring(0, 20) + '...',
-          received: typeof paystackSignature === 'string' ? paystackSignature.substring(0, 20) + '...' : 'missing'
+          received: typeof paystackSignature === 'string' ? 'present' : 'missing'
         });
         await logSystemActivity({
           category: "security",

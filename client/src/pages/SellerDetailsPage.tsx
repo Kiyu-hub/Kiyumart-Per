@@ -758,7 +758,7 @@ export default function SellerDetailsPage() {
           <Card><CardContent className="p-5"><div className="flex items-center justify-between"><span className="text-sm text-muted-foreground">Total Orders</span><ShoppingBag className="h-4 w-4 text-muted-foreground" /></div><p className="mt-3 text-3xl font-semibold">{summary.totalSales}</p><p className="mt-1 text-xs text-muted-foreground">{summary.salesThisMonth} this month</p></CardContent></Card>
           <Card><CardContent className="p-5"><div className="flex items-center justify-between"><span className="text-sm text-muted-foreground">Commission</span><Percent className="h-4 w-4 text-muted-foreground" /></div><p className="mt-3 text-3xl font-semibold">{formatPrice(summary.totalCommissionCharged)}</p><p className="mt-1 text-xs text-muted-foreground">Platform charges across all orders</p></CardContent></Card>
           <Card><CardContent className="p-5"><div className="flex items-center justify-between"><span className="text-sm text-muted-foreground">Inventory Units</span><Package className="h-4 w-4 text-muted-foreground" /></div><p className="mt-3 text-3xl font-semibold">{summary.totalStockUnits}</p><p className="mt-1 text-xs text-muted-foreground">{summary.outOfStockProducts} out of stock, {summary.lowStockProducts} low stock</p></CardContent></Card>
-          <Card><CardContent className="p-5"><div className="flex items-center justify-between"><span className="text-sm text-muted-foreground">Product Rating</span><Star className="h-4 w-4 text-muted-foreground" /></div><p className="mt-3 text-3xl font-semibold">{summary.averageProductRating.toFixed(1)}</p><p className="mt-1 text-xs text-muted-foreground">{summary.totalProductRatings} total ratings</p></CardContent></Card>
+          <Card><CardContent className="p-5"><div className="flex items-center justify-between"><span className="text-sm text-muted-foreground">Product Rating</span><Star className="h-4 w-4 text-muted-foreground" /></div><p className="mt-3 text-3xl font-semibold">{Number(summary.averageProductRating || 0).toFixed(1)}</p><p className="mt-1 text-xs text-muted-foreground">{summary.totalProductRatings || 0} total ratings</p></CardContent></Card>
         </div>
 
         <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
@@ -1041,7 +1041,7 @@ export default function SellerDetailsPage() {
                     {commissions.length === 0 ? <p className="text-sm text-muted-foreground">No commission records.</p> : commissions.map((commission) => (
                       <div key={commission.id} className="rounded-xl border p-4">
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <p className="font-medium">Order {commission.orderId.slice(0, 8)}</p>
+                          <p className="font-medium">Order {String(commission.orderId || "").slice(0, 8)}</p>
                           <Badge variant={statusTone(commission.status) as any}>{commission.status}</Badge>
                         </div>
                         <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-4 text-sm">

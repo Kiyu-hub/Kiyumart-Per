@@ -120,6 +120,9 @@ export function requireAuth(req: AuthRequest, res: Response, next: NextFunction)
       if (!status.isActive && !operational) {
         return res.status(403).json({ error: "Account suspended", code: "ACCOUNT_SUSPENDED" });
       }
+      // Use the role in the database, not the one written into the 7-day token,
+      // so a demoted admin loses admin rights on every endpoint straight away.
+      if (status.role && req.user) req.user.role = status.role;
       next();
     })
     .catch((error) => {

@@ -6,7 +6,7 @@ import cors from "cors";
 import fs from "fs";
 import path from "path";
 import helmet from "helmet";
-import rateLimit from "express-rate-limit";
+import rateLimit, { ipKeyGenerator } from "express-rate-limit";
 import jwt from "jsonwebtoken";
 import { registerRoutes } from "./routes";
 import { setupVite, serveStatic, log, DIST_PUBLIC_PATH } from "./vite";
@@ -137,6 +137,13 @@ const productionOrigins = new Set(
     .filter(Boolean),
 );
 
+const isKnownOrigin = (origin: string) => {
+  const o = String(origin || '').trim().replace(/\/$/, '');
+  if (!o) return false;
+  if (productionOrigins.has(o)) return true;
+  return allowedOrigins.some((allowed) => allowed.replace(/\/$/, '') === o);
+};
+
 // Gzip compress all responses — reduces payload size 60-80%
 app.use(compression());
 
@@ -170,7 +177,8 @@ const crossOriginCors = cors({
     // In development, be permissive so Vite client and headless browsers can load dev assets
     if (process.env.NODE_ENV !== 'production') return callback(null, true);
 
-    if (allowedOrigins.some(allowed => origin.startsWith(allowed.replace(/\/$/, '')))) {
+    // Exact match only: "https://kiyumart.com.evil.example" must not pass.
+    if (isKnownOrigin(origin)) {
       return callback(null, true);
     }
     // In production, ONLY allow exact known frontend origins to prevent subdomain takeovers
@@ -191,6 +199,22 @@ const crossOriginCors = cors({
   allowedHeaders: ['Content-Type', 'Authorization', 'Cookie'],
 });
 app.use((req, res, next) => (res.locals.sameOriginCors ? next() : crossOriginCors(req, res, next)));
+
+// Cross-site request protection: the sign-in cookie is sent cross-site (Netlify
+// -> Render), so actions (POST/PUT/PATCH/DELETE) must come from KiyuMart's own
+// sites. Requests with no Origin/Referer (server-to-server, Paystack, apps) are
+// not browsers and pass; Paystack's webhook is signature-checked separately.
+app.use('/api', (req, res, next) => {
+  if (['GET', 'HEAD', 'OPTIONS'].includes(req.method) || req.path.startsWith('/webhooks/')) return next();
+  let from = String(req.headers.origin || '');
+  if (!from && req.headers.referer) {
+    try { from = new URL(String(req.headers.referer)).origin; } catch { from = 'invalid'; }
+  }
+  if (!from || from === 'null' && process.env.NODE_ENV !== 'production') return next();
+  if (isSameOriginRequest(req, from) || isKnownOrigin(from)) return next();
+  if (process.env.NODE_ENV !== 'production' && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(from)) return next();
+  return res.status(403).json({ error: 'This request did not come from KiyuMart.' });
+});
 
 // Configure Helmet for security headers
 app.use(helmet({
@@ -323,6 +347,9 @@ app.get('/api/health', async (_req, res) => {
 // Trust only first proxy (Replit's reverse proxy) for security
 // See: https://expressjs.com/en/guide/behind-proxies.html
 app.set('trust proxy', 1);
+// Safety net: no response ever carries a password or its hash, even if a route
+// forgets to remove it (JSON.stringify replacer, no extra work per response).
+app.set('json replacer', (key: string, value: unknown) => (key === 'password' || key === 'passwordHash' ? undefined : value));
 
 // Role-aware rate limiting - Different limits based on user role
 // Uses IP-based keying (IPv6-safe by default) with role-based quotas
@@ -330,60 +357,115 @@ const rateLimitJsonHandler = (message: string) => (_req: any, res: any) => {
   res.status(429).json({ error: message, userMessage: message });
 };
 
+// Who is making the request, from the sign-in cookie or header (verified with
+// SESSION_SECRET). Limits are counted per account, not per IP: behind Netlify and
+// Render many people can share one address, and one person's limit must not
+// block everyone else.
+function requestUser(req: any): { id: string; role: string } | null {
+  try {
+    let token = String(req.headers.authorization || "").replace(/^Bearer /, "");
+    if (!token) {
+      const cookie = String(req.headers.cookie || "");
+      const m = cookie.match(/(?:^|;\s*)token=([^;]+)/);
+      token = m ? decodeURIComponent(m[1]) : "";
+    }
+    if (!token || !process.env.SESSION_SECRET) return null;
+    const decoded = jwt.verify(token, process.env.SESSION_SECRET) as any;
+    return decoded?.id ? { id: String(decoded.id), role: String(decoded.role || "") } : null;
+  } catch {
+    return null;
+  }
+}
+const ipKey = (req: any) => ipKeyGenerator(req.ip || req.socket?.remoteAddress || "unknown");
+
 const apiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
   max: (req) => {
-    // Extract user role from JWT token for role-based limits
-    const token = req.headers.authorization?.replace('Bearer ', '');
-    if (token) {
-      try {
-        const secret = process.env.JWT_SECRET;
-        if (!secret) {
-          throw new Error('[FATAL] JWT_SECRET not configured. This is required in production.');
-        }
-        const decoded = jwt.verify(token, secret) as any;
-        
-        // Role-based limits (per IP address)
-        switch (decoded.role) {
-          case 'super_admin':
-          case 'admin':
-            return 1000; // Admins: 1000 requests per 15 min per IP
-          case 'seller':
-          case 'rider':
-            return 500; // Sellers/riders: 500 requests per 15 min per IP
-          case 'agent':
-            return 300; // Agents: 300 requests per 15 min per IP
-          default:
-            return 100; // Buyers: 100 requests per 15 min per IP
-        }
-      } catch {
-        // Invalid token - treat as anonymous
-        return 100;
-      }
+    switch (requestUser(req)?.role) {
+      case 'super_admin':
+      case 'admin':
+        return 3000;
+      case 'seller':
+      case 'rider':
+      case 'agent':
+      case 'pickup_agent':
+        return 1500;
+      case 'buyer':
+        return 900;
+      default:
+        return 600; // Not signed in (counted per address)
     }
-    return 100; // Anonymous: 100 requests per 15 min per IP
   },
-  // No custom keyGenerator - use library's default IPv6-safe IP-based keying
+  keyGenerator: (req) => {
+    const u = requestUser(req);
+    return u ? `user:${u.id}` : `ip:${ipKey(req)}`;
+  },
   standardHeaders: true,
   legacyHeaders: false,
   handler: rateLimitJsonHandler('Too many requests, please try again later.'),
   skip: (req) => {
-    // Skip rate limiting for static assets
-    return req.path.startsWith('/attached_assets') || !req.path.startsWith('/api');
+    // Skip rate limiting for static assets and Paystack's webhook
+    return req.path.startsWith('/attached_assets') || !req.path.startsWith('/api') || req.path.startsWith('/api/webhooks/');
   }
 });
 
+// Sign-in and sign-up: 10 tries per 15 minutes for each email address, plus a
+// looser per-address cap, so guessing passwords is slow but one busy shared
+// address doesn't lock everyone out.
+const emailOf = (req: any) => String(req.body?.email || "").trim().toLowerCase().slice(0, 200) || "none";
 const authLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 5, // Limit each IP to 5 login/register attempts per windowMs
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  keyGenerator: (req) => `auth:${emailOf(req)}`,
   standardHeaders: true,
   legacyHeaders: false,
-  handler: rateLimitJsonHandler('Too many login attempts. Please wait 15 minutes and try again.'),
+  handler: rateLimitJsonHandler('Too many tries for this account. Please wait 15 minutes and try again.'),
+});
+const authIpLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 300,
+  keyGenerator: (req) => `authip:${ipKey(req)}`,
+  standardHeaders: true,
+  legacyHeaders: false,
+  handler: rateLimitJsonHandler('Too many sign-in attempts from this network. Please wait a few minutes.'),
+});
+// Codes and password emails: 5 per 15 minutes per account or email.
+const codeLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 5,
+  keyGenerator: (req) => { const u = requestUser(req); return u ? `code:${u.id}` : `code:${emailOf(req)}:${ipKey(req)}`; },
+  standardHeaders: true,
+  legacyHeaders: false,
+  handler: rateLimitJsonHandler('Too many requests. Please wait a few minutes before asking for another code.'),
+});
+const verifyLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  keyGenerator: (req) => { const u = requestUser(req); return u ? `verify:${u.id}` : `verify:${ipKey(req)}`; },
+  standardHeaders: true,
+  legacyHeaders: false,
+  handler: rateLimitJsonHandler('Too many tries. Please wait a few minutes.'),
 });
 
-// Stricter rate limiting for auth routes (applied first)
-app.use('/api/auth/login', authLimiter);
-app.use('/api/auth/register', authLimiter);
+// Stricter rate limiting for auth routes (applied first). Body is parsed first
+// so the email can be read.
+const authJson = express.json({ limit: '100kb' });
+app.use('/api/auth/login', authJson, authIpLimiter, authLimiter);
+app.use('/api/auth/signup', authJson, authIpLimiter, authLimiter);
+app.use('/api/auth/register', authJson, authIpLimiter, authLimiter);
+app.use('/api/auth/forgot-password', authJson, codeLimiter);
+app.use('/api/auth/send-verification-otp', codeLimiter);
+app.use('/api/auth/verify-email-otp', verifyLimiter);
+app.use('/api/auth/reset-password', authJson, verifyLimiter);
+// Photo uploads made before signing in (seller/rider applications): 40 an hour per address.
+app.use('/api/upload/public', rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 40,
+  keyGenerator: (req) => `pubupload:${ipKey(req)}`,
+  standardHeaders: true,
+  legacyHeaders: false,
+  handler: rateLimitJsonHandler('Too many uploads. Please wait a while and try again.'),
+}));
 
 // Role-aware rate limiting for all API routes
 app.use('/api', apiLimiter);
