@@ -1,3 +1,4 @@
+import CustomOrderCard from "@/components/customOrders/CustomOrderCard";
 import { goBack } from "@/lib/navigation";
 import { lazyWithRetry } from "@/lib/staleChunkReload";
 import { useEffect, useState, Suspense } from "react";
@@ -136,6 +137,7 @@ export default function SellerStorePage() {
         // Merge store + basic seller info (preserve branding fields for CSS injection)
         return {
           id: sellerId,
+          storeId: storeData.id || null,
           name: storeData.name || "Store",
           storeName: storeData.name,
           storeBanner: storeData.banner,
@@ -304,6 +306,7 @@ export default function SellerStorePage() {
       <Suspense fallback={<div style={{ minHeight: '100dvh', background: bg }}><div style={{ height: '70dvh', background: skel }} /></div>}>
       <MobileStoreAtelier
         store={{
+          id: store?.id || seller?.storeId || null,
           name: s.storeName || s.name || "Store",
           banner: bannerSrc || null,
           coverPosition: (branding as any)?.coverPosition || null,
@@ -397,6 +400,8 @@ export default function SellerStorePage() {
               </p>
             )}
           </div>
+
+          <CustomOrderCard storeId={store?.id || seller?.storeId} className="max-w-xl" />
 
           <div className="space-y-4">
             <div className="flex items-center gap-2">

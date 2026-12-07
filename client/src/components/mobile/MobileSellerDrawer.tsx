@@ -14,8 +14,7 @@ import { usePlatformSettings } from "@/hooks/usePlatformSettings";
 import { isSellerPageOn, sellerPageIdForMenuItem } from "@/lib/sellerPages";
 import {
   LayoutDashboard, PackageCheck, ShoppingBag, Package, Grid3x3, ImagePlus, Tag, Truck, Star, DollarSign, BarChart3, Settings, Bell,
-  MessageSquare, MessagesSquare, Headphones, Lightbulb, Gift, ShoppingCart, Heart, Store, X, Menu, ChevronRight, type LucideIcon,
-} from "lucide-react";
+  MessageSquare, MessagesSquare, Headphones, Lightbulb, Gift, ShoppingCart, Heart, Store, X, Menu, ChevronRight, type LucideIcon, Scissors } from "lucide-react";
 
 const F = '-apple-system,"SF Pro Text","SF Pro",system-ui,"Segoe UI",Roboto,sans-serif';
 export const SELLER_TEAL = "#00796B";
@@ -89,6 +88,7 @@ export function useSellerMenu(opts?: { pendingOrders?: number; needsPayoutSetup?
     { id: "categories", label: "Categories", icon: i.grid, to: "/seller/categories" },
     { id: "media-library", label: "Media Library", icon: i.image, to: "/seller/media-library" },
     { id: "coupons", label: "Coupons", icon: i.tag, to: "/seller/coupons" },
+    { id: "custom-orders", label: "Custom orders", icon: Scissors, to: "/seller/custom-orders" },
     { id: "promotions", label: "Promotions", icon: i.megaphone, to: "/seller/promotions" },
     { id: "deliveries", label: "Deliveries", icon: i.truck, to: "/seller/deliveries" },
     { id: "reviews", label: "Ratings & Reviews", icon: i.star, to: "/seller/reviews" },
@@ -125,6 +125,7 @@ export function useSellerMenu(opts?: { pendingOrders?: number; needsPayoutSetup?
   const personal: SellerMenuItem[] = [
     { id: "my-cart", label: "Shopping Cart", icon: i.cart, to: "/cart" },
     { id: "my-purchases", label: "My Purchases", icon: i.bag, to: "/orders" },
+    { id: "my-custom-orders", label: "My Custom Orders", icon: Scissors, to: "/custom-orders" },
     { id: "my-wishlist", label: "My Wishlist", icon: i.heart, to: "/wishlist" },
   ];
 
@@ -160,11 +161,11 @@ export function sellerMenuIdForPath(path: string): string {
   if (p === "/seller" || p === "/seller/dashboard") return "dashboard";
   const map: [string, string][] = [
     ["/seller/orders", "orders"], ["/seller/verify-pickup", "verify-pickup"], ["/seller/products", "products"], ["/seller/categories", "categories"],
-    ["/seller/media-library", "media-library"], ["/seller/coupons", "coupons"], ["/seller/promotions", "promotions"],
+    ["/seller/media-library", "media-library"], ["/seller/coupons", "coupons"], ["/seller/custom-orders", "custom-orders"], ["/seller/promotions", "promotions"],
     ["/seller/deliveries", "deliveries"], ["/seller/reviews", "reviews"], ["/seller/payment-setup", "payment-setup"],
     ["/seller/analytics", "analytics"], ["/seller/settings", "settings"], ["/seller/notifications", "notifications"],
     ["/seller/messages", "messages"], ["/support", "support"], ["/seller-chat", "seller-chat"], ["/suggestions", "suggestions"],
-    ["/referral", "referral"], ["/cart", "my-cart"], ["/orders", "my-purchases"], ["/wishlist", "my-wishlist"],
+    ["/referral", "referral"], ["/cart", "my-cart"], ["/orders", "my-purchases"], ["/custom-orders", "my-custom-orders"], ["/wishlist", "my-wishlist"],
   ];
   return map.find(([prefix]) => p === prefix || p.startsWith(prefix + "/"))?.[1] || "";
 }

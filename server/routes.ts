@@ -61,6 +61,7 @@ import {
 import { eq, or, isNotNull, isNull, and, desc, sql, inArray, asc, lte, gte, ne } from "drizzle-orm";
 import { canAccessOrderReceipt, isReceiptStaff, receiptPayloadFor } from "./receiptPrivacy";
 import { getIceServers } from "./iceServers";
+import { registerCustomOrderRoutes } from "./customOrderRoutes";
 import { cleanVideoUrl, expandVideoLink, isShortVideoLink, parseVideoLink } from "./videoLinks";
 import { 
   hashPassword, 
@@ -2699,6 +2700,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
     return "";
   };
+
+  // "Place a custom order" endpoints (server/customOrderRoutes.ts).
+  registerCustomOrderRoutes(app, async (userId, type, title, message, metadata) => {
+    await notifyUserDirect(userId, type, title, message, metadata);
+  });
 
   // Sellers/admins paste a social video link: check it and expand short share links.
   app.get("/api/video-link/check", requireAuth, async (req: AuthRequest, res) => {

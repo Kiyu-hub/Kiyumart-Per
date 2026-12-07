@@ -822,6 +822,10 @@ input, select, textarea {
   [data-route-scroll-container] .flex:not(.flex-col):not(.flex-nowrap) {
     flex-wrap: wrap;
   }
+  /* Pages built for phones already (data-phone-native) keep their rows as designed. */
+  [data-route-scroll-container] [data-phone-native] .flex:not(.flex-wrap) {
+    flex-wrap: nowrap;
+  }
   [data-route-scroll-container] .flex.justify-between {
     row-gap: 0.5rem;
   }

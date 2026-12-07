@@ -10,6 +10,7 @@
  * Fallbacks: no banner → collage of the store's best product photos;
  * no logo → the store's initial in its brand colour. Nothing is invented.
  */
+import CustomOrderCard from "@/components/customOrders/CustomOrderCard";
 import { useMemo, useRef, useState, type CSSProperties } from "react";
 import { useLocation } from "wouter";
 import { goBack } from "@/lib/navigation";
@@ -26,6 +27,7 @@ const SERIF = "Georgia,'Times New Roman',serif";
 const TEAL = "#009688";
 
 export interface AtelierStore {
+  id?: string | null;
   name: string;
   banner?: string | null;
   /** CSS object-position chosen by the seller ("50% 30%"); centred when unset. */
@@ -173,6 +175,9 @@ export default function MobileStoreAtelier({ store, products, isLoading, isDark,
           ))}
         </div>
       )}
+
+      {/* ── Custom orders (only when the shop turned it on) ── */}
+      <CustomOrderCard storeId={store?.id} className="mx-4 mt-5" />
 
       {/* ── Featured piece (picked automatically) ── */}
       {featured && active.length > 2 && (

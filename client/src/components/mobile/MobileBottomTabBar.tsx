@@ -52,7 +52,7 @@ const ADMIN_TABS: Tab[] = [
   { label: "Settings", icon: Settings,        href: "/admin/settings" },
 ];
 
-const HIDE_ROUTES = ["/auth", "/checkout", "/payment", "/live-tracking", "/cart-link", "/cart/", "/p/", "/search", "/mobile/vendors", "/mobile/stores", "/become-seller", "/become-rider", "/sellers/", "/seller/messages", "/seller-chat"];
+const HIDE_ROUTES = ["/auth", "/checkout", "/payment", "/live-tracking", "/cart-link", "/cart/", "/p/", "/custom-order", "/search", "/mobile/vendors", "/mobile/stores", "/become-seller", "/become-rider", "/sellers/", "/seller/messages", "/seller-chat"];
 
 interface CartItem { id: string; quantity: number; }
 

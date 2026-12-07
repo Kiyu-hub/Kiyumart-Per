@@ -26,6 +26,11 @@ const PHONE_TITLES: [RegExp, string][] = [
   [/^\/admin\/footer-pages/, "Footer pages"], [/^\/admin\/agents/, "Support agents"], [/^\/admin\/sentry/, "Error monitoring"],
   [/^\/admin\/platform-health/, "Platform health"], [/^\/admin\/platform-analytics/, "Tracking & analytics"],
   [/^\/admin\/applications/, "Applications"], [/^\/admin\/sellers\/[^/]+/, "Seller"],
+  [/^\/seller\/custom-orders\/settings/, "Custom order settings"], [/^\/seller\/custom-orders\/[^/]+/, "Custom order"], [/^\/seller\/custom-orders$/, "Custom orders"],
+];
+// Sub-pages that get a back arrow (to the given page) instead of the menu on phones.
+const PHONE_BACK: [RegExp, string][] = [
+  [/^\/seller\/custom-orders\/.+/, "/seller/custom-orders"],
 ];
 
 interface User {
@@ -63,10 +68,13 @@ export function menuIdForPath(location: string, role?: string): string {
   if (location === "/wishlist" && role !== "buyer") return "my-wishlist";
   const exactMatch = routeToMenuId[location];
   if (exactMatch) return exactMatch;
+  // Most specific match wins ("/seller/custom-orders/x" is custom orders, not "/seller").
+  let best = "";
+  let bestId = "dashboard";
   for (const [path, menuId] of Object.entries(routeToMenuId)) {
-    if (location.startsWith(path + "/")) return menuId;
+    if (location.startsWith(path + "/") && path.length > best.length) { best = path; bestId = menuId; }
   }
-  return "dashboard";
+  return bestId;
 }
 
 /** Where a dashboard menu item goes (same rules as the desktop sidebar). */
@@ -84,6 +92,8 @@ export function dashboardPathFor(role: string, id: string): string {
       return ("/cart");
     } else if (id === "my-purchases") {
       return ("/orders");
+    } else if (id === "my-custom-orders") {
+      return ("/custom-orders");
     } else if (id === "my-wishlist") {
       // All non-buyer roles access their wishlist at /wishlist
       return ("/wishlist");
@@ -156,6 +166,7 @@ const routeToMenuId: Record<string, string> = {
   "/seller/orders": "orders",
   "/seller/verify-pickup": "verify-pickup",
   "/seller/coupons": "coupons",
+  "/seller/custom-orders": "custom-orders",
   "/seller/promotions": "promotions",
   "/seller/deliveries": "deliveries",
   "/seller/payment-setup": "payment-setup",
@@ -364,7 +375,7 @@ export default function DashboardLayout({
     const mapped = PHONE_TITLES.find(([re]) => re.test(location))?.[1];
     const title = mapped || (activeItem === "dashboard" ? "Dashboard" : pageTitle);
     return (
-      <MobileSellerShell title={title} testId="m-staff-page">
+      <MobileSellerShell title={title} back={PHONE_BACK.find(([re]) => re.test(location))?.[1]} testId="m-staff-page">
         <div className="km-phone-desktop" data-route-scroll-container>{children}</div>
       </MobileSellerShell>
     );

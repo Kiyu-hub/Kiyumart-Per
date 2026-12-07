@@ -410,6 +410,9 @@ export const stores = pgTable("stores", {
   socialLinks: jsonb("social_links").$type<{ instagram?: string; facebook?: string; tiktok?: string; twitter?: string; website?: string }>(),
   brandingConfig: jsonb("branding_config").$type<{ primaryColor?: string; accentColor?: string; logoOverride?: string; coverImage?: string; tagline?: string; coverPosition?: string }>(),
   businessDays: jsonb("business_days").$type<string[]>(),
+  // "Place a custom order" (6 Dec 2026). The shop types its own pieces and the
+  // measurements it needs; buyers see exactly those.
+  customOrderSettings: jsonb("custom_order_settings").$type<CustomOrderSettings>(),
 
   // Business classification — 'store' | 'restaurant' | 'local_vendor'
   businessType: text("business_type").default("store"),
@@ -1722,4 +1725,60 @@ export const cartLinks = pgTable("cart_links", {
 });
 
 export type CartLink = typeof cartLinks.$inferSelect;
+
+// ── Custom orders ("Place a custom order", 6 Dec 2026) ──────────────────────
+export type CustomOrderSettings = {
+  enabled: boolean;
+  pieces: string[];
+  measurements: string[];
+  minDays?: number | null;
+  maxDays?: number | null;
+  startingPrice?: number | null;
+  note?: string | null;
+};
+
+export const customOrderRequests = pgTable("custom_order_requests", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  referenceCode: text("reference_code").notNull().unique(),
+  storeId: varchar("store_id").notNull().references(() => stores.id),
+  sellerId: varchar("seller_id").notNull().references(() => users.id),
+  buyerId: varchar("buyer_id").notNull().references(() => users.id),
+  // sent | needs_details | quoted | paid | declined | cancelled
+  status: text("status").notNull().default("sent"),
+  piece: text("piece").notNull(),
+  forWhom: text("for_whom"),
+  occasion: text("occasion"),
+  description: text("description").notNull(),
+  fabric: text("fabric"), // "shop" | "buyer"
+  colour: text("colour"),
+  photos: jsonb("photos").$type<string[]>().notNull().default([]),
+  usualSize: text("usual_size"),
+  unit: text("unit").default("in"),
+  measurements: jsonb("measurements").$type<Record<string, string>>().notNull().default({}),
+  helpMeasuring: boolean("help_measuring").default(false),
+  fitNotes: text("fit_notes"),
+  neededBy: text("needed_by"),
+  deliveryAddress: text("delivery_address"),
+  deliveryCity: text("delivery_city"),
+  deliveryPhone: text("delivery_phone"),
+  quotePrice: decimal("quote_price", { precision: 10, scale: 2 }),
+  quoteDeliveryFee: decimal("quote_delivery_fee", { precision: 10, scale: 2 }),
+  quoteReadyBy: text("quote_ready_by"),
+  quoteNote: text("quote_note"),
+  quotedAt: timestamp("quoted_at"),
+  quoteExpiresAt: timestamp("quote_expires_at"),
+  detailsItems: jsonb("details_items").$type<string[]>(),
+  detailsMessage: text("details_message"),
+  declineReason: text("decline_reason"),
+  orderId: varchar("order_id"),
+  productId: varchar("product_id"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => ({
+  buyerIdx: index("custom_order_requests_buyer_idx").on(table.buyerId),
+  sellerIdx: index("custom_order_requests_seller_idx").on(table.sellerId),
+}));
+
+export type CustomOrderRequest = typeof customOrderRequests.$inferSelect;
+export type InsertCustomOrderRequest = typeof customOrderRequests.$inferInsert;
 export type InsertCartLink = typeof cartLinks.$inferInsert;

@@ -893,6 +893,50 @@ app.use(cookieParser());
     // Cart link mode — "prefilled" (default, locked-in items) vs "browse"
     // (buyer picks from the seller's catalog).
     await db.execute(sql`ALTER TABLE cart_links ADD COLUMN IF NOT EXISTS mode text DEFAULT 'prefilled'`);
+    // Custom orders (6 Dec 2026): shop settings + requests.
+    await db.execute(sql`ALTER TABLE stores ADD COLUMN IF NOT EXISTS custom_order_settings jsonb`);
+    await db.execute(sql`
+      DO $$ BEGIN
+        CREATE TABLE IF NOT EXISTS custom_order_requests (
+          id VARCHAR PRIMARY KEY DEFAULT gen_random_uuid(),
+          reference_code TEXT NOT NULL UNIQUE,
+          store_id VARCHAR NOT NULL REFERENCES stores(id),
+          seller_id VARCHAR NOT NULL REFERENCES users(id),
+          buyer_id VARCHAR NOT NULL REFERENCES users(id),
+          status TEXT NOT NULL DEFAULT 'sent',
+          piece TEXT NOT NULL,
+          for_whom TEXT,
+          occasion TEXT,
+          description TEXT NOT NULL,
+          fabric TEXT,
+          colour TEXT,
+          photos JSONB NOT NULL DEFAULT '[]'::jsonb,
+          usual_size TEXT,
+          unit TEXT DEFAULT 'in',
+          measurements JSONB NOT NULL DEFAULT '{}'::jsonb,
+          help_measuring BOOLEAN DEFAULT FALSE,
+          fit_notes TEXT,
+          needed_by TEXT,
+          delivery_address TEXT,
+          delivery_city TEXT,
+          delivery_phone TEXT,
+          quote_price DECIMAL(10,2),
+          quote_delivery_fee DECIMAL(10,2),
+          quote_ready_by TEXT,
+          quote_note TEXT,
+          quoted_at TIMESTAMP,
+          quote_expires_at TIMESTAMP,
+          details_items JSONB,
+          details_message TEXT,
+          decline_reason TEXT,
+          order_id VARCHAR,
+          product_id VARCHAR,
+          created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+        );
+        CREATE INDEX IF NOT EXISTS custom_order_requests_buyer_idx ON custom_order_requests(buyer_id);
+        CREATE INDEX IF NOT EXISTS custom_order_requests_seller_idx ON custom_order_requests(seller_id);
+      EXCEPTION WHEN OTHERS THEN NULL; END $$`);
     // Variant curation: displayOrder lets sellers re-order chips; isDefault
     // controls which variant a buyer sees first on the product page.
     await db.execute(sql`ALTER TABLE product_variants ADD COLUMN IF NOT EXISTS display_order integer DEFAULT 0`);

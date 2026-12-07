@@ -7,7 +7,7 @@ import {
   productVariants, heroBanners, promotionalAds, promotionPricing, promotionApplications, coupons, bannerCollections, marketplaceBanners,
   stores, categoryFields, categories, notifications, mediaLibrary, footerPages,
   idempotencyKeys,
-  commissions, platformEarnings, sellerPayouts, riderPayouts, roleFeatures, cartLinks, emailOtpVerifications,
+  commissions, platformEarnings, sellerPayouts, riderPayouts, roleFeatures, cartLinks, customOrderRequests, emailOtpVerifications,
   type User, type InsertUser, type Product, type InsertProduct,
   type Order, type InsertOrder, type DeliveryZone, type InsertDeliveryZone,
   type ChatMessage, type InsertChatMessage, type Transaction, type PlatformSettings,
@@ -5792,6 +5792,45 @@ export class DbStorage implements IStorage {
 
   async getCartLinkByToken(token: string) {
     const [row] = await db.select().from(cartLinks).where(eq(cartLinks.token, token)).limit(1);
+    return row || null;
+  }
+  // ── Custom orders ────────────────────────────────────────────────────────
+  async createCustomOrderRequest(data: typeof customOrderRequests.$inferInsert) {
+    const [row] = await db.insert(customOrderRequests).values(data).returning();
+    return row;
+  }
+
+  async getCustomOrderRequest(id: string) {
+    const [row] = await db.select().from(customOrderRequests).where(eq(customOrderRequests.id, id)).limit(1);
+    return row || null;
+  }
+
+  async listCustomOrderRequests(filter: { buyerId?: string; sellerId?: string }, limit = 100) {
+    const where = filter.buyerId
+      ? eq(customOrderRequests.buyerId, filter.buyerId)
+      : filter.sellerId
+        ? eq(customOrderRequests.sellerId, filter.sellerId)
+        : undefined;
+    if (!where) return [];
+    return db.select().from(customOrderRequests).where(where).orderBy(desc(customOrderRequests.updatedAt)).limit(limit);
+  }
+
+  async updateCustomOrderRequest(id: string, data: Partial<typeof customOrderRequests.$inferInsert>) {
+    const [row] = await db
+      .update(customOrderRequests)
+      .set({ ...data, updatedAt: new Date() })
+      .where(eq(customOrderRequests.id, id))
+      .returning();
+    return row || null;
+  }
+
+  async getStoreCustomOrderSettings(storeId: string) {
+    const [row] = await db.select({ id: stores.id, name: stores.name, logo: stores.logo, primarySellerId: stores.primarySellerId, isActive: stores.isActive, isApproved: stores.isApproved, settings: stores.customOrderSettings }).from(stores).where(eq(stores.id, storeId)).limit(1);
+    return row || null;
+  }
+
+  async setStoreCustomOrderSettings(storeId: string, settings: any) {
+    const [row] = await db.update(stores).set({ customOrderSettings: settings, updatedAt: new Date() } as any).where(eq(stores.id, storeId)).returning({ id: stores.id, settings: stores.customOrderSettings });
     return row || null;
   }
 }

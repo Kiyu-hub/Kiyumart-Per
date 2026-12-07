@@ -30,6 +30,9 @@ const Cart = lazyWithRetry(() => import("@/pages/Cart"));
 const ResetPassword = lazyWithRetry(() => import("@/pages/ResetPassword"));
 const AdminDashboardConnected = lazyWithRetry(() => import("@/pages/AdminDashboardConnected"));
 const SellerDashboard = lazyWithRetry(() => import("@/pages/SellerDashboardConnected"));
+const SellerCustomOrders = lazyWithRetry(() => import("@/pages/SellerCustomOrders"));
+const CustomOrderNew = lazyWithRetry(() => import("@/pages/CustomOrderNew"));
+const CustomOrders = lazyWithRetry(() => import("@/pages/CustomOrders"));
 const RiderDashboard = lazyWithRetry(() => import("@/pages/RiderDashboard"));
 const BuyerDashboard = lazyWithRetry(() => import("@/pages/BuyerDashboard"));
 const BuyerOrders = lazyWithRetry(() => import("@/pages/buyer/BuyerOrders"));
@@ -586,6 +589,9 @@ function Router() {
       <Route path="/payment/:orderId" component={PaymentPage} />
       <Route path="/notifications" component={Notifications} />
       <Route path="/profile" component={Profile} />
+      <Route path="/custom-order/:storeId" component={CustomOrderNew} />
+      <Route path="/custom-orders/:id" component={CustomOrders} />
+      <Route path="/custom-orders" component={CustomOrders} />
       <Route path="/settings" component={Settings} />
       <Route path="/change-password" component={ChangePassword} />
       <Route path="/wishlist" component={Wishlist} />
@@ -650,6 +656,8 @@ function Router() {
       <Route path="/seller/personal-orders" component={SellerOrders} />
       <Route path="/seller/orders" component={SellerOrders} />
       <Route path="/seller/coupons" component={SellerDashboard} />
+      <Route path="/seller/custom-orders/:id" component={SellerCustomOrders} />
+      <Route path="/seller/custom-orders" component={SellerCustomOrders} />
       <Route path="/seller/promotions" component={GuardedSellerPromotions} />
       <Route path="/seller/deliveries" component={GuardedSellerDeliveries} />
       <Route path="/seller/verify-pickup" component={SellerVerifyPickup} />

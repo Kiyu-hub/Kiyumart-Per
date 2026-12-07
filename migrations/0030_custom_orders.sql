@@ -1,0 +1,41 @@
+-- "Place a custom order" (6 Dec 2026). See shared/schema.ts customOrderRequests / stores.customOrderSettings.
+ALTER TABLE "stores" ADD COLUMN IF NOT EXISTS "custom_order_settings" jsonb;
+CREATE TABLE IF NOT EXISTS "custom_order_requests" (
+  "id" varchar PRIMARY KEY DEFAULT gen_random_uuid(),
+  "reference_code" text NOT NULL UNIQUE,
+  "store_id" varchar NOT NULL REFERENCES "stores"("id"),
+  "seller_id" varchar NOT NULL REFERENCES "users"("id"),
+  "buyer_id" varchar NOT NULL REFERENCES "users"("id"),
+  "status" text NOT NULL DEFAULT 'sent',
+  "piece" text NOT NULL,
+  "for_whom" text,
+  "occasion" text,
+  "description" text NOT NULL,
+  "fabric" text,
+  "colour" text,
+  "photos" jsonb NOT NULL DEFAULT '[]'::jsonb,
+  "usual_size" text,
+  "unit" text DEFAULT 'in',
+  "measurements" jsonb NOT NULL DEFAULT '{}'::jsonb,
+  "help_measuring" boolean DEFAULT false,
+  "fit_notes" text,
+  "needed_by" text,
+  "delivery_address" text,
+  "delivery_city" text,
+  "delivery_phone" text,
+  "quote_price" numeric(10,2),
+  "quote_delivery_fee" numeric(10,2),
+  "quote_ready_by" text,
+  "quote_note" text,
+  "quoted_at" timestamp,
+  "quote_expires_at" timestamp,
+  "details_items" jsonb,
+  "details_message" text,
+  "decline_reason" text,
+  "order_id" varchar,
+  "product_id" varchar,
+  "created_at" timestamp NOT NULL DEFAULT now(),
+  "updated_at" timestamp NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS "custom_order_requests_buyer_idx" ON "custom_order_requests" ("buyer_id");
+CREATE INDEX IF NOT EXISTS "custom_order_requests_seller_idx" ON "custom_order_requests" ("seller_id");

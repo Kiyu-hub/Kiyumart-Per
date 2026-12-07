@@ -37,8 +37,7 @@ import {
   MessagesSquare,
   Flag,
   Lightbulb,
-  Gift,
-} from "lucide-react";
+  Gift, Scissors } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useQuery } from "@tanstack/react-query";
 import { queryClient } from "@/lib/queryClient";
@@ -237,11 +236,13 @@ const menuItems: Record<string, MenuItem[]> = {
     { icon: ShoppingBag, label: "Orders", id: "orders" },
     { icon: PackageCheck, label: "Verify Pickup", id: "verify-pickup" },
     { icon: Tag, label: "Coupons", id: "coupons" },
+    { icon: Scissors, label: "Custom orders", id: "custom-orders" },
     { icon: Tag, label: "Promotions", id: "promotions" },
     { icon: Truck, label: "Deliveries", id: "deliveries" },
     { icon: DollarSign, label: "Payment Setup", id: "payment-setup", separator: true },
     { icon: ShoppingCart, label: "Shopping Cart", id: "my-cart" },
     { icon: ShoppingBag, label: "My Purchases", id: "my-purchases" },
+    { icon: Scissors, label: "My Custom Orders", id: "my-custom-orders" },
     { icon: Heart, label: "My Wishlist", id: "my-wishlist" },
     { icon: Star, label: "Ratings & Reviews", id: "reviews" },
     { icon: Bell, label: "Notifications", id: "notifications", badge: "dynamic", separator: true },
@@ -282,6 +283,7 @@ const menuItems: Record<string, MenuItem[]> = {
   buyer: [
     { icon: LayoutDashboard, label: "Dashboard", id: "dashboard" },
     { icon: ShoppingBag, label: "My Orders", id: "orders" },
+    { icon: Scissors, label: "My Custom Orders", id: "my-custom-orders" },
     { icon: Heart, label: "Wishlist", id: "wishlist" },
     { icon: Gift, label: "Referral", id: "referral" },
     { icon: Bell, label: "Notifications", id: "notifications", badge: "dynamic" },

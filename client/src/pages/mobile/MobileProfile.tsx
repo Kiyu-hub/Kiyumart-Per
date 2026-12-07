@@ -10,7 +10,7 @@ import { useToast } from "@/hooks/use-toast";
 import UserAvatar from "@/components/UserAvatar";
 import { usePlatformSettings } from "@/hooks/usePlatformSettings";
 import { MobileSubpageHeader } from "@/components/mobile/MobileSubpage";
-import { User as UserIcon, Lock, Settings as SettingsIcon, ShoppingBag, Heart, Bell, Gift, Lightbulb, Headphones, LogOut, Camera, ChevronRight, type LucideIcon } from "lucide-react";
+import { User as UserIcon, Lock, Settings as SettingsIcon, ShoppingBag, Heart, Bell, Gift, Lightbulb, Headphones, LogOut, Camera, ChevronRight, Scissors, type LucideIcon } from "lucide-react";
 
 const F = '-apple-system,"SF Pro Text","SF Pro",system-ui,sans-serif';
 
@@ -396,6 +396,7 @@ export function MobileProfile() {
 
       <PlainGroup title="Activity" isDark={isDark}>
         <PlainRow icon={ShoppingBag} label="My orders" onClick={() => navigate('/orders')} isDark={isDark} />
+        <PlainRow icon={Scissors} label="My custom orders" onClick={() => navigate('/custom-orders')} isDark={isDark} />
         <PlainRow icon={Heart} label="Wishlist" onClick={() => navigate('/wishlist')} isDark={isDark} />
         <PlainRow icon={Bell} label="Notifications" right={notifCount > 99 ? '99+' : notifCount} onClick={() => navigate('/notifications')} isDark={isDark} last />
       </PlainGroup>

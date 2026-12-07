@@ -324,6 +324,23 @@ const variantsFor = (id) => id === "p1" ? [
   { id: "v2", productId: "p1", color: "Navy", size: "S,M", stock: 3, images: [img("Navy_blue_embroidered_modest_dress_aa08f435.png")] },
 ] : id === "p8" ? [ { id: "v8", productId: "p8", color: "Black", size: "M,L", stock: 6, images: [img("Leather_jacket_product_photo_999cea00.png")] } ] : [];
 app.get("/api/products/:id/variants", (q, r) => send(r, variantsFor(q.params.id)));
+// Custom orders (in-memory, mirrors server/customOrderRoutes.ts shapes).
+const NOW = Date.now();
+const coSettings = { enabled: true, pieces: ["Kaba and slit", "Abaya", "Bridal gown"], measurements: ["Bust", "Waist", "Hips", "Full length"], minDays: 7, maxDays: 14, startingPrice: 350, note: "Send clear photos." };
+const coPhotos = [products[0]?.images?.[0], products[1]?.images?.[0]].filter(Boolean);
+const coList = [
+  { id: "co1", referenceCode: "CO-48213", status: "sent", piece: "Abaya", forWhom: "Women", occasion: "Wedding", description: "Burgundy velvet abaya like the first photo, pearl detail on the sleeves, long and loose.", fabric: "shop", colour: "Burgundy", photos: coPhotos, usualSize: "M", unit: "in", measurements: { Bust: "36", Waist: "30", Hips: "40" }, helpMeasuring: false, fitNotes: null, neededBy: "2026-12-20", deliveryAddress: "12 Lagos Ave, East Legon", deliveryCity: "Accra", deliveryPhone: "0240000000", createdAt: new Date(NOW - 6 * 60e3).toISOString(), updatedAt: new Date(NOW - 6 * 60e3).toISOString(), buyerName: "Abena K.", deliveryArea: "Accra", store: { id: stores[0].id, name: stores[0].name, logo: null }, measurementNames: coSettings.measurements },
+  { id: "co2", referenceCode: "CO-47110", status: "quoted", piece: "Kaba and slit", forWhom: "Women", occasion: "Church", description: "Kente kaba and slit, puff sleeves.", fabric: "buyer", colour: "Gold and green", photos: coPhotos.slice(1), usualSize: "L", unit: "in", measurements: { Bust: "40", Waist: "34" }, neededBy: "2026-12-24", deliveryAddress: "Adum", deliveryCity: "Kumasi", deliveryPhone: "0240000001", quotePrice: "850.00", quoteDeliveryFee: "25.00", quoteReadyBy: "2026-12-18", quoteNote: "We'll make the sleeves slightly fitted at the wrist.", quotedAt: new Date(NOW - 3600e3).toISOString(), quoteExpiresAt: new Date(NOW + 2 * 86400e3).toISOString(), processingFee: 17.47, payTotal: 892.47, createdAt: new Date(NOW - 86400e3).toISOString(), updatedAt: new Date(NOW - 3600e3).toISOString(), buyerName: "Efua A.", deliveryArea: "Kumasi", store: { id: stores[0].id, name: stores[0].name, logo: null }, measurementNames: coSettings.measurements },
+];
+app.get("/api/stores/:id/custom-order-info", (q, r) => send(r, { ...coSettings, storeId: q.params.id, storeName: stores[0].name, storeLogo: null }));
+app.get("/api/seller/custom-order-settings", (_q, r) => send(r, coSettings));
+app.get("/api/seller/custom-orders", (_q, r) => send(r, coList));
+app.get("/api/custom-orders/mine", (_q, r) => send(r, coList));
+app.get("/api/custom-orders/:id", (q, r) => { const o = coList.find((x) => x.id === q.params.id); if (!o) return r.status(404).json({ error: "Custom order not found." }); send(r, o); });
+app.post("/api/upload/image", (q, r) => { q.resume(); q.on("end", () => send(r, { url: products[2]?.images?.[0] || "https://res.cloudinary.com/demo/image/upload/sample.jpg" })); });
+app.post("/api/custom-orders", express.json(), (q, r) => send(r, { id: "co1", referenceCode: "CO-48213" }));
+app.put("/api/seller/custom-order-settings", express.json(), (q, r) => { Object.assign(coSettings, q.body); send(r, coSettings); });
+app.post("/api/custom-orders/:id/:action", express.json(), (q, r) => { const o = coList.find((x) => x.id === q.params.id); if (!o) return r.status(404).end(); if (q.params.action === "quote") Object.assign(o, { status: "quoted", quotePrice: q.body.price, quoteReadyBy: q.body.readyBy }); if (q.params.action === "accept") return send(r, { orderId: "o1" }); send(r, { ok: true }); });
 // Video link check (mirrors the server: allowed sites only, short links expanded).
 app.get("/api/video-link/check", (q, r) => { const u = String(q.query.url || ""); const m = u.match(/https?:\/\/\S+/); const link = m ? m[0] : u; if (!/(tiktok\.com|youtube\.com|youtu\.be|instagram\.com|facebook\.com|fb\.watch|vimeo\.com)/.test(link)) return r.status(400).json({ error: "Paste a link from TikTok, YouTube, Instagram, Facebook or Vimeo." }); send(r, { url: link.includes("vm.tiktok.com") ? "https://www.tiktok.com/@amira/video/7312345678901234567" : link.split("?si=")[0], provider: "x" }); });
 // Product video samples: p1 a YouTube link, p2 a TikTok link (MOCK_VIDEO=1).
