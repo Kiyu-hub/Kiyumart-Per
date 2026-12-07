@@ -114,7 +114,7 @@ export default function MobileOrderTracking() {
 
   const confirmReceived = useMutation({
     mutationFn: async () => {
-      const r = await apiRequest("PATCH", `/api/orders/${orderId}/status`, { status: "completed", reason: "buyer_confirmed_received" });
+      const r = await apiRequest("POST", `/api/orders/${orderId}/confirm-received`, {});
       if (!r.ok) throw new Error((await r.json().catch(() => ({})))?.error || "Couldn't save. Please try again.");
       return r.json();
     },
@@ -163,7 +163,7 @@ export default function MobileOrderTracking() {
   const statusLabel = cancelled ? (status === "disputed" ? "Problem reported" : "Cancelled") : titles[current];
   const statusColor = cancelled ? "#B3261E" : finished ? "#1E7E34" : current === 0 ? c.soft : "#A35A00";
   // Shop-booked delivery on its way: the buyer confirms they have it.
-  const canConfirmReceived = !cancelled && (flow === "bus" || flow === "courier") && current === last - 1;
+  const canConfirmReceived = !cancelled && ["en_route", "delivered"].includes(status) && !finished;
   // In-app call with the rider during a delivery (KiyuMart riders on). The call
   // screen shows the rider's photo and name only; numbers stay private.
   const riderId = (order as any).riderId as string | undefined;

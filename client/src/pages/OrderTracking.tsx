@@ -433,6 +433,21 @@ function OrderTrackingMain() {
       });
 
   const hasOrders = orders.length > 0;
+  // Buyer confirms shop-booked deliveries ("I've got my order"); same as phone.
+  const awaitingReceipt = user && user.role === "buyer"
+    ? orders.filter((o: any) => o.buyerId === user.id && ["en_route", "delivered"].includes(String(o.status || "").toLowerCase()) && o.paymentStatus === "completed")
+    : [];
+  const confirmReceived = async (orderId: string) => {
+    try {
+      const r = await fetch(`/api/orders/${orderId}/confirm-received`, { method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: "{}" });
+      const body = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(body?.error || "Couldn't save. Please try again.");
+      toast({ title: "Thanks!", description: "Your order is marked as received." });
+      queryClient.invalidateQueries({ queryKey: ["/api/orders"] });
+    } catch (e: any) {
+      toast({ title: "Couldn't confirm", description: e?.message, variant: "destructive" });
+    }
+  };
 
   if (authLoading) {
     return <PageLoadingState title="Loading order tracking" description="Preparing your account and recent order activity." />;
@@ -488,6 +503,18 @@ function OrderTrackingMain() {
             </Card>
           ) : (
             <>
+              {awaitingReceipt.map((o: any) => (
+                <Card key={`recv-${o.id}`} className="p-4 flex flex-col sm:flex-row sm:items-center gap-3 justify-between" data-testid={`card-confirm-received-${o.id}`}>
+                  <div>
+                    <p className="font-semibold">Did you get order {displayOrderNumber(o)}?</p>
+                    <p className="text-sm text-muted-foreground">Tap when it's in your hands. If there's a problem, report it.</p>
+                  </div>
+                  <div className="flex gap-2">
+                    <Button onClick={() => void confirmReceived(o.id)} data-testid={`button-confirm-received-${o.id}`}>I've got my order</Button>
+                    <Button variant="outline" onClick={() => navigate(`/report-case?orderId=${encodeURIComponent(o.id)}`)}>Report a problem</Button>
+                  </div>
+                </Card>
+              ))}
               {!isOrderDetailsMode && (
                 <Card className="p-4" data-testid="card-filters">
                   <div className="flex flex-col md:flex-row gap-4">

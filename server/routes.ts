@@ -13067,6 +13067,56 @@ export async function registerRoutes(app: Express): Promise<Server> {
     return updatedOrder;
   };
 
+  // "I've got my order": the buyer confirms a shop-booked delivery (Yango/Bolt
+  // rider or bus) arrived, which completes the order. Sellers can't mark their
+  // own deliveries done (owner, 7 Dec 2026). Super Admin can confirm on the
+  // buyer's behalf; orders nobody confirms complete on their own after 5 days.
+  async function completeReceivedOrder(order: any, actorId: string, actorRole: string, reason: string) {
+    const updated = await storage.applyOrderStatusTransition(order.id, "completed", actorId, actorRole, reason);
+    if (!updated) return null;
+    const internal = !(await isExternalRiderSystemActive());
+    for (const [userId, label] of [[updated.buyerId, "buyer"], [updated.sellerId, "seller"]] as const) {
+      if (!userId) continue;
+      const notice = orderUpdateNotice(updated as any, label, internal);
+      await storage.createNotification({
+        userId,
+        type: "order",
+        title: notice.title,
+        message: notice.message,
+        metadata: { orderId: updated.id, orderNumber: updated.orderNumber, status: "completed", audience: label } as any,
+      }).catch(() => undefined);
+      io.to(userId).emit("order_status_updated", { orderId: updated.id, status: "completed" });
+    }
+    return updated;
+  }
+
+  app.post("/api/orders/:id/confirm-received", requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const order = await storage.getOrder(req.params.id);
+      if (!order) return res.status(404).json({ error: "Order not found" });
+      const role = req.user!.role;
+      const isBuyer = role === "buyer" || order.buyerId === req.user!.id;
+      if (!(isBuyer && order.buyerId === req.user!.id) && role !== "super_admin" && role !== "admin") {
+        return res.status(403).json({ error: "Only the buyer can confirm they received this order." });
+      }
+      const status = canonicalizeOrderStatus(order.status);
+      if (status === "completed") return res.json({ success: true, order });
+      if (!["en_route", "delivered"].includes(status)) {
+        return res.status(409).json({ error: "You can confirm once the order is on its way to you." });
+      }
+      const actorRole = order.buyerId === req.user!.id ? "buyer" : role;
+      const updated = await completeReceivedOrder(
+        order,
+        req.user!.id,
+        actorRole,
+        actorRole === "buyer" ? "buyer_confirmed_received" : "admin_confirmed_received_for_buyer",
+      );
+      res.json({ success: true, order: updated });
+    } catch (error: any) {
+      res.status(409).json({ error: error?.message || "Couldn't confirm right now. Please try again." });
+    }
+  });
+
   app.patch("/api/orders/:id/assign-rider", requireAuth, requireRole("admin", "super_admin", "seller"), requirePermissionIfAdmin("manage_orders"), async (req: AuthRequest, res) => {
     try {
       const updatedOrder = await assignRiderToOrder({
@@ -22606,6 +22656,48 @@ export async function registerRoutes(app: Express): Promise<Server> {
       });
     } catch (e: any) {
       fixes.push({ name: "payment_recovery", status: "error", detail: e?.message });
+    }
+
+    // A2. Deliveries nobody confirmed: remind the buyer after 2 days, complete
+    //     after 5 days unless they reported a problem.
+    try {
+      const all = await storage.getAllOrders();
+      const now = Date.now();
+      const waiting = all.filter((o: any) => ["en_route", "delivered"].includes(canonicalizeOrderStatus(o.status)) && o.paymentStatus === "completed");
+      const [systemAdmin] = await db.select({ id: users.id }).from(users).where(eq(users.role, "super_admin" as any)).limit(1);
+      let reminded = 0;
+      let completed = 0;
+      for (const o of waiting as any[]) {
+        const age = now - new Date(o.updatedAt || o.createdAt).getTime();
+        if (age >= 5 * 86400000 && systemAdmin?.id) {
+          try {
+            await completeReceivedOrder(o, systemAdmin.id, "super_admin", "auto_confirmed_after_5_days");
+            completed++;
+          } catch { /* not allowed for this order type */ }
+        } else if (age >= 2 * 86400000 && !(o as any).receiptReminderSentAt) {
+          const recent = await db
+            .select({ id: notifications.id })
+            .from(notifications)
+            .where(and(eq(notifications.userId, o.buyerId), sql`${notifications.metadata}->>'receivedReminderFor' = ${o.id}`))
+            .limit(1);
+          if (recent.length) continue;
+          await storage.createNotification({
+            userId: o.buyerId,
+            type: "order",
+            title: "Did you get your order?",
+            message: `Tap "I've got my order" for ${orderNo(o)}. If there's a problem, report it. We'll mark it received in 3 days otherwise.`,
+            metadata: { orderId: o.id, link: `/orders/${o.id}`, receivedReminderFor: o.id } as any,
+          });
+          reminded++;
+        }
+      }
+      fixes.push({
+        name: "delivery_confirmations",
+        status: completed > 0 || reminded > 0 ? "fixed" : "ok",
+        detail: waiting.length === 0 ? "No deliveries waiting for the buyer" : `${waiting.length} waiting for the buyer · ${reminded} reminded · ${completed} completed after 5 days`,
+      });
+    } catch (e: any) {
+      fixes.push({ name: "delivery_confirmations", status: "error", detail: e?.message });
     }
 
     // B. Old "issues" that were only normal refusals (wrong password, not found,

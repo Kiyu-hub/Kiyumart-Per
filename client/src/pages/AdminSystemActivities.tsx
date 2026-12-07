@@ -78,6 +78,7 @@ type AutoFixStatus = { enabled: boolean; intervalMinutes: number; lastAutomatic:
 
 const FIX_LABELS: Record<string, string> = {
   payment_recovery: "Unconfirmed payments",
+  delivery_confirmations: "Deliveries waiting for the buyer",
   clear_normal_refusals: "Normal refusals (not problems)",
   resolve_stopped_errors: "Errors that stopped happening",
   role_feature_defaults: "Role permissions",
@@ -401,7 +402,7 @@ export default function AdminSystemActivities() {
         <Card data-testid="card-automatic-fix">
           <CardHeader className="pb-2">
             <CardTitle className="text-lg flex items-center gap-2"><Wrench className="h-4 w-4" /> Automatic fixes</CardTitle>
-            <CardDescription>{autoLine}. It confirms payments Paystack took but we never heard about, clears normal refusals that are not problems, closes errors that stopped happening, and frees riders stuck searching.</CardDescription>
+            <CardDescription>{autoLine}. It confirms payments Paystack took but we never heard about, reminds buyers to confirm deliveries (and completes them after 5 days), clears normal refusals that are not problems, closes errors that stopped happening, and frees riders stuck searching.</CardDescription>
           </CardHeader>
           {fixRows && fixRows.length > 0 && (
             <CardContent>

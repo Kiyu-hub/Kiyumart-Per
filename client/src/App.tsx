@@ -1,6 +1,7 @@
 import { lazyWithRetry } from "@/lib/staleChunkReload";
 import PaymentSafeBoundary from "@/components/PaymentSafeBoundary";
 import PushPrompt from "@/components/PushPrompt";
+import ConfirmReceivedPrompt from "@/components/ConfirmReceivedPrompt";
 import { Switch, Route, useLocation, useRoute, Redirect } from "wouter";
 import * as React from "react";
 import { queryClient } from "./lib/queryClient";
@@ -854,6 +855,7 @@ function App() {
               <AnalyticsInjector />
               <FaviconInjector />
               <PushPrompt />
+              <ConfirmReceivedPrompt />
               <MobileBottomTabBar />
               <PWAInstallPrompt />
               <PWAUpdateNotifier />

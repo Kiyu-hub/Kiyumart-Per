@@ -839,10 +839,9 @@ export default function SellerOrders() {
                 </PrimaryButton>
               )}
               {canMarkDelivered && (
-                <PrimaryButton testId="m-order-delivered" outline disabled={busy}
-                  onClick={() => updateOrderStatusMutation.mutate({ orderId: o.id, status: "delivered", reason: busOrder ? "seller_bus_parcel_collected" : "seller_external_delivery_done" })}>
-                  {busOrder ? "Buyer has it" : "Delivered"}
-                </PrimaryButton>
+                <div data-testid="m-order-waiting-buyer" style={{ fontSize: 13.5, color: p.soft, textAlign: "center", lineHeight: 1.45 }}>
+                  Waiting for the buyer to confirm they got it. If they don't, it completes by itself after 5 days.
+                </div>
               )}
               {canStartRiderMatching && (
                 <PrimaryButton testId="m-order-rider" disabled={busy} onClick={() => startRiderMatchingMutation.mutate(o.id)}>Find a rider</PrimaryButton>
@@ -1407,10 +1406,9 @@ export default function SellerOrders() {
                         </Button>
                       )}
                       {detailCanMarkDelivered && (
-                        <Button variant="outline" className="w-full" disabled={updateOrderStatusMutation.isPending} data-testid="button-delivered"
-                          onClick={() => updateOrderStatusMutation.mutate({ orderId: orderDetails.id, status: "delivered", reason: detailBus ? "seller_bus_parcel_collected" : "seller_external_delivery_done" })}>
-                          {detailBus ? "Buyer has it" : "Delivered"}
-                        </Button>
+                        <p className="text-sm text-muted-foreground text-center" data-testid="text-waiting-buyer">
+                          Waiting for the buyer to confirm they got it. If they don't, it completes by itself after 5 days.
+                        </p>
                       )}
                       {detailCanStartRiderMatching && (
                         <Button
