@@ -1,3 +1,4 @@
+import { firstFormError } from "@/lib/formErrors";
 import { useState, useEffect } from "react";
 import { useMobileDevice } from "@/hooks/useMobileDevice";
 import { PhoneProductForm } from "@/components/mobile/PhoneProductForm";
@@ -28,8 +29,8 @@ const productFormSchema = insertProductSchema.extend({
   price: z.string().min(1, "Price is required"),
   costPrice: z.string().optional(),
   stock: z.number().min(0, "Stock must be 0 or greater"),
-  images: z.array(z.string().url()).min(3, "Add at least 3 product photos").max(8, "Maximum 8 photos"),
-  video: z.string().url("Product video is required").min(1, "Product video is required"),
+  images: z.array(z.string().min(1)).min(3, "Add at least 3 product photos").max(8, "Maximum 8 photos"),
+  video: z.string().url("Enter a valid video link").optional().or(z.literal("")),
   // When an admin creates on behalf of a seller, they must pick a seller
   sellerId: z.string().optional(),
 });
@@ -43,6 +44,14 @@ export default function AdminProductCreate() {
   const [imageUrls, setImageUrls] = useState<string[]>([]);
   const [videoUrl, setVideoUrl] = useState("");
   const { isMobile } = useMobileDevice();
+  // Admins need "Manage products" (super admins always have it).
+  const { data: myPerms } = useQuery<Record<string, boolean> | null>({
+    queryKey: ["/api/admin/my-permissions"],
+    queryFn: async () => { const r = await fetch("/api/admin/my-permissions", { credentials: "include" }); return r.ok ? r.json() : null; },
+    enabled: user?.role === "admin",
+    staleTime: 60_000,
+  });
+  const lacksProductPermission = user?.role === "admin" && myPerms != null && myPerms.canManageProducts === false;
 
   useEffect(() => {
     // Product creation via UI is allowed for sellers and admins (admins can create on behalf of sellers)
@@ -78,7 +87,7 @@ export default function AdminProductCreate() {
   });
 
   // Photos and video live outside the form fields; keep the form's copy in step
-  // so its checks (3 photos, a video) see them. Without this the form could never be sent.
+  // so its checks (3 photos, optional video) see them. Without this the form could never be sent.
   useEffect(() => {
     form.setValue("images", imageUrls, { shouldValidate: form.formState.isSubmitted });
     form.setValue("video", videoUrl, { shouldValidate: form.formState.isSubmitted });
@@ -129,15 +138,6 @@ export default function AdminProductCreate() {
       return;
     }
 
-    if (!videoUrl || videoUrl.trim() === "") {
-      toast({
-        title: "Error",
-        description: "Product video is required",
-        variant: "destructive",
-      });
-      return;
-    }
-
     createProductMutation.mutate({
       ...data,
       images: imageUrls,
@@ -161,12 +161,24 @@ export default function AdminProductCreate() {
     );
   }
 
+  if (lacksProductPermission) {
+    return (
+      <DashboardLayout role={user?.role as any}>
+        <div className="mx-auto max-w-md py-16 text-center" data-testid="no-product-permission">
+          <h2 className="text-lg font-semibold">You can't change products yet</h2>
+          <p className="mt-2 text-sm text-muted-foreground">Ask the super admin to turn on "Manage products" for you in Permissions.</p>
+          <button type="button" onClick={() => navigate("/admin/products")} className="mt-5 h-11 rounded-full border border-border px-5 text-sm font-semibold">Back to products</button>
+        </div>
+      </DashboardLayout>
+    );
+  }
+
   // Phone (approved design, 6 Dec 2026).
   if (isMobile) {
     return (
       <PhoneProductForm title="Add a product" form={form} images={imageUrls} setImages={setImageUrls} video={videoUrl} setVideo={setVideoUrl}
         sellers={Array.isArray(sellers) ? sellers : []} saving={createProductMutation.isPending} saveLabel="Add product"
-        onSubmit={form.handleSubmit(onSubmit)} onCancel={() => navigate("/admin/products")} />
+        onSubmit={form.handleSubmit(onSubmit, (errors) => toast({ title: "Can't save yet", description: firstFormError(errors), variant: "destructive" }))} onCancel={() => navigate("/admin/products")} />
     );
   }
 
@@ -190,7 +202,7 @@ export default function AdminProductCreate() {
             </div>
           </div>
 
-          <form onSubmit={form.handleSubmit(onSubmit)} className="max-w-3xl space-y-6">
+          <form onSubmit={form.handleSubmit(onSubmit, (errors) => toast({ title: "Can't save yet", description: firstFormError(errors), variant: "destructive" }))} className="max-w-3xl space-y-6">
             <Card>
               <CardHeader>
                 <CardTitle>Basic Information</CardTitle>
@@ -368,7 +380,7 @@ export default function AdminProductCreate() {
 
             <Card>
               <CardContent className="pt-6">
-                <ProductVideoField value={videoUrl} onChange={setVideoUrl} required />
+                <ProductVideoField value={videoUrl} onChange={setVideoUrl} />
               </CardContent>
             </Card>
 

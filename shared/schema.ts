@@ -1271,7 +1271,8 @@ export const insertProductSchema = createInsertSchema(products).pick({
   dynamicFields: true,
   storeId: true,
 }).extend({
-  images: z.array(z.string().url()).min(3, "Minimum 3 product images are required").max(8, "Maximum 8 images allowed"),
+  // Full web addresses or site paths ("/uploads/..." when a photo is stored on the server itself).
+  images: z.array(z.string().refine((v) => /^https?:\/\//i.test(v) || /^\/[^/]/.test(v), "Invalid image address")).min(3, "Minimum 3 product images are required").max(8, "Maximum 8 images allowed"),
   video: z.string().url("Invalid video URL").optional().or(z.literal("")).nullable(),
 });
 

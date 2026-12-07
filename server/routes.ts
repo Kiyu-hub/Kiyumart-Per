@@ -2022,9 +2022,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(400).json({ error: "Enter a valid email address." });
       }
 
+      // Same answer whether or not the email has an account, so the page can't
+      // be used to find out who is registered.
+      const neutralReply = { success: true, message: "If an account exists for that email, we've sent a link to reset the password. Check your inbox and spam folder. It may take a few minutes." };
       const account = await storage.getUserByEmail(email);
       if (!account) {
-        return res.status(404).json({ error: "No account found for that email address." });
+        return res.json(neutralReply);
       }
 
       const expiresAt = new Date(Date.now() + 30 * 60 * 1000);
@@ -2090,16 +2093,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
           supportEmail,
         });
       } catch (emailErr: any) {
+        // Logged and shown on Platform health; the visitor still gets the same answer.
         console.error("[AUTH] Failed to send password reset email:", emailErr?.message || emailErr);
-        return res.status(503).json({
-          error: "Email service is not configured",
-          userMessage: "We could not send the reset email right now. Please contact support.",
-        });
       }
 
       return res.json({
-        success: true,
-        message: "Password reset email sent.",
+        ...neutralReply,
         resetLink: process.env.NODE_ENV === "production" ? undefined : resetLink,
       });
     } catch (error: any) {
@@ -17356,6 +17355,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
         showCheckoutDeliveryMap: settings.showCheckoutDeliveryMap !== false,
         isMultiVendor: settings.isMultiVendor === true,
         allowSellerBankPayouts: settings.allowSellerBankPayouts !== false,
+        // Shown to sellers on their payout page ("KiyuMart commission N%").
+        sellerCommissionRate: Number.isFinite(parseFloat(String(settings.defaultCommissionRate ?? ""))) ? parseFloat(String(settings.defaultCommissionRate)) : null,
         allowSellerDirectSupportMessages: settings.allowSellerDirectSupportMessages !== false,
         allowSellerRegistration: settings.allowSellerRegistration !== false,
         allowRiderRegistration: settings.allowRiderRegistration === true,

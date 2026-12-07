@@ -28,6 +28,8 @@ export interface InlinePaystackConfig {
   onStart?: () => void;
 }
 
+import { savePendingPayment, clearPendingPayment } from "@/lib/pendingPayment";
+
 const LOAD_FAILED = "Could not load Paystack payment tools.";
 const LOAD_TIMEOUT_MS = 15_000;
 const SESSION_TIMEOUT_MS = 20 * 60 * 1000;
@@ -74,6 +76,7 @@ export class PaystackInlineService {
     if (typeof PaystackPop !== "function") throw new Error(LOAD_FAILED);
 
     paystackPaymentInProgress = true;
+    savePendingPayment(config.reference);
 
     return new Promise<string>((resolve, reject) => {
       let settled = false;
@@ -115,9 +118,11 @@ export class PaystackInlineService {
           },
           onSuccess: (result: { reference?: string; trxref?: string } | undefined) => {
             const reference = String(result?.reference || result?.trxref || config.reference || "");
+            savePendingPayment(reference);
             finish(() => resolve(reference));
           },
           onCancel: () => {
+            if (!settled) clearPendingPayment();
             finish(() => reject(new Error("Payment was cancelled before completion.")));
           },
           onError: (error: { message?: string } | undefined) => {

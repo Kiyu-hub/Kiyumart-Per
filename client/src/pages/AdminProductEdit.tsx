@@ -1,3 +1,4 @@
+import { firstFormError } from "@/lib/formErrors";
 import { useState, useEffect } from "react";
 import { useMobileDevice } from "@/hooks/useMobileDevice";
 import { PhoneProductForm } from "@/components/mobile/PhoneProductForm";
@@ -47,8 +48,9 @@ const productFormSchema = insertProductSchema.extend({
   price: z.string().min(1, "Price is required"),
   costPrice: z.string().optional(),
   stock: z.number().min(0, "Stock must be 0 or greater"),
-  images: z.array(z.string().url()).min(3, "Add at least 3 product photos").max(8, "Maximum 8 photos"),
-  video: z.string().url("Product video is required").min(1, "Product video is required"),
+  // Editing: older products may have fewer than 3 photos; they can still be saved (new products need 3).
+  images: z.array(z.string().min(1)).min(1, "Add at least one photo").max(8, "Maximum 8 photos"),
+  video: z.string().url("Enter a valid video link").optional().or(z.literal("")),
 });
 
 type ProductFormData = z.infer<typeof productFormSchema>;
@@ -60,6 +62,14 @@ export default function AdminProductEdit() {
   const [imageUrls, setImageUrls] = useState<string[]>([]);
   const [videoUrl, setVideoUrl] = useState("");
   const { isMobile } = useMobileDevice();
+  // Admins need "Manage products" (super admins always have it).
+  const { data: myPerms } = useQuery<Record<string, boolean> | null>({
+    queryKey: ["/api/admin/my-permissions"],
+    queryFn: async () => { const r = await fetch("/api/admin/my-permissions", { credentials: "include" }); return r.ok ? r.json() : null; },
+    enabled: user?.role === "admin",
+    staleTime: 60_000,
+  });
+  const lacksProductPermission = user?.role === "admin" && myPerms != null && myPerms.canManageProducts === false;
 
   // Extract product ID from URL
   const productId = window.location.pathname.split("/")[3];
@@ -109,19 +119,20 @@ export default function AdminProductEdit() {
         name: product.name,
         description: product.description,
         categoryId: product.categoryId || undefined,
-        price: product.price,
-        costPrice: product.costPrice || "",
-        stock: product.stock,
-        images: product.images,
+        price: String(product.price ?? ""),
+        costPrice: product.costPrice ? String(product.costPrice) : "",
+        // Older products can have no stock saved; treat it as 0 so the form can be saved.
+        stock: Number.isFinite(Number(product.stock)) ? Number(product.stock) : 0,
+        images: Array.isArray(product.images) ? product.images : [],
         video: product.video || "",
       });
-      setImageUrls(product.images);
+      setImageUrls(Array.isArray(product.images) ? product.images : []);
       setVideoUrl(product.video || "");
     }
   }, [product, form]);
 
   // Photos and video live outside the form fields; keep the form's copy in step
-  // so its checks (3 photos, a video) see them. Without this the form could never be sent.
+  // so its checks (3 photos, optional video) see them. Without this the form could never be sent.
   useEffect(() => {
     form.setValue("images", imageUrls, { shouldValidate: form.formState.isSubmitted });
     form.setValue("video", videoUrl, { shouldValidate: form.formState.isSubmitted });
@@ -162,19 +173,10 @@ export default function AdminProductEdit() {
   });
 
   const onSubmit = (data: ProductFormData) => {
-    if (imageUrls.length < 3) {
+    if (imageUrls.length < 1) {
       toast({
         title: "Error",
-        description: "Add at least 3 product photos. More are optional.",
-        variant: "destructive",
-      });
-      return;
-    }
-
-    if (!videoUrl || videoUrl.trim() === "") {
-      toast({
-        title: "Error",
-        description: "Product video is required",
+        description: "Add at least one photo.",
         variant: "destructive",
       });
       return;
@@ -203,6 +205,18 @@ export default function AdminProductEdit() {
     );
   }
 
+  if (lacksProductPermission) {
+    return (
+      <DashboardLayout role={user?.role as any}>
+        <div className="mx-auto max-w-md py-16 text-center" data-testid="no-product-permission">
+          <h2 className="text-lg font-semibold">You can't change products yet</h2>
+          <p className="mt-2 text-sm text-muted-foreground">Ask the super admin to turn on "Manage products" for you in Permissions.</p>
+          <button type="button" onClick={() => navigate("/admin/products")} className="mt-5 h-11 rounded-full border border-border px-5 text-sm font-semibold">Back to products</button>
+        </div>
+      </DashboardLayout>
+    );
+  }
+
   if (productLoading) {
     return (
       <div className="min-h-screen bg-background flex items-center justify-center">
@@ -216,7 +230,7 @@ export default function AdminProductEdit() {
     return (
       <PhoneProductForm title="Edit product" form={form} images={imageUrls} setImages={setImageUrls} video={videoUrl} setVideo={setVideoUrl}
         saving={updateProductMutation.isPending} saveLabel="Save changes"
-        onSubmit={form.handleSubmit(onSubmit)} onCancel={() => navigate("/admin/products")} />
+        onSubmit={form.handleSubmit(onSubmit, (errors) => toast({ title: "Can't save yet", description: firstFormError(errors), variant: "destructive" }))} onCancel={() => navigate("/admin/products")} />
     );
   }
 
@@ -240,7 +254,7 @@ export default function AdminProductEdit() {
             </div>
           </div>
 
-          <form onSubmit={form.handleSubmit(onSubmit)} className="max-w-3xl space-y-6">
+          <form onSubmit={form.handleSubmit(onSubmit, (errors) => toast({ title: "Can't save yet", description: firstFormError(errors), variant: "destructive" }))} className="max-w-3xl space-y-6">
             <Card>
               <CardHeader>
                 <CardTitle>Basic Information</CardTitle>
@@ -391,7 +405,7 @@ export default function AdminProductEdit() {
 
             <Card>
               <CardContent className="pt-6">
-                <ProductVideoField value={videoUrl} onChange={setVideoUrl} required />
+                <ProductVideoField value={videoUrl} onChange={setVideoUrl} />
               </CardContent>
             </Card>
 

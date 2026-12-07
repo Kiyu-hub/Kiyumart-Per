@@ -487,7 +487,7 @@ function MobileAuth({
     ? { title: "Create your account.", sub: "Join thousands shopping on KiyuMart." }
     : screen === "verify"
     ? { title: "Verify your email.", sub: `Enter the 6-digit code sent to ${verifyEmail || "your email"}.` }
-    : { title: "Reset your password.", sub: "Enter your email and our support team will help you recover access." };
+    : { title: "Reset your password.", sub: "Enter your email and we'll send you a link to choose a new password." };
 
   return (
     <AuthShell darkColor={DARK} heading={heading} showBack={screen !== "login"} onBack={toLogin}>
@@ -642,10 +642,9 @@ function MobileAuth({
               <CheckCircle className="w-10 h-10 text-[#22C55E]" />
             </div>
             <div>
-              <p className="text-gray-900 text-[22px] font-black">Request Sent!</p>
+              <p className="text-gray-900 text-[22px] font-black">Check your email</p>
               <p className="text-gray-400 text-[14px] leading-relaxed mt-2 max-w-xs mx-auto">
-                Our support team will review your request and send instructions to{" "}
-                <span className="font-bold text-gray-700">{resetEmail}</span>.
+                If an account exists for <span className="font-bold text-gray-700">{resetEmail}</span>, we've sent a link to reset the password. Check your inbox and spam folder. It may take a few minutes.
               </p>
             </div>
             <AuthBtn type="button" onClick={toLogin} color={BTN}>

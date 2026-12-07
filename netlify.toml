@@ -19,6 +19,26 @@
 # All backend proxy rules MUST come before the SPA catch-all (/*), otherwise the
 # catch-all serves index.html for asset/API requests (broken banner images, etc).
 
+# kiyumart.com is the only public address (owner, 7 Dec 2026). Old Netlify
+# addresses send visitors there permanently, keeping the page they asked for.
+[[redirects]]
+  from = "https://kiyumartofficial.netlify.app/*"
+  to = "https://kiyumart.com/:splat"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "https://kiyumart1.netlify.app/*"
+  to = "https://kiyumart.com/:splat"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "https://kiyumart.netlify.app/*"
+  to = "https://kiyumart.com/:splat"
+  status = 301
+  force = true
+
 # Redirect API calls to your backend server
 [[redirects]]
   from = "/api/*"

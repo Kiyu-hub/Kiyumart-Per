@@ -153,7 +153,7 @@ export default function AuthForm({
       }
 
       toast({
-        title: "Reset request received",
+        title: "Check your email",
         description:
           payload?.message ||
           "If the account exists, your password reset request has been received and will be reviewed shortly.",

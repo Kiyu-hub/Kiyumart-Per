@@ -1,6 +1,6 @@
 /**
  * Add / edit product on phones (approved design, 6 Dec 2026). Same rules as
- * desktop: 3 photos (up to 8) and a video are required; admins pick the seller.
+ * desktop: 3 photos (up to 8) are required, a video is optional; admins pick the seller.
  */
 import ProductVideoField from "@/components/ProductVideoField";
 import { useState } from "react";
@@ -72,7 +72,7 @@ export function PhoneProductForm({ title, form, images, setImages, video, setVid
       </div>
       <div style={{ padding: "6px 24px 0", fontSize: 12.5, color: images.length < 3 ? "#B25E00" : p.faint }}>{images.length < 3 ? `Add ${3 - images.length} more photo${3 - images.length === 1 ? "" : "s"}. Three are needed.` : images.length < 8 ? "Enough photos. You can add more if you like." : "That's the most photos (8)."}</div>
       <div style={{ padding: "18px 24px 0" }}>
-        <ProductVideoField value={video} onChange={setVideo} required testId="m-product-video" />
+        <ProductVideoField value={video} onChange={setVideo} testId="m-product-video" />
       </div>
       {upErr && <div style={{ padding: "6px 24px 0", fontSize: 12.5, color: "#B3261E" }}>{upErr}</div>}
 

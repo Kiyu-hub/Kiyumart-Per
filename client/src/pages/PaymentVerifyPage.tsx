@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { clearPendingPayment } from "@/lib/pendingPayment";
 import PaymentStatusScreen from "@/components/mobile/PaymentStatusScreen";
 import { useLocation } from "wouter";
 import { useQuery } from "@tanstack/react-query";
@@ -86,6 +87,7 @@ export default function PaymentVerifyPage() {
       console.log('PaymentVerifyPage: verification result', verification);
       if (verification.verified && resolvedOrderId) {
         clearAllPersistedCheckoutCoupons();
+        clearPendingPayment();
         const timer = setTimeout(() => {
           // eslint-disable-next-line no-console
           console.log('PaymentVerifyPage: navigating to success', resolvedOrderId);

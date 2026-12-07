@@ -1,4 +1,5 @@
 import { lazyWithRetry } from "@/lib/staleChunkReload";
+import PaymentSafeBoundary from "@/components/PaymentSafeBoundary";
 import { Switch, Route, useLocation, useRoute, Redirect } from "wouter";
 import * as React from "react";
 import { queryClient } from "./lib/queryClient";
@@ -149,6 +150,23 @@ const MobileAllCategories = lazyWithRetry(() => import("@/pages/mobile/MobileAll
 const MobileAllStores = lazyWithRetry(() => import("@/pages/mobile/MobileAllStores"));
 const MobileAllVendors = lazyWithRetry(() => import("@/pages/mobile/MobileAllVendors"));
 const BrowseVendors = lazyWithRetry(() => import("@/pages/BrowseVendors"));
+
+// Checkout and payment pages never show a crash: see PaymentSafeBoundary.
+function paymentSafe<P extends object>(Page: React.ComponentType<P>) {
+  const Wrapped = (props: P) => (
+    <PaymentSafeBoundary>
+      <Page {...props} />
+    </PaymentSafeBoundary>
+  );
+  return Wrapped;
+}
+const SafeSocialProductPage = paymentSafe(SocialProductPage);
+const SafeCartLinkCheckout = paymentSafe(CartLinkCheckout);
+const SafeCheckout = paymentSafe(Checkout);
+const SafePaymentVerifyPage = paymentSafe(PaymentVerifyPage);
+const SafePaymentSuccess = paymentSafe(PaymentSuccess);
+const SafePaymentPage = paymentSafe(PaymentPage);
+
 import { Loader2 } from "lucide-react";
 import { usePlatformSettings } from "@/hooks/usePlatformSettings";
 import { useQuery } from "@tanstack/react-query";
@@ -576,17 +594,17 @@ function Router() {
       <Route path="/vendors" component={GuardedBrowseVendors} />
       <Route path="/sellers/:id" component={SellerStorePage} />
       <Route path="/product/:id" component={ProductDetailsRoute} />
-      <Route path="/p/:slug" component={SocialProductPage} />
-      <Route path="/cart/:token" component={CartLinkCheckout} />
+      <Route path="/p/:slug" component={SafeSocialProductPage} />
+      <Route path="/cart/:token" component={SafeCartLinkCheckout} />
       <Route path="/category/:id" component={CategoryPage} />
       <Route path="/cart" component={Cart} />
       <Route path="/auth" component={AuthPage} />
       <Route path="/reset-password" component={ResetPassword} />
-      <Route path="/checkout" component={Checkout} />
-      <Route path="/payment/verify" component={PaymentVerifyPage} />
-      <Route path="/payment/success" component={PaymentSuccess} />
+      <Route path="/checkout" component={SafeCheckout} />
+      <Route path="/payment/verify" component={SafePaymentVerifyPage} />
+      <Route path="/payment/success" component={SafePaymentSuccess} />
       <Route path="/payment/failure" component={PaymentFailure} />
-      <Route path="/payment/:orderId" component={PaymentPage} />
+      <Route path="/payment/:orderId" component={SafePaymentPage} />
       <Route path="/notifications" component={Notifications} />
       <Route path="/profile" component={Profile} />
       <Route path="/custom-order/:storeId" component={CustomOrderNew} />

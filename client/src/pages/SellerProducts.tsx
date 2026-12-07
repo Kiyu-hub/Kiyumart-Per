@@ -348,7 +348,7 @@ const requestCategorySchema = z.object({
   image: z.string().optional().or(z.literal("")),
 });
 
-// Base product schema (media rules: 3-8 images required, video required)
+// Base product schema (media rules: 3-8 images required, video optional)
 const baseProductSchema = z.object({
   name: z.string().min(2, "Name must be at least 2 characters"),
   description: z.string().min(10, "Description must be at least 10 characters"),
@@ -1751,7 +1751,7 @@ function ProductFormDialog({ product, mode, controlledOpen, onControlledOpenChan
                     <ProductVideoField
                       value={field.value || ""}
                       onChange={field.onChange}
-                      required={store?.storeType === "clothing"}
+                      required={false}
                     />
                     <FormMessage />
                   </FormItem>
