@@ -49,7 +49,7 @@ export function PhoneProductForm({ title, form, images, setImages, video, setVid
     setBusy(kind); setUpErr("");
     try {
       const url = await uploadTo(kind === "image" ? "/api/upload/image" : "/api/upload/video", file);
-      if (kind === "image") setImages([...images, url].slice(0, 5)); else setVideo(url);
+      if (kind === "image") setImages([...images, url].slice(0, 8)); else setVideo(url);
     } catch { setUpErr("Upload failed. Try again."); } finally { setBusy(""); }
   };
   return (

@@ -29,6 +29,15 @@ const DialogOverlay = React.forwardRef<
 ))
 DialogOverlay.displayName = DialogPrimitive.Overlay.displayName
 
+const PHONE_SHEET = [
+  "max-md:left-0 max-md:right-0 max-md:top-auto max-md:bottom-0 max-md:translate-x-0 max-md:translate-y-0",
+  "max-md:w-full max-md:max-w-none max-md:max-h-[92dvh] max-md:overflow-y-auto max-md:overflow-x-hidden max-md:grid-cols-[minmax(0,1fr)]",
+  "max-md:rounded-none max-md:rounded-t-[22px] max-md:border-x-0 max-md:border-b-0",
+  "max-md:px-5 max-md:pt-6 max-md:pb-[calc(20px+env(safe-area-inset-bottom,0px))]",
+  "max-md:data-[state=open]:zoom-in-100 max-md:data-[state=closed]:zoom-out-100",
+  "max-md:data-[state=open]:slide-in-from-bottom-10 max-md:data-[state=closed]:slide-out-to-bottom-10",
+].join(" ")
+
 const DialogContent = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Content>,
   React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content>
@@ -39,7 +48,10 @@ const DialogContent = React.forwardRef<
       ref={ref}
       className={cn(
         "fixed left-1/2 top-1/2 z-[12001] grid w-full max-w-lg -translate-x-1/2 -translate-y-1/2 gap-4 border bg-background p-6 shadow-lg duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 rounded-lg",
-        className
+        className,
+        // Phones (and phones turned sideways): every pop-up opens as an app-style
+        // bottom sheet, full width and scrollable, never a desktop box (owner, 7 Dec 2026).
+        PHONE_SHEET
       )}
       {...props}
     >

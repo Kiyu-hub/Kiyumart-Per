@@ -3337,6 +3337,7 @@ export default function SellerProducts() {
   const [phoneAddOpen, setPhoneAddOpen] = useState(false);
   const [location, navigate] = useLocation();
   const { user, isAuthenticated, isLoading: authLoading } = useAuth();
+  const { data: phoneStore } = useQuery<Store>({ queryKey: ["/api/stores/my-store"], enabled: !!user?.id && isMobile });
   const [upgradeModalOpen, setUpgradeModalOpen] = useState(false);
   const [justPurchasedPlan, setJustPurchasedPlan] = useState(false);
   const prevTierLimitRef = useRef<number | null>(null);
@@ -3584,7 +3585,9 @@ export default function SellerProducts() {
             </div>
           </div>
         )}
-        {dialogProduct && phoneDialog?.kind === "edit" && <ProductFormDialog mode="edit" product={dialogProduct} hideTrigger controlledOpen onControlledOpenChange={(v) => { if (!v) setPhoneDialog(null); }} />}
+        {dialogProduct && phoneDialog?.kind === "edit" && user?.id && (
+          <MobileAddProductWizard open editProduct={dialogProduct} onClose={() => { setPhoneDialog(null); void refetch(); }} store={phoneStore as any} userId={user.id} />
+        )}
         {dialogProduct && phoneDialog?.kind === "share" && <ProductShareDialog product={dialogProduct} hideTrigger controlledOpen onControlledOpenChange={(v) => { if (!v) setPhoneDialog(null); }} />}
         {dialogProduct && phoneDialog?.kind === "delete" && <DeleteProductDialog product={dialogProduct} hideTrigger controlledOpen onControlledOpenChange={(v) => { if (!v) setPhoneDialog(null); }} />}
         {dialogProduct && phoneDialog?.kind === "cart" && <CartLinkGeneratorDialog products={products} initialProductId={dialogProduct.id} hideTrigger controlledOpen onControlledOpenChange={(v) => { if (!v) setPhoneDialog(null); }} />}

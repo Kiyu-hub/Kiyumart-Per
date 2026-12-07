@@ -44,6 +44,8 @@ interface Props {
   onClose: () => void;
   store: { id: string; storeType?: string | null } | null | undefined;
   userId: string;
+  /** Edit an existing product with the same phone screens (owner, 7 Dec 2026). */
+  editProduct?: any | null;
 }
 
 interface ColourEntry { id: string; name: string; images: string[] }
@@ -182,7 +184,8 @@ function DynamicInput({ field, value, onChange }: { field: DynamicField; value: 
 }
 
 /* ── The wizard ──────────────────────────────────────────────────────────── */
-export default function MobileAddProductWizard({ open, onClose, store, userId }: Props) {
+export default function MobileAddProductWizard({ open, onClose, store, userId, editProduct }: Props) {
+  const isEdit = Boolean(editProduct?.id);
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const storeType = (store?.storeType || "clothing") as StoreType;
@@ -238,6 +241,7 @@ export default function MobileAddProductWizard({ open, onClose, store, userId }:
   const [shoeChart, setShoeChart] = useState<Record<string, { uk?: string; us?: string; footLength?: string; footWidth?: string }>>({});
   const [shoeFit, setShoeFit] = useState<"small" | "true" | "large">("true");
   const [error, setError] = useState<string | null>(null);
+  const [existingVariants, setExistingVariants] = useState<Array<{ id: string; color: string; size: string; stock: number; images: string[] }>>([]);
   const [requestOpen, setRequestOpen] = useState(false);
   const [requestName, setRequestName] = useState("");
   const [requestState, setRequestState] = useState<{ busy: boolean; message: string | null }>({ busy: false, message: null });
@@ -252,7 +256,72 @@ export default function MobileAddProductWizard({ open, onClose, store, userId }:
     setGuideOverride(null); setUnit("cm"); setActiveSize(""); setMeasures({}); setWithBody(false); setBodyMeasures({});
     setShoeChart({}); setShoeFit("true");
     setRequestOpen(false); setRequestName(""); setRequestState({ busy: false, message: null });
-  }, [open, isBeauty]);
+    setExistingVariants([]);
+    if (!editProduct?.id) return;
+    // Edit: fill every step with what the product has now.
+    const ep = editProduct;
+    const df = (ep.dynamicFields || {}) as Record<string, any>;
+    setName(String(ep.name || ""));
+    setCategoryId(String(ep.categoryId || ""));
+    setDescription(String(ep.description || ""));
+    setSpecific({ ...(df.storeSpecific || {}) });
+    setDelivery(String(ep.deliveryDuration || "2-3 days"));
+    setPrice(ep.price != null ? String(Number(ep.price)) : "");
+    setWasPrice(ep.costPrice != null && Number(ep.costPrice) > 0 ? String(Number(ep.costPrice)) : "");
+    setVideo(String(ep.video || ""));
+    const mg = df.measurementGuide as MeasurementGuideData | undefined;
+    if (mg?.type) {
+      setGuideOverride(mg.type);
+      setUnit(mg.unit === "in" ? "in" : "cm");
+      setMeasures(mg.rows || {});
+      if (mg.body?.rows) { setWithBody(true); setBodyMeasures(mg.body.rows); }
+      if (mg.shoeSizes || MEASUREMENT_GUIDES[mg.type]?.kind === "shoes") {
+        const chart: Record<string, { uk?: string; us?: string; footLength?: string; footWidth?: string }> = {};
+        for (const [sz, row] of Object.entries(mg.rows || {})) chart[sz] = { ...(chart[sz] || {}), footLength: (row as any).footLength, footWidth: (row as any).footWidth };
+        for (const [sz, row] of Object.entries(mg.shoeSizes || {})) chart[sz] = { ...(chart[sz] || {}), uk: row.uk, us: row.us };
+        setShoeChart(chart);
+        if (mg.shoeFit) setShoeFit(mg.shoeFit);
+      }
+    }
+    let cancelled = false;
+    void fetch(`/api/products/${encodeURIComponent(ep.id)}/variants`, { credentials: "include" })
+      .then((r) => (r.ok ? r.json() : []))
+      .catch(() => [])
+      .then((list: any[]) => {
+        if (cancelled) return;
+        const variants = (Array.isArray(list) ? list : []).filter((v) => v && (v.color || v.size));
+        setExistingVariants(variants.map((v) => ({ id: String(v.id), color: String(v.color || "").trim(), size: String(v.size || "").trim(), stock: Number(v.stock) || 0, images: Array.isArray(v.images) ? v.images : [] })));
+        if (variants.length === 0) {
+          setHasOptions(false);
+          setSinglePhotos(Array.isArray(ep.images) ? ep.images.slice(0, 8) : []);
+          setSingleQty(String(Math.max(0, Number(ep.stock) || 0)));
+          return;
+        }
+        setHasOptions(true);
+        const byColour = new Map<string, ColourEntry>();
+        const sizeSet: string[] = [];
+        const nextStock: Record<string, string> = {};
+        for (const v of variants) {
+          const colourName = String(v.color || "").trim() || "Default";
+          let entry = byColour.get(colourName.toLowerCase());
+          if (!entry) { entry = { id: uid(), name: colourName, images: [] }; byColour.set(colourName.toLowerCase(), entry); }
+          for (const img of (Array.isArray(v.images) ? v.images : [])) if (img && !entry.images.includes(img)) entry.images.push(img);
+          const sz = String(v.size || "").trim();
+          const key = sz && sz !== "One size" ? sz : "";
+          if (key && !sizeSet.includes(key)) sizeSet.push(key);
+          nextStock[`${entry.id}|${key}`] = String(Math.max(0, Number(v.stock) || 0));
+        }
+        const colourList = Array.from(byColour.values());
+        // Product photos not tied to a colour go on the first colour.
+        if (colourList.length && Array.isArray(ep.images)) {
+          for (const img of ep.images) if (img && !colourList.some((c) => c.images.includes(img))) colourList[0].images.push(img);
+        }
+        setColours(colourList);
+        setSizes(sizeSet);
+        setStock(nextStock);
+      });
+    return () => { cancelled = true; };
+  }, [open, isBeauty, editProduct?.id]);
 
   // Lock page scroll behind the full-screen flow.
   useEffect(() => {
@@ -473,9 +542,41 @@ export default function MobileAddProductWizard({ open, onClose, store, userId }:
           ...(measurementGuide ? { measurementGuide, sizeGuide: isShoes ? undefined : toLegacySizeGuide(measurementGuide) } : {}),
         },
       };
-      const created = await sendJson<any>("POST", "/api/products", productData);
+      if (isEdit) {
+        delete productData.sellerId;
+        delete productData.storeId;
+        productData.dynamicFields = { ...(editProduct?.dynamicFields || {}), ...productData.dynamicFields,
+          homepageFeatured: editProduct?.dynamicFields?.homepageFeatured ?? false,
+          homepageNewArrival: editProduct?.dynamicFields?.homepageNewArrival ?? false };
+      }
+      const created = isEdit
+        ? await sendJson<any>("PATCH", `/api/products/${editProduct.id}`, productData)
+        : await sendJson<any>("POST", "/api/products", productData);
       let variantFailures = 0;
-      if (hasOptions && created?.id) {
+      if (isEdit) {
+        // Keep the colour/size options in step with what the seller set.
+        const wanted = new Map<string, { color: string; size: string; stock: number; images: string[] }>();
+        if (hasOptions) {
+          for (const c of colours) for (const sz of stockKeys) {
+            const q = qty(c.id, sz);
+            if (q > 0) wanted.set(`${c.name.toLowerCase()}|${(sz || "One size").toLowerCase()}`, { color: c.name, size: sz || "One size", stock: q, images: c.images.slice(0, 8) });
+          }
+        }
+        for (const v of existingVariants) {
+          const key = `${v.color.toLowerCase()}|${(v.size || "One size").toLowerCase()}`;
+          const want = wanted.get(key);
+          try {
+            if (!want) await sendJson("DELETE", `/api/products/${editProduct.id}/variants/${v.id}`);
+            else if (want.stock !== v.stock || JSON.stringify(want.images) !== JSON.stringify(v.images)) {
+              await sendJson("PUT", `/api/products/${editProduct.id}/variants/${v.id}`, want);
+            }
+          } catch { variantFailures += 1; }
+          wanted.delete(key);
+        }
+        for (const want of Array.from(wanted.values())) {
+          try { await sendJson("POST", `/api/products/${editProduct.id}/variants`, want); } catch { variantFailures += 1; }
+        }
+      } else if (hasOptions && created?.id) {
         for (const c of colours) {
           for (const sz of stockKeys) {
             const q = qty(c.id, sz);
@@ -492,10 +593,10 @@ export default function MobileAddProductWizard({ open, onClose, store, userId }:
         queryClient.invalidateQueries({ queryKey: key });
       }
       toast({
-        title: variantFailures ? "Product saved, check options" : "Product published",
+        title: variantFailures ? "Product saved, check options" : isEdit ? "Changes saved" : "Product published",
         description: variantFailures
           ? `${variantFailures} colour/size option(s) didn't save. Open the product to add them.`
-          : `${name.trim()} is now in your store.`,
+          : isEdit ? `${name.trim()} is updated.` : `${name.trim()} is now in your store.`,
         variant: variantFailures ? "destructive" : undefined,
       });
       onClose();
@@ -517,11 +618,11 @@ export default function MobileAddProductWizard({ open, onClose, store, userId }:
   // Portalled to <body> so the dashboard's phone layout rules (flex-wrap,
   // padding) and any transformed ancestor can't reshape this full-screen flow.
   return createPortal(
-    <div className="fixed inset-0 z-[12500] flex flex-col bg-background text-foreground" role="dialog" aria-modal="true" aria-label="Add product" data-fullscreen="">
+    <div className="fixed inset-0 z-[12500] flex flex-col bg-background text-foreground" role="dialog" aria-modal="true" aria-label={isEdit ? "Edit product" : "Add product"} data-fullscreen="">
       <header className="border-b border-border px-5 pb-3 pt-[max(12px,env(safe-area-inset-top,0px))]">
         <div className="flex items-center justify-between">
           <div>
-            <div className="text-xs font-bold tracking-wide text-primary">STEP {step} OF 3</div>
+            <div className="text-xs font-bold tracking-wide text-primary">{isEdit ? "EDIT · " : ""}STEP {step} OF 3</div>
             <h1 className="mt-0.5 text-[19px] font-bold">{stepTitle}</h1>
           </div>
           <button type="button" aria-label="Close" onClick={onClose} className="grid h-11 w-11 place-items-center rounded-full">
@@ -902,7 +1003,7 @@ export default function MobileAddProductWizard({ open, onClose, store, userId }:
           )}
           <button type="button" onClick={next} disabled={saving || !!uploadingFor}
             className="h-[50px] flex-1 rounded-xl bg-primary text-[15px] font-extrabold text-primary-foreground disabled:opacity-60">
-            {saving ? "Publishing…" : uploadingFor ? "Uploading photo…" : step === 1 ? (isBeauty ? "Next: Prices & shades →" : "Next: Prices & colours →") : step === 2 ? (isBeauty ? "Next: Size & facts →" : isShoes ? "Next: Shoe sizes →" : measureMode.mode === "none" ? "Next →" : "Next: Measurements →") : "Publish product"}
+            {saving ? (isEdit ? "Saving…" : "Publishing…") : uploadingFor ? "Uploading photo…" : step === 1 ? (isBeauty ? "Next: Prices & shades →" : "Next: Prices & colours →") : step === 2 ? (isBeauty ? "Next: Size & facts →" : isShoes ? "Next: Shoe sizes →" : measureMode.mode === "none" ? "Next →" : "Next: Measurements →") : isEdit ? "Save changes" : "Publish product"}
           </button>
         </div>
       </footer>
