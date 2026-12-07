@@ -44,7 +44,14 @@ export default defineConfig({
             urlPattern: ({ url }: { url: URL }) =>
               url.pathname.startsWith("/api/") &&
               !url.pathname.startsWith("/api/webhooks") &&
-              !url.pathname.startsWith("/api/socket"),
+              !url.pathname.startsWith("/api/socket") &&
+              // Never answer "who is signed in" or staff data from the offline
+              // copy: a slow server start showed a signed-out person the admin
+              // dashboard from an old saved answer.
+              !url.pathname.startsWith("/api/auth") &&
+              !url.pathname.startsWith("/api/admin") &&
+              !url.pathname.startsWith("/api/push") &&
+              !url.pathname.startsWith("/api/payments"),
             handler: "NetworkFirst",
             options: {
               cacheName: "api-cache",
