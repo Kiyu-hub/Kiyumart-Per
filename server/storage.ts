@@ -4749,7 +4749,30 @@ export class DbStorage implements IStorage {
       message: cleanNoticeText((notification as any).message),
     } as InsertNotification;
     const [newNotification] = await db.insert(notifications).values(tidy).returning();
+    // Also show it on the person's phone/computer, even when KiyuMart is closed.
+    void this.pushNotice(newNotification).catch(() => undefined);
     return newNotification;
+  }
+
+  private async pushNotice(n: Notification) {
+    const meta = (n.metadata || {}) as Record<string, any>;
+    let url = typeof meta.link === "string" && meta.link.startsWith("/") ? meta.link : "/notifications";
+    if (n.type === "message") {
+      const [u] = await db.select({ role: users.role }).from(users).where(eq(users.id, n.userId)).limit(1);
+      const byRole: Record<string, string> = {
+        super_admin: "/admin/messages", admin: "/admin/messages", seller: "/seller/messages",
+        rider: "/rider/messages", agent: "/agent/messages", buyer: "/chat",
+      };
+      url = byRole[String(u?.role || "")] || "/notifications";
+    }
+    const { sendPushToUser } = await import("./webPush");
+    await sendPushToUser(n.userId, {
+      title: n.title,
+      body: n.message,
+      url,
+      tag: n.type === "message" && meta.senderId ? `msg-${meta.senderId}` : `n-${n.id}`,
+      kind: n.type === "message" ? "message" : "notice",
+    });
   }
 
   async getNotificationsByUser(userId: string, limit: number = 500): Promise<Notification[]> {

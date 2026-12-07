@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useIsDark, toggleTheme as toggleAppTheme } from "@/lib/theme";
 import { useMobileDevice } from "@/hooks/useMobileDevice";
 import { MobileSettings } from "@/pages/mobile/MobileSettings";
@@ -6,6 +6,7 @@ import { useLocation } from "wouter";
 import { useAuth } from "@/lib/auth";
 import { fetchSameOrigin, fetchSameOriginJson } from "@/lib/queryClient";
 import { downloadReportPdf } from "@/lib/reportPdf";
+import { enablePush, disablePush, isPushOn } from "@/lib/pushNotifications";
 import { displayOrderNumber } from "@/lib/orderNumber";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
@@ -46,7 +47,21 @@ export default function Settings() {
   const [isPreparingPdf, setIsPreparingPdf] = useState(false);
   
   const [emailNotifications, setEmailNotifications] = useState(true);
-  const [pushNotifications, setPushNotifications] = useState(true);
+  const [pushNotifications, setPushNotificationsState] = useState(false);
+  useEffect(() => { void isPushOn().then(setPushNotificationsState); }, []);
+  // The switch really turns phone/browser notifications on or off for this device.
+  const setPushNotifications = (on: boolean) => {
+    if (!on) {
+      setPushNotificationsState(false);
+      void disablePush();
+      return;
+    }
+    void enablePush().then((result) => {
+      setPushNotificationsState(result.ok);
+      if (!result.ok) toast({ title: "Couldn't turn on notifications", description: result.reason, variant: "destructive" });
+      else toast({ title: "Notifications are on", description: "You'll get messages and calls on this device, even when KiyuMart is closed." });
+    });
+  };
   const [orderUpdates, setOrderUpdates] = useState(true);
   const [promotionalEmails, setPromotionalEmails] = useState(false);
 
@@ -252,7 +267,7 @@ export default function Settings() {
                       Push Notifications
                     </Label>
                     <p className="text-sm text-muted-foreground">
-                      Receive push notifications on your device
+                      Messages and calls on this device, even when KiyuMart is closed
                     </p>
                   </div>
                   <Switch

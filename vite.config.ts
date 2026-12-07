@@ -20,6 +20,8 @@ export default defineConfig({
       injectRegister: false,
       workbox: {
         cleanupOutdatedCaches: true,
+        // Phone notifications (messages, calls) when the app is closed.
+        importScripts: ["/push-sw.js"],
         skipWaiting: false,
         clientsClaim: false,
         maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,

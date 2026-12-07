@@ -48,7 +48,7 @@ export function MobileSettings(p: MobileSettingsProps) {
       <SubpageLabel isDark={isDark}>Notifications</SubpageLabel>
       <div style={{ padding: "0 24px" }}>
         <SwitchRow icon={Bell} title="Email notifications" sub="Receive order updates via email" on={p.emailNotifications} set={p.setEmailNotifications} />
-        <SwitchRow icon={Bell} title="Push notifications" sub="Receive push notifications on your device" on={p.pushNotifications} set={p.setPushNotifications} />
+        <SwitchRow icon={Bell} title="Push notifications" sub="Messages and calls, even when KiyuMart is closed" on={p.pushNotifications} set={p.setPushNotifications} />
         <SwitchRow icon={Truck} title="Order updates" sub="Get notified about order status changes" on={p.orderUpdates} set={p.setOrderUpdates} />
         <SwitchRow icon={Tag} title="Promotional emails" sub="Receive emails about sales and special offers" on={p.promotionalEmails} set={p.setPromotionalEmails} last />
       </div>

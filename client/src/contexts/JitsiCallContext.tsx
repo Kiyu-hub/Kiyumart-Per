@@ -340,7 +340,7 @@ export function JitsiCallProvider({ children }: { children: ReactNode }) {
         }
         stopOutgoingRingback();
         clearOutgoingUnanswered();
-      }, 30000);
+      }, 45000);
       outgoingUnansweredRef.current = s;
     },
     [clearOutgoingUnanswered, recordOutgoingMissedCall, stopOutgoingRingback, toast]
@@ -1027,6 +1027,11 @@ export function JitsiCallProvider({ children }: { children: ReactNode }) {
       toast({ title: "Group call ended", description: "The host ended the call." });
     };
 
+    // Opened from a call notification (or just came back online): pick up a call that is still ringing.
+    const resumePending = () => { socket.emit("call_resume_pending"); };
+    if (socket.connected) resumePending();
+    socket.on("connect", resumePending);
+
     socket.on("jitsi_call_incoming", handleIncomingCall);
     socket.on("call_offer", handleCallOffer);
     socket.on("call_answer", handleCallAnswer);
@@ -1044,6 +1049,7 @@ export function JitsiCallProvider({ children }: { children: ReactNode }) {
     socket.on("group_call_ended", handleGroupEnded);
 
     return () => {
+      socket.off("connect", resumePending);
       socket.off("jitsi_call_incoming", handleIncomingCall);
       socket.off("call_offer", handleCallOffer);
       socket.off("call_answer", handleCallAnswer);

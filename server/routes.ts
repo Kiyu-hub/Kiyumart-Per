@@ -120,6 +120,7 @@ import { hasSupportFirstResponse, isSupportStaffRole, resolveSupportDisplayName,
 import { canonicalizeOrderStatus } from "./services/orderStateMachine";
 import { getRiderRiskScore, listRiderRiskScores, recordRiderRiskSignal } from "./services/riderRiskEngine";
 import { logSystemActivity } from "./observability";
+import { getPushPublicKey, savePushSubscription, removePushSubscription, sendPushToUser, sendPushToUsers } from "./webPush";
 import { toPublicStore, toPublicStores, toAdminStoreView, resolveAdminStoreViewer } from "./publicStore";
 import { limitBuyerContactForSeller, sellerMaySeeBuyerPhone } from "./buyerContact";
 import { contactInfoMessage, findContactInfo, maskContactInfo } from "@shared/contactFilter";
@@ -16409,6 +16410,36 @@ export async function registerRoutes(app: Express): Promise<Server> {
   
   // Start a call with another user
   // Relay servers for calls (signed-in users only; the provider key stays on the server).
+  // Phone / browser notifications that arrive when KiyuMart is closed.
+  app.get("/api/push/public-key", requireAuth, async (_req: AuthRequest, res) => {
+    const publicKey = await getPushPublicKey();
+    if (!publicKey) return res.status(503).json({ error: "Phone notifications are not available right now." });
+    res.json({ publicKey });
+  });
+
+  app.post("/api/push/subscribe", requireAuth, async (req: AuthRequest, res) => {
+    try {
+      await savePushSubscription(req.user!.id, req.body?.subscription || req.body, String(req.headers["user-agent"] || ""));
+      res.json({ success: true });
+    } catch (error: any) {
+      res.status(400).json({ error: error?.message || "Could not turn on notifications" });
+    }
+  });
+
+  app.post("/api/push/unsubscribe", requireAuth, async (req: AuthRequest, res) => {
+    try {
+      await removePushSubscription(req.user!.id, String(req.body?.endpoint || ""));
+      res.json({ success: true });
+    } catch {
+      res.json({ success: true });
+    }
+  });
+
+  app.post("/api/push/test", requireAuth, async (req: AuthRequest, res) => {
+    const sent = await sendPushToUser(req.user!.id, { title: "Notifications are on", body: "You'll see messages and calls here, even when KiyuMart is closed.", url: "/notifications", tag: "push-test" });
+    res.json({ success: sent > 0, sent });
+  });
+
   app.get("/api/calls/ice-servers", requireAuth, async (_req: AuthRequest, res) => {
     try {
       const { iceServers, relay } = await getIceServers();
@@ -16951,6 +16982,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // Emit to target user
       io.to(targetUserId).emit("new_message", newMessage);
       io.to(req.user!.id).emit("new_message", newMessage);
+      void storage.getUser(targetUserId).then((target) => {
+        const byRole: Record<string, string> = { super_admin: "/admin/messages", admin: "/admin/messages", seller: "/seller/messages", rider: "/rider/messages", agent: "/agent/messages", buyer: "/chat" };
+        return sendPushToUser(targetUserId, { title: "New message from KiyuMart Support", body: String(message || "").slice(0, 200), url: byRole[String(target?.role || "")] || "/notifications", tag: `msg-${req.user!.id}`, kind: "message" });
+      }).catch(() => undefined);
       
       res.json(newMessage);
     } catch (error: any) {
@@ -22846,6 +22881,18 @@ export async function registerRoutes(app: Express): Promise<Server> {
   const RIDER_REASSIGN_GRACE_MS = 90_000;
   const pendingRiderReassign = new Map<string, NodeJS.Timeout>();
 
+  // A call to someone whose app is closed: keep the offer (and the caller's
+  // connection details) for 45 seconds, ring their phone with a notification,
+  // and hand the call over when the app opens.
+  const PENDING_CALL_MS = 45_000;
+  const pendingCalls = new Map<string, { callerId: string; offer: any; at: number; candidates: any[] }>();
+  const pendingCallFor = (targetId: string) => {
+    const p = pendingCalls.get(targetId);
+    if (!p) return null;
+    if (Date.now() - p.at > PENDING_CALL_MS) { pendingCalls.delete(targetId); return null; }
+    return p;
+  };
+
   io.on("connection", (socket) => {
     const userId = socket.data.userId; // From authentication middleware
     const userEmail = socket.data.userEmail;
@@ -23276,13 +23323,22 @@ export async function registerRoutes(app: Express): Promise<Server> {
           console.log(`Call offer (${callType}) from ${caller.name} to ${targetUserId}`);
         }
         const card = await callCard(callerId, String(targetUserId));
-        io.to(targetUserId).emit("call_offer", {
+        const offerPayload = {
           offer,
           callerId,
           callerName: card.name || (caller.role === "super_admin" ? "Support Team" : (caller.name || "User")),
           callerImage: card.image,
           callerLabel: card.label,
           callType
+        };
+        io.to(targetUserId).emit("call_offer", offerPayload);
+        pendingCalls.set(String(targetUserId), { callerId, offer: offerPayload, at: Date.now(), candidates: [] });
+        void sendPushToUser(String(targetUserId), {
+          title: `Incoming ${callType === "video" ? "video" : "voice"} call`,
+          body: `${offerPayload.callerName} is calling you. Tap to answer.`,
+          url: `/?incomingCall=${encodeURIComponent(callerId)}`,
+          tag: `call-${callerId}`,
+          kind: "call",
         });
       } catch (error) {
         console.error("Error handling call offer:", error);
@@ -23290,7 +23346,18 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
     });
 
+    // The app just opened (often from a call notification): hand over a call
+    // that is still ringing.
+    socket.on("call_resume_pending", () => {
+      const me = String(socket.data.userId || "");
+      const p = me ? pendingCallFor(me) : null;
+      if (!p) return;
+      socket.emit("call_offer", p.offer);
+      for (const candidate of p.candidates) socket.emit("ice_candidate", { candidate });
+    });
+
     socket.on("call_answer", ({ answer, targetUserId }) => {
+      pendingCalls.delete(String(socket.data.userId || ""));
       if (SOCKET_VERBOSE_LOGS) {
         console.log(`Call answer from ${socket.data.userId} to ${targetUserId}`);
       }
@@ -23299,6 +23366,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
     socket.on("ice_candidate", ({ candidate, targetUserId }) => {
       io.to(targetUserId).emit("ice_candidate", { candidate });
+      const p = pendingCallFor(String(targetUserId || ""));
+      if (p && p.callerId === socket.data.userId && p.candidates.length < 60) p.candidates.push(candidate);
     });
 
     socket.on("call_end", ({ targetUserId }) => {
@@ -23307,7 +23376,20 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
       if (targetUserId) {
         io.to(targetUserId).emit("call_end");
+        const p = pendingCalls.get(String(targetUserId));
+        if (p && p.callerId === socket.data.userId) {
+          pendingCalls.delete(String(targetUserId));
+          // Replace the ringing notice so the phone stops showing "Incoming call".
+          void sendPushToUser(String(targetUserId), {
+            title: "Missed call",
+            body: `${p.offer?.callerName || "Someone"} tried to call you.`,
+            url: "/notifications",
+            tag: `call-${p.callerId}`,
+            kind: "notice",
+          });
+        }
       }
+      pendingCalls.delete(String(socket.data.userId || ""));
     });
 
     // Group Call Handlers for Multi-Party WebRTC (Super Admin Feature)
@@ -27172,6 +27254,16 @@ Analyze this error and provide a specific fix. Respond with ONLY a valid JSON ob
       };
 
       io.to(`group_chat_${group}`).emit("group_chat_message", payload);
+      void db
+        .select({ id: users.id })
+        .from(users)
+        .where(and(eq(users.isActive, true), inArray(users.role, GROUP_ACCESS[group] as any)))
+        .limit(500)
+        .then((members) => sendPushToUsers(
+          members.map((m) => m.id).filter((id) => id !== req.user!.id),
+          { title: `${sender[0]?.name || "Someone"} in ${group === "staff" ? "Staff chat" : group === "sellers" ? "Seller chat" : "Rider chat"}`, body: message.trim().slice(0, 200), url: group === "staff" ? "/staff-chat" : group === "sellers" ? "/seller-chat" : "/rider-chat", tag: `group-${group}`, kind: "message" },
+        ))
+        .catch(() => undefined);
       res.json(payload);
     } catch (err: any) {
       res.status(500).json({ error: err.message });
