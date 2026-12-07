@@ -15869,7 +15869,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.get("/api/messages/:userId", requireAuth, requireRoleFeature("messages.view"), async (req: AuthRequest, res) => {
+  app.get("/api/messages/:userId", requireAuth, requireRoleFeature("messages.view"), async (req: AuthRequest, res, next) => {
+    // "/api/messages/unread-count" is registered further down; let it through.
+    if (req.params.userId === "unread-count") return next();
     try {
       const permission = await chatPermissionService.canInitiateChat(req.user!.id, req.params.userId);
       if (!permission.allowed) {
@@ -16355,10 +16357,16 @@ export async function registerRoutes(app: Express): Promise<Server> {
         if (String(msg.receiverId) !== agentId) partnerIds.add(String(msg.receiverId));
       }
 
-      // Fetch all sellers and riders; filter to those in partnerIds
-      const [allSellers, allRiders] = await Promise.all([
+      // Fetch all sellers and riders; filter to those in partnerIds.
+      // Team (Super Admin, admins, other agents) is always listed so support
+      // agents can reach the people they work with (owner, 7 Dec 2026).
+      const [allSellers, allRiders, superAdmins, admins, agents, buyers] = await Promise.all([
         storage.getUsersByRole("seller"),
         storage.getUsersByRole("rider"),
+        storage.getUsersByRole("super_admin"),
+        storage.getUsersByRole("admin"),
+        storage.getUsersByRole("agent"),
+        storage.getUsersByRole("buyer"),
       ]);
 
       const toContact = (u: any) => ({
@@ -16373,8 +16381,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
       });
 
       res.json({
+        team: [...superAdmins, ...admins, ...agents]
+          .filter((u: any) => u.isActive !== false && String(u.id) !== agentId)
+          .map((u: any) => ({ ...toContact(u), hasMessaged: true, name: u.role === "super_admin" ? (u.name || "Super Admin") : u.name })),
         sellers: allSellers.filter((u: any) => u.isActive !== false).map(toContact),
         riders: allRiders.filter((u: any) => u.isActive !== false).map(toContact),
+        customers: buyers.filter((u: any) => u.isActive !== false && partnerIds.has(String(u.id))).map(toContact),
       });
     } catch (error: any) {
       sendApiError(res, error);

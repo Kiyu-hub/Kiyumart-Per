@@ -1,5 +1,5 @@
 ﻿import { goBack } from "@/lib/navigation";
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useMemo } from "react";
 import { useLocation } from "wouter";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import DashboardLayout from "@/components/DashboardLayout";
@@ -258,8 +258,20 @@ export default function AdminMessages() {
     };
   }, []);
 
+  // The user-management list leaves out the Super Admin; add the team (Super
+  // Admin, admins, support agents) so staff can always message each other.
+  const { data: teamData } = useQuery<{ team?: UserData[] }>({
+    queryKey: ["/api/agent/contacts", "team"],
+    queryFn: async () => {
+      const res = await fetch("/api/agent/contacts", { credentials: "include" });
+      return res.ok ? res.json() : { team: [] };
+    },
+    enabled: isAuthenticated && (user?.role === "admin" || user?.role === "super_admin"),
+    staleTime: 60000,
+  });
+
   const {
-    data: users = [],
+    data: managedUsers = [],
     isLoading: usersLoading,
     isFetching: usersRefreshing,
     refetch: refetchUsers,
@@ -273,6 +285,12 @@ export default function AdminMessages() {
     refetchInterval: 30000,
     refetchIntervalInBackground: true,
   });
+  const users = useMemo<UserData[]>(() => {
+    const byId = new Map<string, UserData>();
+    for (const u of managedUsers) byId.set(u.id, u);
+    for (const u of teamData?.team || []) if (!byId.has(u.id)) byId.set(u.id, { ...u, username: (u as any).username || u.email });
+    return Array.from(byId.values());
+  }, [managedUsers, teamData]);
 
   const { data: productContext } = useQuery<ProductContextData | null>({
     queryKey: ["/api/products", productIdFilter, "message-context"],
@@ -910,6 +928,8 @@ export default function AdminMessages() {
 
   const filterUsersByRole = (users: UserData[], role: string) => {
     if (role === "all") return users;
+    // "Admins" includes the Super Admin.
+    if (role === "admin") return users.filter(u => u.role === "admin" || u.role === "super_admin");
     return users.filter(u => u.role === role);
   };
 
@@ -943,7 +963,7 @@ export default function AdminMessages() {
 
   const rolesCounts = {
     all: otherUsers.length,
-    admin: otherUsers.filter(u => u.role === "admin").length,
+    admin: otherUsers.filter(u => u.role === "admin" || u.role === "super_admin").length,
     seller: otherUsers.filter(u => u.role === "seller").length,
     buyer: otherUsers.filter(u => u.role === "buyer").length,
     rider: showInternalRiderFeatures ? otherUsers.filter(u => u.role === "rider").length : 0,

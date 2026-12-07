@@ -37,9 +37,13 @@ interface Contact {
 }
 
 interface ContactsData {
+  team?: Contact[];
   sellers: Contact[];
   riders: Contact[];
+  customers?: Contact[];
 }
+
+type Tab = "team" | "sellers" | "customers" | "riders";
 
 interface Message {
   id: string;
@@ -123,7 +127,7 @@ export default function AgentDirectMessages() {
   const [message, setMessage] = useState("");
   const [uploadingAudio, setUploadingAudio] = useState(false);
   const [isPeerTyping, setIsPeerTyping] = useState(false);
-  const [phoneTab, setPhoneTab] = useState<"sellers" | "riders">("sellers");
+  const [phoneTab, setPhoneTab] = useState<Tab>("team");
   const [phoneSearch, setPhoneSearch] = useState("");
   const { isMobile } = useMobileDevice();
   const [, navigate] = useLocation();
@@ -163,10 +167,22 @@ export default function AgentDirectMessages() {
     () => (contactsData?.riders || []).filter((c) => c.hasMessaged),
     [contactsData]
   );
+  const teamContacts = useMemo<Contact[]>(() => contactsData?.team || [], [contactsData]);
+  const customerContacts = useMemo<Contact[]>(() => contactsData?.customers || [], [contactsData]);
   const allContacts = useMemo<Contact[]>(
-    () => [...sellerContacts, ...(showRidersTab ? riderContacts : [])],
-    [sellerContacts, riderContacts, showRidersTab]
+    () => [...teamContacts, ...sellerContacts, ...customerContacts, ...(showRidersTab ? riderContacts : [])],
+    [teamContacts, sellerContacts, customerContacts, riderContacts, showRidersTab]
   );
+  const contactsFor = (tab: Tab) =>
+    tab === "team" ? teamContacts : tab === "customers" ? customerContacts : tab === "riders" ? riderContacts : sellerContacts;
+  const emptyFor = (tab: Tab) =>
+    tab === "team" ? "No team members yet." : tab === "customers" ? "No buyers have sent messages yet." : tab === "riders" ? "No riders have sent messages yet." : "No sellers have sent messages yet.";
+  const tabItems = [
+    { value: "team", label: "Team", count: teamContacts.length },
+    { value: "sellers", label: "Sellers", count: sellerContacts.length },
+    { value: "customers", label: "Buyers", count: customerContacts.length },
+    ...(showRidersTab ? [{ value: "riders", label: "Riders", count: riderContacts.length }] : []),
+  ];
 
   useEffect(() => {
     if (userIdParam && allContacts.length > 0 && !selectedUserId) {
@@ -296,7 +312,7 @@ export default function AgentDirectMessages() {
 
   // "Message" on Customers can open someone who hasn't written yet: look in every contact.
   const selectedContact = allContacts.find((c) => c.id === selectedUserId)
-    || [...(contactsData?.sellers || []), ...(showRidersTab ? contactsData?.riders || [] : [])].find((c) => c.id === selectedUserId)
+    || [...(contactsData?.sellers || []), ...(contactsData?.customers || []), ...(showRidersTab ? contactsData?.riders || [] : [])].find((c) => c.id === selectedUserId)
     || null;
   const deduped = Array.from(new Map(messages.map((m) => [m.id, m])).values());
 
@@ -330,19 +346,16 @@ export default function AgentDirectMessages() {
         </PhoneChat>
       );
     }
-    const tab = showRidersTab ? phoneTab : "sellers";
-    const base = tab === "riders" ? riderContacts : sellerContacts;
+    const tab: Tab = !showRidersTab && phoneTab === "riders" ? "sellers" : phoneTab;
+    const base = contactsFor(tab);
     const q = phoneSearch.trim().toLowerCase();
     const list = q ? base.filter((c) => c.name.toLowerCase().includes(q) || c.email.toLowerCase().includes(q)) : base;
     return (
       <MobileSellerShell title="Direct Messages" testId="m-agent-dm">
-        {showRidersTab && (
-          <Pills items={[{ value: "sellers", label: "Sellers", count: sellerContacts.length }, { value: "riders", label: "Riders", count: riderContacts.length }]}
-            value={tab} onChange={(v) => setPhoneTab(v as "sellers" | "riders")} />
-        )}
+        <Pills items={tabItems} value={tab} onChange={(v) => setPhoneTab(v as Tab)} />
         <PhoneSearch value={phoneSearch} onChange={setPhoneSearch} placeholder="Search" />
         {contactsLoading ? <Spinner /> : list.length === 0 ? (
-          <EmptyState icon={MI.message} title="No messages yet" text={tab === "riders" ? "No riders have sent messages yet." : "No sellers have sent messages yet."} />
+          <EmptyState icon={MI.message} title="No messages yet" text={emptyFor(tab)} />
         ) : (
           <div style={{ padding: "4px 24px 0" }}>
             {list.map((c, i) => (
@@ -456,47 +469,28 @@ export default function AgentDirectMessages() {
               <Loader2 className="h-6 w-6 animate-spin text-primary" />
             </div>
           ) : (
-            <Tabs defaultValue="sellers" className="flex flex-col h-full">
+            <Tabs defaultValue="team" className="flex flex-col h-full">
               <div className="border-b px-3 pt-3">
                 <TabsList className="w-full">
-                  <TabsTrigger value="sellers" className="flex-1 flex items-center justify-center gap-1.5">
-                    <Store className="h-3.5 w-3.5" />
-                    Sellers
-                    {sellerContacts.length > 0 && (
-                      <Badge variant="secondary" className="text-[10px] px-1 py-0 ml-1">{sellerContacts.length}</Badge>
-                    )}
-                  </TabsTrigger>
-                  {showRidersTab && (
-                    <TabsTrigger value="riders" className="flex-1 flex items-center justify-center gap-1.5">
-                      <Bike className="h-3.5 w-3.5" />
-                      Riders
-                      {riderContacts.length > 0 && (
-                        <Badge variant="secondary" className="text-[10px] px-1 py-0 ml-1">{riderContacts.length}</Badge>
-                      )}
+                  {tabItems.map((t) => (
+                    <TabsTrigger key={t.value} value={t.value} className="flex-1 flex items-center justify-center gap-1.5" data-testid={`tab-dm-${t.value}`}>
+                      {t.value === "riders" ? <Bike className="h-3.5 w-3.5" /> : t.value === "sellers" ? <Store className="h-3.5 w-3.5" /> : null}
+                      {t.label}
+                      {t.count > 0 && <Badge variant="secondary" className="text-[10px] px-1 py-0 ml-1">{t.count}</Badge>}
                     </TabsTrigger>
-                  )}
+                  ))}
                 </TabsList>
               </div>
-
-              <TabsContent value="sellers" className="flex flex-col flex-1 min-h-0 mt-0">
-                <ContactList
-                  contacts={sellerContacts}
-                  selectedUserId={selectedUserId}
-                  onSelect={setSelectedUserId}
-                  emptyText="No sellers have sent messages yet."
-                />
-              </TabsContent>
-
-              {showRidersTab && (
-                <TabsContent value="riders" className="flex flex-col flex-1 min-h-0 mt-0">
+              {tabItems.map((t) => (
+                <TabsContent key={t.value} value={t.value} className="flex flex-col flex-1 min-h-0 mt-0">
                   <ContactList
-                    contacts={riderContacts}
+                    contacts={contactsFor(t.value as Tab)}
                     selectedUserId={selectedUserId}
                     onSelect={setSelectedUserId}
-                    emptyText="No riders have sent messages yet."
+                    emptyText={emptyFor(t.value as Tab)}
                   />
                 </TabsContent>
-              )}
+              ))}
             </Tabs>
           )}
         </div>
