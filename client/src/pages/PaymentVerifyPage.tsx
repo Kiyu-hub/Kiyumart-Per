@@ -91,7 +91,7 @@ export default function PaymentVerifyPage() {
         const timer = setTimeout(() => {
           // eslint-disable-next-line no-console
           console.log('PaymentVerifyPage: navigating to success', resolvedOrderId);
-          navigate(`/payment/success?orderId=${resolvedOrderId}`);
+          navigate(`/payment/success?orderId=${encodeURIComponent(resolvedOrderId)}&reference=${encodeURIComponent(reference || "")}`);
         }, 500);
         return () => clearTimeout(timer);
       } else {

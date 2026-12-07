@@ -19,6 +19,7 @@ import { fetchSameOrigin, fetchSameOriginJson, queryClient } from "@/lib/queryCl
 import { usePlatformSettings } from "@/hooks/usePlatformSettings";
 import PaymentStatusScreen from "@/components/mobile/PaymentStatusScreen";
 import { useMobileDevice } from "@/hooks/useMobileDevice";
+import { useAuth } from "@/lib/auth";
 import MobileOrderPlaced from "@/pages/mobile/MobileOrderPlaced";
 
 interface Order {
@@ -41,21 +42,32 @@ export default function PaymentSuccess() {
   const { toast } = useToast();
   const { logo, platformName, contactEmail, contactPhone, isExternalRiderSystemEnabled } = usePlatformSettings();
   const { isMobile } = useMobileDevice();
+  const { isAuthenticated, isLoading: authLoading } = useAuth();
   const cleanupCompletedRef = useRef(false);
   const [generatingPdf, setGeneratingPdf] = useState(false);
-  const orderId =
-    typeof window !== "undefined"
-      ? new URLSearchParams(window.location.search).get("orderId")
-      : null;
+  const searchParams = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
+  const orderId = searchParams?.get("orderId") || null;
+  const reference = searchParams?.get("reference") || null;
 
   const [selectedProductForReview, setSelectedProductForReview] = useState<string | null>(null);
   const [reviewRating, setReviewRating] = useState(5);
   const [reviewComment, setReviewComment] = useState("");
 
   const { data: order, isLoading, isError } = useQuery<Order>({
-    queryKey: [`/api/orders/${orderId}`],
-    queryFn: () => fetchSameOriginJson<Order>(`/api/orders/${orderId}`),
-    enabled: !!orderId,
+    queryKey: [`/api/orders/${orderId}`, isAuthenticated, reference],
+    queryFn: async () => {
+      if (!isAuthenticated && reference) {
+        const result = await fetchSameOriginJson<{ verified: boolean; order?: Order }>(
+          `/api/payments/verify-public/${encodeURIComponent(reference)}`,
+        );
+        if (!result.verified || !result.order) {
+          throw new Error("Payment confirmation is not available yet");
+        }
+        return result.order;
+      }
+      return fetchSameOriginJson<Order>(`/api/orders/${orderId}`);
+    },
+    enabled: !!orderId && !authLoading,
     // Retry generously — the server may still be processing the payment when we land here
     retry: 6,
     retryDelay: 1500,
@@ -85,7 +97,7 @@ export default function PaymentSuccess() {
           selectedSize?: string | null;
         }>
       >(`/api/orders/${orderId}/items`),
-    enabled: !!orderId,
+    enabled: !!orderId && isAuthenticated && !authLoading,
   });
 
   const submitReviewMutation = useMutation({

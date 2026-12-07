@@ -20489,8 +20489,28 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // never the stored transaction (it can hold the payer's email or card details).
       const result: any = await verifyReferenceAndProcess(reference, undefined);
       const { transaction, ...outcome } = result || {};
+      let order: any = null;
+      if (outcome.verified && outcome.orderId) {
+        const storedOrder = await storage.getOrder(outcome.orderId);
+        if (storedOrder) {
+          order = {
+            id: storedOrder.id,
+            orderNumber: storedOrder.orderNumber,
+            total: storedOrder.total,
+            currency: storedOrder.currency,
+            status: "processing",
+            deliveryMethod: storedOrder.deliveryMethod,
+            deliveryAddress: storedOrder.deliveryAddress,
+            createdAt: storedOrder.createdAt,
+            checkoutSessionId: storedOrder.checkoutSessionId,
+            externalDeliveryType: storedOrder.externalDeliveryType,
+            externalDeliveryByBus: storedOrder.externalDeliveryByBus,
+          };
+        }
+      }
       res.json({
         ...outcome,
+        order,
         transaction: transaction ? { status: transaction.status, amount: transaction.amount, currency: transaction.currency, orderId: transaction.orderId } : null,
       });
     } catch (error: any) {

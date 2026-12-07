@@ -14,7 +14,21 @@ test('Guest verify redirects to success page when verified', async ({ page }) =>
   await page.route(`**/api/payments/verify-public/${ref}`, (route) => {
     route.fulfill({
       status: 200,
-      body: JSON.stringify({ verified: true, orderId: 'order-guest-1', transaction: { id: 'tx-1', orderId: 'order-guest-1', amount: '100.00', status: 'completed' } }),
+      body: JSON.stringify({
+        verified: true,
+        orderId: 'order-guest-1',
+        order: {
+          id: 'order-guest-1',
+          orderNumber: 'KM-001',
+          total: '100.00',
+          currency: 'GHS',
+          status: 'processing',
+          deliveryMethod: 'rider',
+          deliveryAddress: 'Accra',
+          createdAt: new Date().toISOString(),
+        },
+        transaction: { id: 'tx-1', orderId: 'order-guest-1', amount: '100.00', status: 'completed' }
+      }),
       headers: { 'Content-Type': 'application/json' }
     });
   });
@@ -22,9 +36,10 @@ test('Guest verify redirects to success page when verified', async ({ page }) =>
   await page.goto(`/payment/verify?reference=${ref}`);
 
   // Should navigate to success page with orderId
-  await page.waitForURL('**/payment/success?orderId=order-guest-1', { timeout: 10000 });
+  await page.waitForURL('**/payment/success?orderId=order-guest-1&reference=guest-mock-ref', { timeout: 10000 });
   const url = page.url();
   expect(url).toContain('/payment/success?orderId=order-guest-1');
+  await expect(page).toHaveURL(/\/payment\/success\?orderId=order-guest-1&reference=guest-mock-ref/);
 });
 
 test('Guest verify redirects to failure page when verification fails', async ({ page }) => {
