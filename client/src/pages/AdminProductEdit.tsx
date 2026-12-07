@@ -47,7 +47,7 @@ const productFormSchema = insertProductSchema.extend({
   price: z.string().min(1, "Price is required"),
   costPrice: z.string().optional(),
   stock: z.number().min(0, "Stock must be 0 or greater"),
-  images: z.array(z.string().url()).min(5, "Exactly 5 product images are required").max(5, "Maximum 5 images allowed"),
+  images: z.array(z.string().url()).min(3, "Add at least 3 product photos").max(8, "Maximum 8 photos"),
   video: z.string().url("Product video is required").min(1, "Product video is required"),
 });
 
@@ -121,7 +121,7 @@ export default function AdminProductEdit() {
   }, [product, form]);
 
   // Photos and video live outside the form fields; keep the form's copy in step
-  // so its checks (5 photos, a video) see them. Without this the form could never be sent.
+  // so its checks (3 photos, a video) see them. Without this the form could never be sent.
   useEffect(() => {
     form.setValue("images", imageUrls, { shouldValidate: form.formState.isSubmitted });
     form.setValue("video", videoUrl, { shouldValidate: form.formState.isSubmitted });
@@ -162,10 +162,10 @@ export default function AdminProductEdit() {
   });
 
   const onSubmit = (data: ProductFormData) => {
-    if (imageUrls.length < 5) {
+    if (imageUrls.length < 3) {
       toast({
         title: "Error",
-        description: "Exactly 5 product images are required",
+        description: "Add at least 3 product photos. More are optional.",
         variant: "destructive",
       });
       return;
@@ -344,7 +344,7 @@ export default function AdminProductEdit() {
 
             <Card>
               <CardHeader>
-                <CardTitle>Product Images</CardTitle>
+                <CardTitle>Product photos <span className="text-sm font-normal text-muted-foreground">(3 needed, up to 8)</span></CardTitle>
               </CardHeader>
               <CardContent className="space-y-4">
                 <div>
@@ -352,7 +352,7 @@ export default function AdminProductEdit() {
                     id="product-image"
                     label="Add Product Image"
                     value=""
-                    onChange={addImageUrl}
+                    onChange={(url: string) => { if (imageUrls.length < 8) addImageUrl(url); }}
                     accept="image"
                     placeholder="https://example.com/image.jpg"
                     description="Upload product images (max 10MB each)"
@@ -384,7 +384,7 @@ export default function AdminProductEdit() {
                 )}
 
                 {imageUrls.length === 0 && (
-                  <p className="text-sm text-destructive">At least one product image is required</p>
+                  <p className="text-sm text-destructive">Add at least 3 photos</p>
                 )}
               </CardContent>
             </Card>

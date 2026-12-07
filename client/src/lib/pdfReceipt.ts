@@ -156,7 +156,7 @@ export async function generateBrandedReceiptPdf(input: PdfReceiptInput): Promise
   if (typeof input.deliveryFee === "number" && input.deliveryFee > 0)
     writeRow("Delivery Fee", input.deliveryFee);
   if (typeof input.processingFee === "number" && input.processingFee > 0)
-    writeRow("Processing Fee", input.processingFee);
+    writeRow("Paystack (charges)", input.processingFee);
   if (typeof input.couponDiscount === "number" && input.couponDiscount > 0)
     writeRow("Coupon Discount", -input.couponDiscount);
 

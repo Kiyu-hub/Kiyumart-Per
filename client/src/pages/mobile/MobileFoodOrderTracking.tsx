@@ -395,7 +395,7 @@ export default function MobileFoodOrderTracking() {
         <Row label="Subtotal" value={money(order.subtotal)} txt={txt} muted={muted} />
         <Row label="Delivery fee" value={money(order.deliveryFee)} txt={txt} muted={muted} />
         {parseFloat(String(order.processingFee || 0)) > 0 && (
-          <Row label="Processing fee" value={money(order.processingFee)} txt={txt} muted={muted} />
+          <Row label="Paystack (charges)" value={money(order.processingFee)} txt={txt} muted={muted} />
         )}
         {parseFloat(String(order.couponDiscount || 0)) > 0 && (
           <Row label="Discount" value={`- ${money(order.couponDiscount)}`} txt={TEAL} muted={muted} />

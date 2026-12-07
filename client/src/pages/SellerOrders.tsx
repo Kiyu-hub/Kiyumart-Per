@@ -797,7 +797,7 @@ export default function SellerOrders() {
             {row("Items", formatPrice(subtotal))}
             {coupon > 0 && row("Coupon", `−${formatPrice(coupon)}`)}
             {row("Delivery", deliveryFee > 0 ? formatPrice(deliveryFee) : "Free")}
-            {processingFee > 0 && row("Processing fee", formatPrice(processingFee))}
+            {processingFee > 0 && row("Paystack (charges)", formatPrice(processingFee))}
             <div style={{ borderTop: `1px solid ${p.line}`, marginTop: 6, paddingTop: 6 }}>{row("Total", formatPrice(Number(o.total) || 0), true)}</div>
           </div>
 
@@ -1295,7 +1295,7 @@ export default function SellerOrders() {
                     <span>{formatPrice(deliveryFee)}</span>
                   </div>
                   <div className="flex justify-between text-sm">
-                    <span className="text-muted-foreground">Processing Fee</span>
+                    <span className="text-muted-foreground">Paystack (charges)</span>
                     <span>{formatPrice(processingFee)}</span>
                   </div>
                   <div className="flex justify-between border-t pt-2 font-semibold">

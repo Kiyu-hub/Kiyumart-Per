@@ -187,7 +187,7 @@ function Detail({ id }: { id: string }) {
           <div className="px-6 pt-2">
             <Row k="Piece price" v={ghs(o.quotePrice)} />
             <Row k="Delivery" v={Number(o.quoteDeliveryFee || 0) > 0 ? ghs(o.quoteDeliveryFee) : "Included"} />
-            <Row k="Payment fee" v={ghs(o.processingFee)} />
+            <Row k="Paystack (charges)" v={ghs(o.processingFee)} />
             <Row k="Total" v={<b>{ghs(o.payTotal)}</b>} last />
           </div>
           <div className="flex gap-2.5 px-6 pt-3">

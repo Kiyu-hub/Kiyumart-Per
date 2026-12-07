@@ -252,7 +252,7 @@ export default function EReceipt() {
           <Card className="p-4 space-y-2">
             <div className="flex justify-between text-sm"><span className="text-muted-foreground">Subtotal</span><span className="font-medium">{formatPrice(data.financial.subtotal || 0)}</span></div>
             <div className="flex justify-between text-sm"><span className="text-muted-foreground">Delivery Fee</span><span className="font-medium">{formatPrice(data.financial.deliveryFee || 0)}</span></div>
-            <div className="flex justify-between text-sm"><span className="text-muted-foreground">Processing Fee</span><span className="font-medium">{formatPrice(data.financial.processingFee || 0)}</span></div>
+            <div className="flex justify-between text-sm"><span className="text-muted-foreground">Paystack (charges)</span><span className="font-medium">{formatPrice(data.financial.processingFee || 0)}</span></div>
             <div className="flex justify-between text-sm"><span className="text-muted-foreground">Coupon Discount</span><span className="font-medium">{formatPrice(data.financial.couponDiscount || 0)}</span></div>
             <Separator />
             <div className="flex justify-between text-base font-bold"><span>Total</span><span className="text-primary">{formatPrice(data.financial.total || 0)}</span></div>

@@ -2069,7 +2069,7 @@ export default function CheckoutConnected() {
                     </div>
                   ))}
                   <div className="flex justify-between">
-                    <span className="text-muted-foreground">Processing Fee (Paystack {processingFeePercent.toFixed(2)}%)</span>
+                    <span className="text-muted-foreground">Paystack (charges)</span>
                     <span data-testid="text-checkout-processing">{formatPrice(processingFee)}</span>
                   </div>
                   <Separator />

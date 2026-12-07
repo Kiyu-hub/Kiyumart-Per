@@ -1,3 +1,4 @@
+import PromotionPreview from "@/components/PromotionPreview";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMobileDevice } from "@/hooks/useMobileDevice";
 import { MobileSellerShell, SectionLabel, StatusBadge, PrimaryButton, Spinner, Ico, MTEAL, sellerPalette, type BadgeTone } from "@/components/mobile/MobileSellerShell";
@@ -663,6 +664,9 @@ export default function SellerPromotions() {
 
           {fieldLabel("Where it shows")}
           {seg([["homepage", "Featured section"], ["banner", "Spotlight banner"]], displaySection, (v) => setDisplaySection(v as "homepage" | "banner"))}
+          <div style={{ marginTop: 14 }}>
+            <PromotionPreview type={type} displaySection={displaySection} store={myStore} product={myProducts.find((x) => String(x.id) === selectedProductId)} />
+          </div>
 
           {fieldLabel("How long", "· prices set by KiyuMart")}
           {pricingLoading ? <Spinner /> : durationOptions.length === 0 ? (
@@ -849,15 +853,18 @@ export default function SellerPromotions() {
                 <Select value={displaySection} onValueChange={(v) => setDisplaySection(v as "homepage" | "banner")}>
                   <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="homepage">Featured Section (Homepage grid)</SelectItem>
+                    <SelectItem value="homepage">Featured Section (Sponsored row)</SelectItem>
                     <SelectItem value="banner">Spotlight Banner (Top carousel)</SelectItem>
                   </SelectContent>
                 </Select>
                 <p className="text-xs text-muted-foreground">
                   {displaySection === "homepage"
-                    ? "Appears in the featured items grid."
-                    : "Full-width banner in the top carousel — maximum visibility."}
+                    ? "Appears in the Sponsored row on the home page."
+                    : "Full-width banner in the top carousel, for maximum visibility."}
                 </p>
+                <div className="pt-2">
+                  <PromotionPreview type={type} displaySection={displaySection} store={myStore} product={myProducts.find((x) => String(x.id) === selectedProductId)} />
+                </div>
               </div>
 
               <div className="space-y-2 md:col-span-2">

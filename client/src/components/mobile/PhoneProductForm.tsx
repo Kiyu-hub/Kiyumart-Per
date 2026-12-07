@@ -1,6 +1,6 @@
 /**
  * Add / edit product on phones (approved design, 6 Dec 2026). Same rules as
- * desktop: 5 photos and a video are required; admins pick the seller.
+ * desktop: 3 photos (up to 8) and a video are required; admins pick the seller.
  */
 import ProductVideoField from "@/components/ProductVideoField";
 import { useState } from "react";
@@ -54,7 +54,7 @@ export function PhoneProductForm({ title, form, images, setImages, video, setVid
   };
   return (
     <MobileSellerShell title={title} testId="m-admin-product-form" back={onCancel}>
-      <SectionLabel>Photos · {images.length} of 5</SectionLabel>
+      <SectionLabel>Photos · {images.length} (3 needed, up to 8)</SectionLabel>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 10, padding: "0 24px" }}>
         {images.map((u, i) => (
           <div key={u + i} style={{ position: "relative", width: 76, height: 76 }}>
@@ -63,14 +63,14 @@ export function PhoneProductForm({ title, form, images, setImages, video, setVid
               style={{ position: "absolute", top: -6, right: -6, width: 22, height: 22, borderRadius: 11, border: "none", background: "#B3261E", color: "#fff", fontSize: 13, cursor: "pointer" }}>×</button>
           </div>
         ))}
-        {images.length < 5 && (
+        {images.length < 8 && (
           <label style={{ width: 76, height: 76, borderRadius: 12, border: `1px dashed ${p.line}`, display: "grid", placeItems: "center", cursor: "pointer" }}>
             {busy === "image" ? <span style={{ fontSize: 11, color: p.soft }}>Uploading</span> : <Ico d={MI.image} color={p.faint} />}
             <input type="file" accept="image/*" style={{ display: "none" }} disabled={!!busy} onChange={(e) => void up("image", e.target.files?.[0])} />
           </label>
         )}
       </div>
-      <div style={{ padding: "6px 24px 0", fontSize: 12.5, color: images.length < 5 ? "#B25E00" : p.faint }}>{images.length < 5 ? `Add ${5 - images.length} more photo${5 - images.length === 1 ? "" : "s"}. Five are needed.` : "All five photos added."}</div>
+      <div style={{ padding: "6px 24px 0", fontSize: 12.5, color: images.length < 3 ? "#B25E00" : p.faint }}>{images.length < 3 ? `Add ${3 - images.length} more photo${3 - images.length === 1 ? "" : "s"}. Three are needed.` : images.length < 8 ? "Enough photos. You can add more if you like." : "That's the most photos (8)."}</div>
       <div style={{ padding: "18px 24px 0" }}>
         <ProductVideoField value={video} onChange={setVideo} required testId="m-product-video" />
       </div>

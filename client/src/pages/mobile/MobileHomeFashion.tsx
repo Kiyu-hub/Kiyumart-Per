@@ -719,12 +719,15 @@ export function MobileHomeFashion({
                 />
               </div>
             ) : (
-              <button key={p.id} type="button" onClick={() => navigate(p.ctaUrl || `/sellers/${p.store.id}`)}
-                style={{ flex: 'none', width: 220, border: 'none', padding: 0, background: 'transparent', textAlign: 'left', cursor: 'pointer', color: 'inherit', fontFamily: 'inherit' }}>
-                <div style={{ width: 220, height: 124, borderRadius: 16, overflow: 'hidden', background: 'var(--msh, #E8E8ED)', position: 'relative' }}>
+              <button key={p.id} type="button" onClick={() => navigate(p.ctaUrl || `/sellers/${p.store.primarySellerId || p.store.id}`)} data-testid={`m-sponsored-shop-${p.store.id}`}
+                style={{ flex: 'none', width: 152, border: 'none', padding: 0, background: 'transparent', textAlign: 'left', cursor: 'pointer', color: 'inherit', fontFamily: 'inherit' }}>
+                {/* Same size as a product card (owner, 7 Dec 2026). */}
+                <div style={{ position: 'relative', aspectRatio: '3 / 4', borderRadius: 14, overflow: 'hidden', background: 'var(--msh, #E8E8ED)' }}>
                   {(p.imageUrl || p.store.banner || p.store.logo) && <img src={p.imageUrl || p.store.banner || p.store.logo} alt="" loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />}
+                  {p.store.logo && (p.imageUrl || p.store.banner) && <img src={p.store.logo} alt="" style={{ position: 'absolute', left: 8, bottom: 8, width: 34, height: 34, borderRadius: 17, border: '2px solid #fff', objectFit: 'cover' }} />}
                 </div>
-                <div style={{ fontSize: 14, fontWeight: 600, marginTop: 8, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.title || p.store.name}</div>
+                <div style={{ fontSize: 11, letterSpacing: 0.4, textTransform: 'uppercase', opacity: 0.55, marginTop: 8 }}>Sponsored</div>
+                <div style={{ fontSize: 14, fontWeight: 600, marginTop: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.title || p.store.name}</div>
                 <div style={{ fontSize: 12.5, opacity: 0.6, marginTop: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.description || 'Visit the shop'}</div>
               </button>
             ))}

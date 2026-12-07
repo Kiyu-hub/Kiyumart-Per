@@ -109,8 +109,10 @@ export default function HomeConnected() {
   });
 
   // Determine sidebar display logic based on promotion count
-  const hasExactlyOnePromotion = allPromotions.length === 1;
-  const hasMultiplePromotions = allPromotions.length > 1;
+  // Same as the phone home: every homepage promotion shows in the "Sponsored"
+  // row (product-sized cards), never as a lone sidebar ad (owner, 7 Dec 2026).
+  const hasExactlyOnePromotion = false;
+  const hasMultiplePromotions = allPromotions.length > 0;
   const singlePromotion = hasExactlyOnePromotion ? allPromotions[0] : null;
 
   // Sidebar content stacking: both promo + ad can coexist (matching MultiVendorHome)

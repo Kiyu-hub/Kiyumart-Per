@@ -790,7 +790,7 @@ export default function SocialProductPage() {
               </div>
               {paymentSummary.processingFee > 0 && (
                 <div className="flex justify-between">
-                  <span className="text-muted-foreground">Processing fee</span>
+                  <span className="text-muted-foreground">Paystack (charges)</span>
                   <span className="font-semibold">GHS {paymentSummary.processingFee.toFixed(2)}</span>
                 </div>
               )}

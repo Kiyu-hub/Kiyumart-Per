@@ -2496,7 +2496,7 @@ function VariantForm({ variant, isEditing = false, allowSharedStockOption = fals
       normalizedSizes.map((size) => [size, Math.max(0, parseInt(String(formData.sizeStocks[size] ?? 0), 10) || 0)]),
     );
 
-    if (!normalizedColor || normalizedSizes.length === 0 || formData.images.length < 3 || formData.images.length > 5) {
+    if (!normalizedColor || normalizedSizes.length === 0 || formData.images.length < 1 || formData.images.length > 5) {
       return;
     }
     onSubmit({
@@ -2648,7 +2648,7 @@ function VariantForm({ variant, isEditing = false, allowSharedStockOption = fals
         onChange={(images) => setFormData((prev) => ({ ...prev, images }))}
         maxImages={5}
         required={true}
-        description="Add 3-5 images for this variant using URL, Upload, or Library."
+        description="Add 1 to 5 photos of this colour (more are optional)."
       />
 
       {formData.perSizeStock ? (
@@ -2710,7 +2710,7 @@ function VariantForm({ variant, isEditing = false, allowSharedStockOption = fals
             isSubmitting ||
             !String(formData.color || "").trim() ||
             !hasAnySizeSelected ||
-            formData.images.length < 3 ||
+            formData.images.length < 1 ||
             formData.images.length > 5
           }
         >

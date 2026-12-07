@@ -331,7 +331,7 @@ export default function MobileOrderTracking() {
         {row("Items", formatPrice(money(order.subtotal)))}
         {coupon > 0 && row(order.couponCode ? `Shop coupon (${order.couponCode})` : "Shop coupon", `−${formatPrice(coupon)}`, { color: SUB_TEAL })}
         {fee > 0 && row("Delivery", formatPrice(fee))}
-        {money(order.processingFee) > 0 && row("Charges (Paystack)", formatPrice(money(order.processingFee)))}
+        {money(order.processingFee) > 0 && row("Paystack (charges)", formatPrice(money(order.processingFee)))}
         <div style={{ borderTop: `1px solid ${c.line}`, marginTop: 6, paddingTop: 6 }} />
         {row("Paid", formatPrice(money(order.total)), { bold: true })}
       </div>
