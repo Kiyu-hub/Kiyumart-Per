@@ -1233,6 +1233,20 @@ export class DbStorage implements IStorage {
     return otp;
   }
 
+  async getLatestEmailOtp(email: string) {
+    const [otp] = await db
+      .select()
+      .from(emailOtpVerifications)
+      .where(and(eq(emailOtpVerifications.email, email.toLowerCase()), eq(emailOtpVerifications.used, false), gt(emailOtpVerifications.expiresAt, new Date())))
+      .orderBy(desc(emailOtpVerifications.createdAt))
+      .limit(1);
+    return otp || null;
+  }
+
+  async deleteEmailOtps(email: string) {
+    await db.delete(emailOtpVerifications).where(eq(emailOtpVerifications.email, email.toLowerCase()));
+  }
+
   async getValidEmailOtp(email: string, code: string) {
     const [otp] = await db
       .select()

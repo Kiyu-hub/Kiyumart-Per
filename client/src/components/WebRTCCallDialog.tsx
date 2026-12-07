@@ -49,6 +49,9 @@ interface WebRTCCallDialogProps {
   remoteParticipants?: RemoteParticipantTile[];
   callType: "voice" | "video";
   callerName?: string;
+  /** The other person's photo and label (e.g. "Your rider", "KiyuMart support"). Never a number. */
+  peerImage?: string | null;
+  peerLabel?: string | null;
   incomingCall: { callerName: string; callType: "voice" | "video"; isGroup?: boolean } | null;
   isConnecting: boolean;
   onAccept: () => void;
@@ -67,6 +70,21 @@ const SUPPORTS_TRACK_PROCESSOR =
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   typeof (window as any).MediaStreamTrackGenerator === "function";
 
+/** Large round photo, or initials when there is no photo (Bolt/Yango call style). */
+function PeerAvatar({ name, image, ringing }: { name?: string; image?: string | null; ringing?: boolean }) {
+  const initials = String(name || "?").trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() || "").join("") || "?";
+  return (
+    <div className="relative mx-auto h-28 w-28">
+      {ringing && <span className="absolute inset-0 animate-ping rounded-full bg-white/15" aria-hidden />}
+      {image ? (
+        <img src={image} alt="" className="relative h-28 w-28 rounded-full object-cover ring-4 ring-white/15" />
+      ) : (
+        <span className="relative grid h-28 w-28 place-items-center rounded-full bg-white/10 text-4xl font-semibold ring-4 ring-white/15">{initials}</span>
+      )}
+    </div>
+  );
+}
+
 const formatDuration = (seconds: number) => {
   const m = Math.floor(seconds / 60).toString().padStart(2, "0");
   const s = (seconds % 60).toString().padStart(2, "0");
@@ -80,6 +98,8 @@ export function WebRTCCallDialog({
   remoteParticipants = [],
   callType,
   callerName,
+  peerImage,
+  peerLabel,
   incomingCall,
   isConnecting,
   onAccept,
@@ -210,58 +230,38 @@ export function WebRTCCallDialog({
 
   if (!isOpen) return null;
 
-  // ─── Incoming-call ring screen ────────────────────────────────────────────
+  // ─── Incoming-call ring screen (Bolt/Yango style: photo, name, label) ─────
   if (incomingCall && !localStream) {
+    const kind = incomingCall.callType === "video" ? "video" : "voice";
     return (
-      <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/80 backdrop-blur-sm px-4">
-        <div className="w-full max-w-sm rounded-3xl bg-card border shadow-2xl p-8 text-center space-y-7">
-          <div className="mx-auto w-24 h-24 rounded-full bg-primary/10 border-[3px] border-primary flex items-center justify-center">
-            {incomingCall.callType === "video" ? (
-              <Video className="h-10 w-10 text-primary animate-pulse" />
-            ) : (
-              <Phone className="h-10 w-10 text-primary animate-pulse" />
-            )}
-          </div>
-          <div>
-            <p className="text-xs uppercase tracking-wide text-muted-foreground">
-              Incoming {incomingCall.isGroup ? "group " : ""}{incomingCall.callType} call
-            </p>
-            <h2 className="mt-1 text-2xl font-bold tracking-tight">{incomingCall.callerName}</h2>
-            {incomingCall.isGroup && (
-              <p className="mt-1 text-xs text-muted-foreground">
-                You've been added to a group call.
-              </p>
-            )}
-          </div>
-          <div className="flex items-center justify-center gap-10">
+      <div className="fixed inset-0 z-[9999] flex flex-col items-center justify-between bg-gradient-to-b from-[#003D36] to-[#001412] px-6 text-white"
+        style={{ paddingTop: "max(48px, env(safe-area-inset-top))", paddingBottom: "max(40px, env(safe-area-inset-bottom))" }} data-testid="call-incoming">
+        <p className="flex items-center gap-1.5 text-sm text-white/75">
+          {kind === "video" ? <Video className="h-4 w-4" /> : <Phone className="h-4 w-4" />}
+          KiyuMart {incomingCall.isGroup ? "group " : ""}{kind} call
+        </p>
+        <div className="text-center">
+          <PeerAvatar name={incomingCall.callerName} image={peerImage} ringing />
+          <h2 className="mt-6 text-[28px] font-bold leading-tight" data-testid="call-incoming-name">{incomingCall.callerName}</h2>
+          {peerLabel && <p className="mt-1 text-base text-white/75">{peerLabel}</p>}
+          <p className="mt-3 text-sm text-white/60">{incomingCall.isGroup ? "You've been added to a group call." : "is calling you"}</p>
+        </div>
+        <div className="w-full max-w-xs">
+          <div className="flex items-start justify-between">
             <div className="flex flex-col items-center gap-2">
-              <Button
-                variant="destructive"
-                size="icon"
-                className="h-16 w-16 rounded-full shadow-lg"
-                onClick={onReject}
-                data-testid="call-reject"
-              >
-                <PhoneOff className="h-7 w-7" />
-              </Button>
-              <span className="text-xs text-muted-foreground">Decline</span>
+              <button type="button" onClick={onReject} data-testid="call-reject" aria-label="Decline"
+                className="grid h-[72px] w-[72px] place-items-center rounded-full bg-red-600 shadow-lg active:scale-95"><PhoneOff className="h-8 w-8" /></button>
+              <span className="text-sm text-white/80">Decline</span>
             </div>
             <div className="flex flex-col items-center gap-2">
-              <Button
-                size="icon"
-                className="h-16 w-16 rounded-full bg-green-500 hover:bg-green-600 shadow-lg"
-                onClick={onAccept}
-                data-testid="call-accept"
-              >
-                {incomingCall.callType === "video" ? (
-                  <Video className="h-7 w-7" />
-                ) : (
-                  <Phone className="h-7 w-7" />
-                )}
-              </Button>
-              <span className="text-xs text-muted-foreground">Accept</span>
+              <button type="button" onClick={onAccept} data-testid="call-accept" aria-label="Answer"
+                className="grid h-[72px] w-[72px] place-items-center rounded-full bg-green-500 shadow-lg active:scale-95">
+                {kind === "video" ? <Video className="h-8 w-8" /> : <Phone className="h-8 w-8" />}
+              </button>
+              <span className="text-sm text-white/80">Answer</span>
             </div>
           </div>
+          <p className="mt-8 text-center text-xs text-white/50">Free over the internet. Phone numbers stay private.</p>
         </div>
       </div>
     );
@@ -308,22 +308,18 @@ export function WebRTCCallDialog({
             className="absolute inset-0 w-full h-full object-cover"
           />
         ) : (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-5 bg-gradient-to-b from-zinc-900 to-black">
-            <div className="w-28 h-28 rounded-full bg-zinc-800 ring-2 ring-white/10 flex items-center justify-center">
-              {callType === "video" ? (
-                <Video className="h-12 w-12 text-zinc-400" />
-              ) : (
-                <Phone className="h-12 w-12 text-zinc-400" />
-              )}
-            </div>
-            {callerName && <p className="text-xl font-semibold">{callerName}</p>}
-            {isConnecting ? (
-              <span className="inline-flex items-center gap-2 text-sm text-zinc-400">
-                <Loader2 className="h-4 w-4 animate-spin" /> Connecting…
-              </span>
-            ) : !remoteStream ? (
-              <span className="text-sm text-zinc-400">Waiting for other party…</span>
-            ) : null}
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-gradient-to-b from-[#003D36] to-[#001412] px-6 text-center" data-testid="call-voice-screen">
+            <PeerAvatar name={callerName} image={peerImage} ringing={!remoteStream} />
+            {callerName && <p className="mt-5 text-[26px] font-bold leading-tight">{callerName}</p>}
+            {peerLabel && <p className="text-base text-white/75">{peerLabel}</p>}
+            <p className="mt-2 text-base text-white/80" data-testid="call-status">
+              {remoteStream && !isConnecting
+                ? formatDuration(callDuration)
+                : isConnecting
+                  ? "Calling…"
+                  : "Ringing…"}
+            </p>
+            <p className="absolute bottom-6 left-0 right-0 text-xs text-white/45">KiyuMart {callType === "video" ? "video" : "voice"} call · phone numbers stay private</p>
           </div>
         )}
 
@@ -361,7 +357,7 @@ export function WebRTCCallDialog({
           className="absolute left-0 right-0 top-0 flex items-start justify-between gap-3 px-4 pt-3"
           style={{ paddingTop: "max(0.75rem, env(safe-area-inset-top))" }}
         >
-          <div className="rounded-full bg-black/50 backdrop-blur-md px-3 py-1.5 max-w-[60%]">
+          <div className={`rounded-full bg-black/50 backdrop-blur-md px-3 py-1.5 max-w-[60%] ${!isGroup && !(callType === "video" && remoteStream && !isConnecting) ? "invisible" : ""}`}>
             <p className="text-sm font-semibold leading-tight truncate" data-testid="call-name">
               {callerName || "Call"}
             </p>

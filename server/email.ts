@@ -181,22 +181,66 @@ async function sendViaSmtp(payload: EmailPayload) {
  * HTTP providers are preferred because platforms like Render block outbound
  * SMTP ports, which otherwise makes every OTP / reset email time out.
  */
+/** Last outcome, shown on the admin Platform health page (no secrets). */
+export const emailStatus: { lastSuccessAt: string | null; lastProvider: string | null; lastError: string | null; lastErrorAt: string | null } = {
+  lastSuccessAt: null, lastProvider: null, lastError: null, lastErrorAt: null,
+};
+
+/** Which email services are set up (names only). */
+export async function configuredEmailProviders() {
+  const settings = await storage.getPlatformSettings().catch(() => null as any);
+  const list: string[] = [];
+  if (String(process.env.BREVO_API_KEY || "").trim()) list.push("brevo");
+  if (String(process.env.RESEND_API_KEY || "").trim()) list.push("resend");
+  if (String(settings?.smtpHost || process.env.SMTP_HOST || "").trim()) list.push("smtp");
+  return list;
+}
+
+/**
+ * Sends an email, trying every configured provider in turn until one works:
+ *   1. Brevo   (BREVO_API_KEY)   — HTTPS, works behind SMTP-blocked hosts
+ *   2. Resend  (RESEND_API_KEY)  — HTTPS, requires verified domain
+ *   3. SMTP    (SMTP_* / DB)     — fallback for local dev / SMTP-allowed hosts
+ *
+ * HTTP providers are preferred because platforms like Render block outbound
+ * SMTP ports. One failing provider no longer stops the email: the next is tried.
+ */
 export async function sendEmail(payload: EmailPayload) {
   const settings = await storage.getPlatformSettings().catch(() => null as any);
   const { fromName, fromEmail } = resolveSender(settings);
 
   const brevoKey = String(process.env.BREVO_API_KEY || "").trim();
   const resendKey = String(process.env.RESEND_API_KEY || "").trim();
+  const attempts: Array<[string, () => Promise<{ provider: string; messageId?: string }>]> = [];
+  if (brevoKey && fromEmail) attempts.push(["brevo", () => sendViaBrevo(brevoKey, payload, fromName, fromEmail)]);
+  if (resendKey && fromEmail) attempts.push(["resend", () => sendViaResend(resendKey, payload, fromName, fromEmail)]);
+  if (String(settings?.smtpHost || process.env.SMTP_HOST || "").trim()) attempts.push(["smtp", () => sendViaSmtp(payload)]);
 
-  if (brevoKey) {
-    if (!fromEmail) throw new Error("Email sender address is not configured (set SMTP_FROM_EMAIL)");
-    return sendViaBrevo(brevoKey, payload, fromName, fromEmail);
+  if (attempts.length === 0) {
+    const reason = (brevoKey || resendKey) && !fromEmail
+      ? "Email sender address is not configured (set SMTP_FROM_EMAIL)"
+      : "No email service is configured (set BREVO_API_KEY, RESEND_API_KEY or SMTP_*)";
+    emailStatus.lastError = reason; emailStatus.lastErrorAt = new Date().toISOString();
+    throw new Error(reason);
   }
-  if (resendKey) {
-    if (!fromEmail) throw new Error("Email sender address is not configured (set SMTP_FROM_EMAIL)");
-    return sendViaResend(resendKey, payload, fromName, fromEmail);
+
+  const errors: string[] = [];
+  for (const [name, run] of attempts) {
+    try {
+      const result = await run();
+      emailStatus.lastSuccessAt = new Date().toISOString();
+      emailStatus.lastProvider = name;
+      if (errors.length) console.warn(`[email] sent via ${name} after: ${errors.join(" | ")}`);
+      return result;
+    } catch (e: any) {
+      const msg = String(e?.message || e).replace(/(api[-_]?key|pass(word)?)[^,;\s]*/gi, "$1:***").slice(0, 240);
+      errors.push(`${name}: ${msg}`);
+      console.error(`[email] ${name} failed:`, msg);
+    }
   }
-  return sendViaSmtp(payload);
+  emailStatus.lastError = errors.join(" | ");
+  emailStatus.lastErrorAt = new Date().toISOString();
+  throw new Error(`All email services failed: ${emailStatus.lastError}`);
 }
 
 export async function sendPasswordResetEmail(params: {

@@ -324,7 +324,7 @@ export default function MobileCheckout({
           </button>
         );
         return (
-          <div role="dialog" aria-modal="true" aria-label={`How ${group.name}'s parcel reaches you`} onClick={() => setSheetFor(null)} style={{ position: "fixed", inset: 0, zIndex: 300, background: "rgba(0,0,0,0.4)", display: "flex", alignItems: "flex-end" }}>
+          <div role="dialog" data-fullscreen="" aria-modal="true" aria-label={`How ${group.name}'s parcel reaches you`} onClick={() => setSheetFor(null)} style={{ position: "fixed", inset: 0, zIndex: 300, background: "rgba(0,0,0,0.4)", display: "flex", alignItems: "flex-end" }}>
             <div onClick={(e) => e.stopPropagation()} style={{ width: "100%", maxHeight: "85dvh", overflowY: "auto", background: c.bg, borderRadius: "20px 20px 0 0", padding: "8px 24px calc(24px + env(safe-area-inset-bottom))", fontFamily: SUB_F, color: c.ink }}>
               <div style={{ width: 36, height: 4, borderRadius: 2, background: c.border, margin: "4px auto 12px" }} />
               <div style={{ fontSize: 17, fontWeight: 700 }}>How should {group.name}'s parcel reach you?</div>

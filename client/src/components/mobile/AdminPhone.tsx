@@ -134,7 +134,7 @@ export function Sheet({ open, onClose, title, children }: { open: boolean; onClo
   return (
     <>
       <div onClick={onClose} aria-hidden="true" style={{ position: "fixed", inset: 0, zIndex: 10010, background: "rgba(0,0,0,.42)" }} />
-      <div role="dialog" aria-modal="true" style={{ position: "fixed", left: 0, right: 0, bottom: 0, zIndex: 10011, maxHeight: "88dvh", overflowY: "auto", background: p.bg, color: p.ink, borderRadius: "22px 22px 0 0", padding: "8px 20px calc(18px + env(safe-area-inset-bottom, 0px))", fontFamily: MF, boxShadow: "0 -6px 24px rgba(0,0,0,.14)" }}>
+      <div role="dialog" data-fullscreen="" aria-modal="true" style={{ position: "fixed", left: 0, right: 0, bottom: 0, zIndex: 10011, maxHeight: "88dvh", overflowY: "auto", background: p.bg, color: p.ink, borderRadius: "22px 22px 0 0", padding: "8px 20px calc(18px + env(safe-area-inset-bottom, 0px))", fontFamily: MF, boxShadow: "0 -6px 24px rgba(0,0,0,.14)" }}>
         <div style={{ width: 40, height: 4, borderRadius: 2, background: "#D6D6D6", margin: "4px auto 12px" }} />
         {title && <div style={{ fontSize: 17, fontWeight: 700, marginBottom: 8 }}>{title}</div>}
         {children}

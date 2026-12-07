@@ -18,7 +18,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import {
   Loader2, Store, Bike, Check, X, ArrowLeft, Eye, MapPin, CreditCard, User,
-  Car, AlertTriangle, CalendarClock, Trash2, ZoomIn, ZoomOut, RotateCw, Users, Video,
+  Car, AlertTriangle, CalendarClock, Trash2, ZoomIn, ZoomOut, RotateCw, Users, Video, Phone,
 } from "lucide-react";
 import { queryClient } from "@/lib/queryClient";
 import { usePlatformSettings } from "@/hooks/usePlatformSettings";
@@ -672,6 +672,7 @@ export default function AdminApplications() {
             <div style={{ margin: "14px 24px 0", padding: 14, border: `1px solid ${P.line}`, borderRadius: 14, fontSize: 14 }}>
               Interview {new Date(a.interviewScheduledAt).toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true })}
               <div style={{ marginTop: 10, display: "flex", gap: 8 }}>
+                <SmallButton tone="teal" disabled={jitsiCall.isStarting || jitsiCall.inCall} onClick={() => jitsiCall.startCall(a.id, "voice")}>Call</SmallButton>
                 <SmallButton tone="teal" disabled={jitsiCall.isStarting || jitsiCall.inCall} onClick={() => jitsiCall.startCall(a.id, "video")}>Video call</SmallButton>
                 <SmallButton onClick={() => openScheduleDialog(a)}>Change time</SmallButton>
               </div>
@@ -729,7 +730,7 @@ export default function AdminApplications() {
             <div style={{ marginTop: 12 }}><PrimaryButton disabled={scheduleInterviewMutation.isPending} onClick={handleScheduleInterview}>{scheduleInterviewMutation.isPending ? "Saving…" : "Book interview"}</PrimaryButton></div>
           </Sheet>
           {phoneZoom && (
-            <div role="dialog" aria-label={phoneZoom.label} onClick={() => setPhoneZoom(null)}
+            <div role="dialog" data-fullscreen="" aria-label={phoneZoom.label} onClick={() => setPhoneZoom(null)}
               style={{ position: "fixed", inset: 0, zIndex: 80, background: "rgba(0,0,0,.92)", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: 16 }}>
               <img src={phoneZoom.url} alt={phoneZoom.label} style={{ maxWidth: "100%", maxHeight: "80vh", objectFit: "contain" }} />
               <div style={{ color: "#fff", marginTop: 12, fontSize: 14 }}>{phoneZoom.label} · tap to close</div>
@@ -942,6 +943,19 @@ export default function AdminApplications() {
                 </Button>
                 {isActionable ? (
                   <>
+                    {status === "interview_scheduled" && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => jitsiCall.startCall(application.id, "voice")}
+                        disabled={jitsiCall.isStarting || jitsiCall.inCall}
+                        data-testid={`button-interview-voice-${application.id}`}
+                        className="gap-2"
+                      >
+                        <Phone className="h-4 w-4" />
+                        Voice call
+                      </Button>
+                    )}
                     {status === "interview_scheduled" && (
                       <Button
                         variant="default"

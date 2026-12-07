@@ -834,7 +834,7 @@ export default function SellerAnalytics() {
                   <CardTitle className="text-2xl">{formatPrice(scopedGrossSales)}</CardTitle>
                 </CardHeader>
                 <CardContent className="text-sm text-muted-foreground flex items-center gap-2">
-                  <DollarSign className="h-4 w-4" />Total product revenue before platform fee
+                  <DollarSign className="h-4 w-4" />Everything buyers paid for your products
                 </CardContent>
               </Card>
               <Card className="border-sky-200 dark:border-sky-500/30">
@@ -843,7 +843,7 @@ export default function SellerAnalytics() {
                   <CardTitle className="text-2xl">{formatPrice(scopedNetPayout)}</CardTitle>
                 </CardHeader>
                 <CardContent className="text-sm text-muted-foreground flex items-center gap-2">
-                  <DollarSign className="h-4 w-4" />After platform fee (~{formatPrice(scopedCommission)} deducted)
+                  <DollarSign className="h-4 w-4" />What you receive from these sales
                 </CardContent>
               </Card>
               <Card>

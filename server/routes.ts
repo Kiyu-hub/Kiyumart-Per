@@ -7,7 +7,7 @@ import { promisify } from "util";
 import bcrypt from "bcryptjs";
 import path from "path";
 import fs from "fs/promises";
-import { randomUUID } from "crypto";
+import { randomUUID, randomInt } from "crypto";
 import { storage } from "./storage";
 import { db } from "../db";
 import { enhanceCloudinaryUrl, enhanceImageList } from "./imageEnhance";
@@ -1777,6 +1777,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
           recordReferralSignup(String(req.body.referralCode).trim(), user.id, io).catch(() => {});
         }
 
+        // Send the email code straight away from the server, so it never depends
+        // on the browser asking for it (the app's own request is then a no-op).
+        if (!(user as any).emailVerified && user.email) {
+          issueEmailOtp({ id: user.id, email: user.email }).catch((e: any) => console.error("[OTP] signup send failed:", e?.message || e));
+        }
+
         // The welcome message, welcome notification and the admins' "New User Signup"
         // notice are sent only after the email code is verified (owner, 6 Dec 2026):
         // see sendPostVerificationWelcome() in /api/auth/verify-email-otp.
@@ -1864,28 +1870,38 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // ── Email OTP: send verification code ─────────────────────────────────────
+  // The code is sent by the server right after sign-up (no dependence on the
+  // browser), and again when the person taps Resend. A code sent successfully in
+  // the last 60 seconds is not replaced, so two requests never cancel each other.
+  const otpSentOkAt = new Map<string, number>();
+  const otpWrongTries = new Map<string, number>();
+  async function issueEmailOtp(user: { id: string; email: string }) {
+    const email = String(user.email).toLowerCase();
+    const latest = await storage.getLatestEmailOtp(email);
+    const okAt = otpSentOkAt.get(email) || 0;
+    if (latest && Date.now() - okAt < 60_000) return "recent" as const;
+    const code = String(randomInt(100000, 1000000));
+    await storage.createEmailOtp(user.id, email, code, new Date(Date.now() + 10 * 60 * 1000));
+    otpWrongTries.delete(email);
+    const platformSettings = await storage.getPlatformSettings();
+    const platformName = String(platformSettings?.platformName || "KiyuMart").trim() || "KiyuMart";
+    const { sendOtpEmail } = await import("./email");
+    await sendOtpEmail({ to: email, code, platformName });
+    otpSentOkAt.set(email, Date.now());
+    return "sent" as const;
+  }
+
   app.post("/api/auth/send-verification-otp", requireAuth, async (req, res) => {
     try {
       const user = (req as any).user;
       if (!user?.id || !user?.email) return res.status(401).json({ error: "Not authenticated" });
-
-      if (user.emailVerified) return res.status(200).json({ message: "Email already verified" });
-
-      const code = String(Math.floor(100000 + Math.random() * 900000)); // 6-digit
-      const expiresAt = new Date(Date.now() + 10 * 60 * 1000); // 10 min
-
-      await storage.createEmailOtp(user.id, user.email.toLowerCase(), code, expiresAt);
-
-      const platformSettings = await storage.getPlatformSettings();
-      const platformName = String(platformSettings?.platformName || "KiyuMart").trim() || "KiyuMart";
-
-      const { sendOtpEmail } = await import("./email");
-      await sendOtpEmail({ to: user.email, code, platformName });
-
-      return res.json({ message: "OTP sent" });
+      const fresh: any = await storage.getUser(user.id).catch(() => null);
+      if (fresh?.emailVerified || user.emailVerified) return res.status(200).json({ message: "Email already verified" });
+      const result = await issueEmailOtp({ id: user.id, email: fresh?.email || user.email });
+      return res.json({ message: result === "recent" ? "OTP already sent" : "OTP sent" });
     } catch (err: any) {
       console.error("[OTP] send error:", err?.message || err);
-      return res.status(503).json({ error: "Could not send verification email. Please try again." });
+      return res.status(503).json({ error: "We couldn't send the email just now. Wait a moment and tap Resend." });
     }
   });
 
@@ -1959,8 +1975,21 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const code = String(req.body?.code || "").trim();
       if (!code || code.length !== 6) return res.status(400).json({ error: "Enter the 6-digit code." });
 
-      const otp = await storage.getValidEmailOtp(user.email.toLowerCase(), code);
-      if (!otp) return res.status(400).json({ error: "Invalid or expired code. Try resending." });
+      const otpEmail = user.email.toLowerCase();
+      const otp = await storage.getValidEmailOtp(otpEmail, code);
+      if (!otp) {
+        // 5 wrong codes and the code stops working (stops guessing).
+        const tries = (otpWrongTries.get(otpEmail) || 0) + 1;
+        otpWrongTries.set(otpEmail, tries);
+        if (tries >= 5) {
+          await storage.deleteEmailOtps(otpEmail);
+          otpWrongTries.delete(otpEmail);
+          otpSentOkAt.delete(otpEmail);
+          return res.status(429).json({ error: "Too many wrong codes. Tap Resend for a new one." });
+        }
+        return res.status(400).json({ error: "Invalid or expired code. Try resending." });
+      }
+      otpWrongTries.delete(otpEmail);
 
       await storage.markEmailOtpUsed(otp.id);
       const before = await storage.getUser(user.id).catch(() => null);
@@ -16368,7 +16397,40 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.post("/api/calls/start", requireAuth, requireRole("admin", "super_admin"), async (req: AuthRequest, res) => {
+  // ── In-app calls (Bolt/Yango style: photo and name, never the number) ──
+  // Staff (admin, super admin) can call anyone. Everyone else can only call
+  // the rider or customer on a delivery that is in progress, and only when
+  // KiyuMart riders are on.
+  async function canStartCall(callerId: string, targetId: string): Promise<{ allowed: boolean; reason?: string; orderId?: string; staff?: boolean }> {
+    const caller: any = await storage.getUser(callerId).catch(() => null);
+    const role = String(caller?.role || "").toLowerCase().replace(/[\s-]+/g, "_");
+    const permission = await chatPermissionService.canInitiateChat(callerId, targetId);
+    if (!permission.allowed) return { allowed: false, reason: permission.reason };
+    if (role === "admin" || role === "super_admin") return { allowed: true, orderId: permission.orderId, staff: true };
+    if (!permission.orderId) return { allowed: false, reason: "Calls are only available with your rider during a delivery." };
+    const settings: any = await storage.getPlatformSettings().catch(() => null);
+    if (settings?.isExternalRiderSystemEnabled === true) return { allowed: false, reason: "Calls with riders are not available right now." };
+    return { allowed: true, orderId: permission.orderId };
+  }
+
+  /** What the other person sees on the call screen: photo, name, a short label. No phone or email. */
+  async function callCard(userId: string, viewerId: string) {
+    const u: any = await storage.getUser(userId).catch(() => null);
+    const viewer: any = await storage.getUser(viewerId).catch(() => null);
+    const role = String(u?.role || "").toLowerCase().replace(/[\s-]+/g, "_");
+    const viewerRole = String(viewer?.role || "").toLowerCase();
+    const staffViewer = viewerRole === "admin" || viewerRole === "super_admin";
+    const label =
+      role === "super_admin" || role === "admin" || role === "agent" ? "KiyuMart support"
+      : role === "rider" ? (staffViewer ? "Rider" : "Your rider")
+      : role === "seller" ? (u?.isApproved === false ? "Seller applicant" : "Seller")
+      : String(u?.storeTypeMetadata?.requestedRole || "") === "seller" || u?.applicationStatus ? "Seller applicant"
+      : viewerRole === "rider" ? "Customer" : "Buyer";
+    const name = role === "super_admin" ? "KiyuMart Support" : (u?.name || "KiyuMart user");
+    return { id: userId, name, image: u?.profileImage || null, label };
+  }
+
+  app.post("/api/calls/start", requireAuth, async (req: AuthRequest, res) => {
     try {
       const { targetUserId, callType, orderId } = req.body;
       
@@ -16377,9 +16439,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
       
       // Check permission
-      const permission = await chatPermissionService.canInitiateChat(req.user!.id, targetUserId);
+      const permission = await canStartCall(req.user!.id, String(targetUserId));
       if (!permission.allowed) {
-        return res.status(403).json({ error: permission.reason });
+        return res.status(403).json({ error: permission.reason || "Call not permitted" });
       }
       
       const room = jitsiMeetService.startCall({
@@ -16402,17 +16464,21 @@ export async function registerRoutes(app: Express): Promise<Server> {
       );
 
       // Notify target user about incoming call
+      const callerCard = await callCard(req.user!.id, String(targetUserId));
       io.to(targetUserId).emit("jitsi_call_incoming", {
         roomName: room.roomName,
         roomUrl: room.roomUrl,
         callerId: req.user!.id,
-        callerName: displayName,
+        callerName: callerCard.name || displayName,
+        callerImage: callerCard.image,
+        callerLabel: callerCard.label,
         callType: room.callType,
       });
       
       res.json({
         room,
         config,
+        peer: await callCard(String(targetUserId), req.user!.id),
       });
     } catch (error: any) {
       sendApiError(res, error);
@@ -17267,8 +17333,6 @@ export async function registerRoutes(app: Express): Promise<Server> {
         showCheckoutDeliveryMap: settings.showCheckoutDeliveryMap !== false,
         isMultiVendor: settings.isMultiVendor === true,
         allowSellerBankPayouts: settings.allowSellerBankPayouts !== false,
-        // Shown to sellers on their payout page ("KiyuMart commission N%").
-        sellerCommissionRate: Number.isFinite(parseFloat(String(settings.defaultCommissionRate ?? ""))) ? parseFloat(String(settings.defaultCommissionRate)) : null,
         allowSellerDirectSupportMessages: settings.allowSellerDirectSupportMessages !== false,
         allowSellerRegistration: settings.allowSellerRegistration !== false,
         allowRiderRegistration: settings.allowRiderRegistration === true,
@@ -22967,7 +23031,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         socket.emit("error", { message: "Target user is required" });
         return false;
       }
-      const permission = await chatPermissionService.canInitiateChat(userId, target);
+      const permission = await canStartCall(userId, target);
       if (!permission.allowed) {
         socket.emit("error", { message: permission.reason || "Call not permitted" });
         return false;
@@ -23061,10 +23125,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
         if (SOCKET_VERBOSE_LOGS) {
           console.log(`Call offer (${callType}) from ${caller.name} to ${targetUserId}`);
         }
+        const card = await callCard(callerId, String(targetUserId));
         io.to(targetUserId).emit("call_offer", {
           offer,
           callerId,
-          callerName: caller.role === "super_admin" ? "Support Team" : (caller.name || "User"),
+          callerName: card.name || (caller.role === "super_admin" ? "Support Team" : (caller.name || "User")),
+          callerImage: card.image,
+          callerLabel: card.label,
           callType
         });
       } catch (error) {
@@ -26483,6 +26550,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // ─────────────────────────────────────────────────────────────────────────────
   // PLATFORM HEALTH  (Task 8.4)
   // ─────────────────────────────────────────────────────────────────────────────
+  // Sends a test email to the signed-in admin, to check sign-up codes will arrive.
+  app.post("/api/admin/platform-health/test-email", requireAuth, requireRole("super_admin", "admin"), async (req: AuthRequest, res) => {
+    try {
+      const me: any = await storage.getUser(req.user!.id);
+      if (!me?.email) return res.status(400).json({ error: "Your account has no email address." });
+      const { sendEmail } = await import("./email");
+      const result: any = await sendEmail({ to: me.email, subject: "KiyuMart test email", text: "This is a test from Platform health. If you can read this, sign-up codes and password emails can be sent." });
+      res.json({ ok: true, provider: result?.provider, to: me.email });
+    } catch (error: any) {
+      res.status(502).json({ error: String(error?.message || error).slice(0, 400) });
+    }
+  });
+
   app.get("/api/admin/platform-health", requireAuth, requireRole("super_admin", "admin"), async (_req: AuthRequest, res) => {
     try {
       const dbStart = Date.now();
@@ -26552,6 +26632,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
           totalRevenue24h,
         },
         errors: { criticalLast24h: critCount, monitoringAvailable: hasActivityTable },
+        email: await (async () => {
+          const { emailStatus, configuredEmailProviders } = await import("./email");
+          return { providers: await configuredEmailProviders(), ...emailStatus };
+        })(),
         nodeVersion: process.version,
         memoryMb: Math.round(process.memoryUsage().rss / 1024 / 1024),
       });

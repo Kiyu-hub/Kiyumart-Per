@@ -198,6 +198,44 @@ function CategoryDonut({ products, categories }: { products: any[]; categories: 
   );
 }
 
+/**
+ * The original super admin charts (sales bar chart + products by category pie),
+ * for the phone dashboard. Plain phone style: thin lines, no shadows.
+ */
+export function AdminDashboardCharts({ orders, formatPrice }: { orders: OrderLike[]; formatPrice: (n: number) => string }) {
+  const { data: products = [] } = useQuery<any[]>({
+    queryKey: ["/api/products", "admin-mobile-overview"],
+    queryFn: () => fetchApiJson<any[]>("/api/products?isActive=true", { credentials: "include" }),
+    staleTime: 60000,
+  });
+  const { data: categories = [] } = useQuery<any[]>({
+    queryKey: ["/api/categories", "admin-mobile-overview"],
+    queryFn: () => fetchApiJson<any[]>("/api/categories", { credentials: "include" }),
+    staleTime: 300000,
+  });
+  return (
+    <div className="space-y-3 px-6 pt-1" data-testid="admin-dashboard-charts">
+      <div className="rounded-2xl border border-border p-3">
+        <div className="mb-1 flex items-center gap-2">
+          <BarChart3 className="h-4 w-4" style={{ color: TEAL }} />
+          <div>
+            <p className="text-sm font-bold leading-tight">Sales overview</p>
+            <p className="text-[11px] text-muted-foreground">Paid orders, last 30 days</p>
+          </div>
+        </div>
+        <SalesChart orders={Array.isArray(orders) ? orders : []} formatPrice={formatPrice} />
+      </div>
+      <div className="rounded-2xl border border-border p-3">
+        <div className="mb-2 flex items-center gap-2">
+          <PieChart className="h-4 w-4" style={{ color: TEAL }} />
+          <p className="text-sm font-bold">Products by category</p>
+        </div>
+        <CategoryDonut products={Array.isArray(products) ? products : []} categories={Array.isArray(categories) ? categories : []} />
+      </div>
+    </div>
+  );
+}
+
 export default function AdminMobileOverview(props: AdminMobileOverviewProps) {
   const { totalOrders, platformRevenue, ordersChange, revenueChange, orders, formatPrice, navigate } = props;
 

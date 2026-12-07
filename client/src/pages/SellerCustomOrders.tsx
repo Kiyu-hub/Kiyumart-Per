@@ -226,7 +226,6 @@ function DetailPage({ id }: { id: string }) {
         </label>
         <label className="block space-y-1.5"><span className="text-sm font-semibold">Ready by</span><input type="date" min={minDate} value={readyBy} onChange={(e) => setReadyBy(e.target.value)} className={inputCls} data-testid="input-ready-by" /></label>
         <label className="block space-y-1.5"><span className="text-sm font-semibold">Note to the buyer <span className="font-normal text-muted-foreground">(optional)</span></span><textarea value={note} onChange={(e) => setNote(e.target.value)} className="min-h-[80px] w-full rounded-xl border border-input bg-background px-3.5 py-2.5 outline-none focus:border-primary" placeholder="What's included, any changes you'll make" /></label>
-        <p className="text-[13px] text-muted-foreground">KiyuMart's usual commission applies, the same as your other orders. The buyer pays a small payment fee on top.</p>
         <button type="button" onClick={() => quote.mutate()} disabled={quote.isPending} className="h-12 w-full rounded-full bg-primary font-bold text-primary-foreground disabled:opacity-60" data-testid="button-quote-send">{quote.isPending ? "Sending…" : "Send price"}</button>
       </Sheet>
 

@@ -899,6 +899,8 @@ export default function AdminDashboardConnected() {
             payoutsDone: verifiedPaidTotal || 0, payoutsPending: stillPendingTotal || 0,
           }}
           recentOrders={recentOrders}
+          orders={orders as any}
+          formatPrice={formatPrice}
           internalRiders={showInternalRiderFeatures}
           maintenance={isSuperAdmin ? { on: !!maintenanceStatus?.isMaintenanceMode, toggling: maintenanceToggling, toggle: (enable) => void toggleMaintenance(enable) } : null}
         />

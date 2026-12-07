@@ -583,6 +583,7 @@ export default function Product3DViewer(props: Product3DViewerProps) {
     return (
       <div
         role="dialog"
+        data-fullscreen=""
         aria-modal="true"
         onClick={() => setOpen(false)}
         style={{

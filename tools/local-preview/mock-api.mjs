@@ -137,7 +137,7 @@ if (process.env.MOCK_CART === "1" || process.env.MOCK_CART === "empty") {
 // MOCK_ADMIN=1: a signed-in super admin (MOCK_ADMIN_ROLE=admin for a plain admin) — phone admin pages review.
 if (process.env.MOCK_ADMIN === "1") {
   app.use(express.json());
-  app.post("/api/calls/start", (q, r) => send(r, { room: { roomName: "kiyumart-test-" + Date.now(), roomUrl: "", callType: q.body.callType || "video" }, config: {} }));
+  app.post("/api/calls/start", (q, r) => send(r, { room: { roomName: "kiyumart-test-" + Date.now(), roomUrl: "", callType: q.body.callType || "video" }, config: {}, peer: { id: q.body.targetUserId, name: "Ama Mensah", image: null, label: "Seller applicant" } }));
   const now = Date.now(), day = 86400000;
   const role = process.env.MOCK_ADMIN_ROLE || "super_admin";
   const admin = { id: "a1", role, name: "blanc", email: "admin@example.test", isActive: true, isApproved: true, roleFeatures: {} };

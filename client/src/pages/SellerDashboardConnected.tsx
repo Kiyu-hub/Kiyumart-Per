@@ -1346,8 +1346,8 @@ function SellerDashboardContent() {
                       details={
                         <span>
                           {netPayout !== null
-                            ? <span>Net earnings after platform fee • Gross: <strong>{formatPrice(visibleMetrics.totalRevenue)}</strong></span>
-                            : <span>Gross sales — visit Analytics for full breakdown</span>
+                            ? <span>Your earnings · Total sales: <strong>{formatPrice(visibleMetrics.totalRevenue)}</strong></span>
+                            : <span>Total sales. See Analytics for more</span>
                           }
                         </span>
                       }

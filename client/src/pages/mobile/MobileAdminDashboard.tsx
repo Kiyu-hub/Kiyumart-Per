@@ -11,6 +11,7 @@ import { useDashboardMenu } from "@/components/DashboardSidebar";
 import { displayOrderNumber } from "@/lib/orderNumber";
 import { staffOrderStatus } from "@/lib/orderStatusText";
 import NotificationPopover from "@/components/NotificationPopover";
+import { AdminDashboardCharts } from "@/components/admin/AdminMobileOverview";
 
 type Totals = { platformRevenue?: number; grossCollections?: number; orders?: number; users?: number; deliveries?: number; pickups?: number };
 
@@ -20,6 +21,9 @@ export interface MobileAdminDashboardProps {
   last30?: Totals | null;
   money: { gross: number; sellerGross: number; serviceFee: number; processing: number; promotions: number; deliveryReserve: number; payoutsDone: number; payoutsPending: number };
   recentOrders: any[];
+  /** All orders, for the sales chart. */
+  orders?: any[];
+  formatPrice?: (n: number) => string;
   internalRiders: boolean;
   maintenance?: { on: boolean; toggling: boolean; toggle: (enable: boolean) => void } | null;
 }
@@ -98,6 +102,9 @@ export default function MobileAdminDashboard(props: MobileAdminDashboardProps) {
           </div>
         </>
       )}
+
+      <SectionLabel>Charts</SectionLabel>
+      <AdminDashboardCharts orders={props.orders || recentOrders} formatPrice={props.formatPrice || ((n: number) => `GH₵${n.toLocaleString("en-GH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`)} />
 
       {attention.length > 0 && (
         <>

@@ -10,6 +10,7 @@ import { goBack } from "@/lib/navigation";
 import { fetchSameOriginJson } from "@/lib/queryClient";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { usePlatformSettings } from "@/hooks/usePlatformSettings";
+import { useJitsiCallContext } from "@/contexts/JitsiCallContext";
 import QRCodeDisplay from "@/components/QRCodeDisplay";
 import RateYourItems from "@/components/RateYourItems";
 import { SubpageLabel, SubpageShell, SUB_F, SUB_TEAL, subpageColors, useSubpageDark } from "@/components/mobile/MobileSubpage";
@@ -87,6 +88,7 @@ export default function MobileOrderTracking() {
   const { user } = useAuth();
   const { formatPrice } = useLanguage();
   const { isExternalRiderSystemEnabled } = usePlatformSettings();
+  const jitsiCall = useJitsiCallContext();
   const isDark = useSubpageDark();
   const c = subpageColors(isDark);
 
@@ -162,6 +164,11 @@ export default function MobileOrderTracking() {
   const statusColor = cancelled ? "#B3261E" : finished ? "#1E7E34" : current === 0 ? c.soft : "#A35A00";
   // Shop-booked delivery on its way: the buyer confirms they have it.
   const canConfirmReceived = !cancelled && (flow === "bus" || flow === "courier") && current === last - 1;
+  // In-app call with the rider during a delivery (KiyuMart riders on). The call
+  // screen shows the rider's photo and name only; numbers stay private.
+  const riderId = (order as any).riderId as string | undefined;
+  const canCallRider = !cancelled && !isExternalRiderSystemEnabled && Boolean(riderId) &&
+    ["assigned", "rider_arrived", "picked_up", "in_transit", "en_route"].includes(String(order.status || "").toLowerCase());
   const MethodIcon = kind === "third_party" ? Car : kind === "bus" ? Bus : kind === "rider" ? Bike : Store;
   const pickupWhere = order.pickupStationInfo?.name
     ? [order.pickupStationInfo.name, order.pickupStationInfo.locationLabel || [order.pickupStationInfo.city, order.pickupStationInfo.region].filter(Boolean).join(", ")].filter(Boolean).join(" · ")
@@ -221,6 +228,13 @@ export default function MobileOrderTracking() {
             </div>
           );
         })}
+        {canCallRider && (
+          <button type="button" data-testid="button-call-rider" disabled={jitsiCall.isStarting || jitsiCall.inCall}
+            onClick={() => void jitsiCall.startCall(riderId!, "voice", order.id)}
+            style={{ margin: "6px 0 4px", width: "100%", height: 48, borderRadius: 24, border: `1.5px solid ${SUB_TEAL}`, background: "transparent", color: SUB_TEAL, fontSize: 15, fontWeight: 700, fontFamily: SUB_F, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}>
+            <Phone size={18} /> Call your rider
+          </button>
+        )}
         {canConfirmReceived && (
           <div style={{ margin: "6px 0 4px", padding: 14, border: `1px solid ${c.line}`, borderRadius: 14 }}>
             <div style={{ fontSize: 15, fontWeight: 600 }}>Got your parcel?</div>

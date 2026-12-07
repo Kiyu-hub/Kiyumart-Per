@@ -75,6 +75,9 @@ interface IncomingCall {
   roomUrl: string;
   callerId: string;
   callerName: string;
+  /** Photo and short label for the call screen (never a phone number). */
+  callerImage?: string | null;
+  callerLabel?: string | null;
   callType: "voice" | "video";
   // Group-call invites carry these. Falsy = legacy 1-to-1.
   isGroup?: boolean;
@@ -150,6 +153,8 @@ export function JitsiCallProvider({ children }: { children: ReactNode }) {
   // ── Call state ──────────────────────────────────────────────────────────────
   const [currentRoom, setCurrentRoom] = useState<ActiveCall | null>(null);
   const [incomingCall, setIncomingCall] = useState<IncomingCall | null>(null);
+  // The other person on a 1-to-1 call: name, photo, label (Bolt/Yango style).
+  const [peerCard, setPeerCard] = useState<{ name: string; image?: string | null; label?: string | null } | null>(null);
   const [localStream, setLocalStream] = useState<MediaStream | null>(null);
   const [remoteStream, setRemoteStream] = useState<MediaStream | null>(null);
   const [isStarting, setIsStarting] = useState(false);
@@ -380,6 +385,7 @@ export function JitsiCallProvider({ children }: { children: ReactNode }) {
 
   // ── Core cleanup ─────────────────────────────────────────────────────────────
   const cleanupCall = useCallback(() => {
+    setPeerCard(null);
     stopRingtone();
     stopOutgoingRingback();
     clearOutgoingUnanswered();
@@ -503,6 +509,7 @@ export function JitsiCallProvider({ children }: { children: ReactNode }) {
         const res = await apiRequest("POST", "/api/calls/start", { targetUserId, callType, orderId });
         const data = await res.json();
         const roomName: string = data.room?.roomName || `kiyumart-${Date.now()}`;
+        if (data?.peer?.name) setPeerCard({ name: data.peer.name, image: data.peer.image, label: data.peer.label });
 
         // 3. Build peer + attach tracks
         const peer = createPeer(targetUserId);
@@ -763,6 +770,7 @@ export function JitsiCallProvider({ children }: { children: ReactNode }) {
     const handleIncomingCall = (data: IncomingCall) => {
       if (inCallRef.current) return;
       setIncomingCall(data);
+      setPeerCard({ name: data.callerName, image: data.callerImage, label: data.callerLabel });
       startRingtone();
       toast({
         title: `Incoming ${data.callType} call`,
@@ -775,10 +783,13 @@ export function JitsiCallProvider({ children }: { children: ReactNode }) {
       offer: RTCSessionDescriptionInit;
       callerId: string;
       callerName: string;
+      callerImage?: string | null;
+      callerLabel?: string | null;
       callType: "voice" | "video";
       roomName?: string;
     }) => {
       if (inCallRef.current) return;
+      setPeerCard((prev) => prev || { name: data.callerName, image: data.callerImage, label: data.callerLabel });
       if (pendingOfferRef.current && pendingOfferRef.current.callerId !== data.callerId) iceCandidateQueueRef.current = [];
       pendingOfferRef.current = { offer: data.offer, callerId: data.callerId, callType: data.callType };
 
@@ -795,6 +806,8 @@ export function JitsiCallProvider({ children }: { children: ReactNode }) {
           roomUrl: "",
           callerId: data.callerId,
           callerName: data.callerName,
+          callerImage: data.callerImage,
+          callerLabel: data.callerLabel,
           callType: data.callType,
         };
       });
@@ -1117,7 +1130,7 @@ export function JitsiCallProvider({ children }: { children: ReactNode }) {
 
   const callerName = groupCall
     ? `Group call · ${remoteParticipants.length + 1} people`
-    : (incomingCall?.callerName ?? undefined);
+    : (peerCard?.name ?? incomingCall?.callerName ?? undefined);
 
   const callType = groupCall?.callType ?? currentRoom?.callType ?? incomingCall?.callType ?? "video";
 
@@ -1133,6 +1146,8 @@ export function JitsiCallProvider({ children }: { children: ReactNode }) {
         remoteParticipants={remoteParticipants}
         callType={callType}
         callerName={callerName}
+        peerImage={groupCall ? null : peerCard?.image ?? null}
+        peerLabel={groupCall ? null : peerCard?.label ?? null}
         incomingCall={
           incomingCall
             ? {

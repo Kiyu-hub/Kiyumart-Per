@@ -387,7 +387,6 @@ export default function SellerPaymentSetup() {
     const ready = hasCompletePayoutSetup(store) && store.payoutType === "mobile_money";
     const providerName = (v?: string) => ({ mtn: "MTN Mobile Money", vod: "Telecel Cash", atl: "AirtelTigo Money" } as Record<string, string>)[String(v || "").toLowerCase()] || "Mobile Money";
     const last4 = String(store.payoutDetails?.mobileNumber || "").replace(/\D/g, "").slice(-4);
-    const rate = typeof publicSettings?.sellerCommissionRate === "number" ? publicSettings.sellerCommissionRate : null;
     const showForm = !ready || phoneEditing;
     const provider = form.watch("mobileProvider") || "";
     const number = form.watch("mobileNumber") || "";
@@ -448,7 +447,6 @@ export default function SellerPaymentSetup() {
         <div style={{ padding: "0 24px" }}>
           {info(MI.circlecheck, "Paid automatically", "Your share of each order goes to your Mobile Money")}
           {info(MI.clock, "Next working day", "Money arrives one working day after the order is paid")}
-          {rate !== null && info(MI.percent, `KiyuMart commission ${rate}%`, `You keep ${Math.max(0, 100 - rate)}% of each order`, true)}
         </div>
         <div style={{ padding: "8px 24px 0" }}>
           <NavRow icon={MI.chart} title="Earnings and sales" onClick={() => navigate("/seller/analytics")} last />
@@ -550,7 +548,7 @@ export default function SellerPaymentSetup() {
                 </CollapsibleDashboardSection>
 
                 <div className="rounded-2xl border border-border/70 px-4 py-3 text-sm text-muted-foreground" data-testid="text-payout-how">
-                  Your share of every sale goes to this Mobile Money number through Paystack, after KiyuMart's commission. Paystack pays it on its settlement schedule, usually the next working day.
+                  Your earnings from every sale go to this Mobile Money number through Paystack. Paystack pays them on its settlement schedule, usually the next working day.
                 </div>
 
                 <div className="space-y-3">

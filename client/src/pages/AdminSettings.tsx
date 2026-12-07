@@ -1803,7 +1803,9 @@ export default function AdminSettings() {
   }
 
   const isSA = user?.role === "super_admin";
+  const ridersOn = !form.watch("isExternalRiderSystemEnabled");
   const phoneSettingsGroups: { title: string; items: { value: string; label: string; sub?: string }[] }[] = [
+    ...(isSA ? [{ title: "Delivery", items: [{ value: "advanced-features", label: "Riders or shop delivery", sub: ridersOn ? "Now: KiyuMart riders deliver orders" : "Now: shops arrange delivery (bus, Yango, courier)" }] }] : []),
     { title: "Platform", items: [
       { value: "general", label: "General", sub: "Name, seller sign-up, refunds, auto-cancel" },
       { value: "branding", label: "Branding", sub: "Logos, favicon, brand colours" },
@@ -1819,7 +1821,7 @@ export default function AdminSettings() {
       ...(isSA ? [{ value: "analytics-integrations", label: "Analytics integrations" }, { value: "sounds", label: "Sounds" }] : []),
     ] },
     { title: "System", items: [
-      ...(isSA ? [{ value: "advanced-features", label: "Advanced features" }, { value: "security", label: "Security keys" }, { value: "hosting", label: "Hosting" }, { value: "deploy-guide", label: "Deploy guide" }] : []),
+      ...(isSA ? [{ value: "advanced-features", label: "Advanced features", sub: "Riders switch and other platform switches" }, { value: "security", label: "Security keys" }, { value: "hosting", label: "Hosting" }, { value: "deploy-guide", label: "Deploy guide" }] : []),
       { value: "diagnostics", label: "Diagnostics" },
     ] },
   ];
@@ -1958,7 +1960,7 @@ export default function AdminSettings() {
               {user?.role === "super_admin" && (
                 <TabsTrigger value="advanced-features" data-testid="tab-advanced-features" className="min-h-[48px] w-full justify-center rounded-xl border border-transparent px-4 py-2.5 text-center text-sm data-[state=active]:border-primary/25 data-[state=active]:bg-primary/10 data-[state=active]:text-primary">
                   <Rocket className="h-4 w-4 mr-2" />
-                  Advanced Features
+                  Riders &amp; features
                 </TabsTrigger>
               )}
               {user?.role === "super_admin" && (
@@ -2841,7 +2843,7 @@ export default function AdminSettings() {
                 ) : <>
                 <Card>
                   <CardHeader>
-                    <CardTitle>Advanced Features</CardTitle>
+                    <CardTitle>Riders &amp; features</CardTitle>
                     <CardDescription>
                       Super-admin feature flags that change platform behavior without removing the original implementation.
                     </CardDescription>
@@ -2849,9 +2851,12 @@ export default function AdminSettings() {
                   <CardContent className="space-y-4">
                     <div className="flex items-center justify-between p-3 border rounded-lg bg-background">
                       <div className="space-y-0.5 pr-4">
-                        <Label htmlFor="isExternalRiderSystemEnabled">Enable External Rider System</Label>
+                        <Label htmlFor="isExternalRiderSystemEnabled">Shops arrange delivery (riders off)</Label>
                         <p className="text-sm text-muted-foreground">
-                          Use manual external delivery workflows instead of the built-in rider dispatch system.
+                          On: shops send orders by bus, Yango or courier and rider pages are hidden. Off: KiyuMart riders are matched to orders in the app.
+                        </p>
+                        <p className="text-sm font-medium" data-testid="text-delivery-mode">
+                          {form.watch("isExternalRiderSystemEnabled") ? "Now: shops arrange delivery" : "Now: KiyuMart riders deliver orders"}
                         </p>
                       </div>
                       <Switch

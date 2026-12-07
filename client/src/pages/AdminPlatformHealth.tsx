@@ -13,6 +13,7 @@ import { cn } from "@/lib/utils";
 
 interface HealthData {
   timestamp: string;
+  email?: { providers: string[]; lastSuccessAt: string | null; lastProvider: string | null; lastError: string | null; lastErrorAt: string | null };
   uptime: { seconds: number; days: number; hours: number; minutes: number; label: string };
   database: { status: string; latencyMs: number };
   sockets: { activeConnections: number };
@@ -73,6 +74,17 @@ function MetricCard({
   );
 }
 
+function emailText(email: any, txt: (t: string, c: string) => ReactNode) {
+  if (!email) return "Not checked";
+  const names: Record<string, string> = { brevo: "Brevo", resend: "Resend", smtp: "SMTP" };
+  const list = (email.providers || []).map((p: string) => names[p] || p).join(", ");
+  if (!list) return txt("Not set up", "#B3261E");
+  const failedLast = email.lastErrorAt && (!email.lastSuccessAt || email.lastErrorAt > email.lastSuccessAt);
+  if (failedLast) return txt(`Failing (${list})`, "#B3261E");
+  if (email.lastSuccessAt) return txt(`Working · via ${names[email.lastProvider] || email.lastProvider}`, "#1E7E34");
+  return `Set up: ${list}`;
+}
+
 export default function AdminPlatformHealth() {
   const { user } = useAuth();
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
@@ -106,6 +118,24 @@ export default function AdminPlatformHealth() {
     : 0;
   const criticalErrors = data?.errors?.criticalLast24h ?? 0;
 
+  // Email sending: shown on phone and desktop with a test button.
+  const [testState, setTestState] = useState<string | null>(null);
+  const sendTestEmail = async () => {
+    setTestState("Sending…");
+    try {
+      const r = await fetch("/api/admin/platform-health/test-email", { method: "POST", credentials: "include" });
+      const j = await r.json().catch(() => ({}));
+      setTestState(r.ok ? `Sent to ${j.to} via ${j.provider}. Check your inbox.` : `Failed: ${j.error || r.status}`);
+      void refetch();
+    } catch (e: any) { setTestState(`Failed: ${e?.message || "network"}`); }
+  };
+  const testEmailButton = (
+    <div>
+      <button type="button" onClick={sendTestEmail} className="h-9 rounded-full border border-border px-4 text-sm font-semibold" data-testid="button-test-email">Send me a test email</button>
+      {testState && <p className="mt-2 text-sm text-muted-foreground" data-testid="text-test-email">{testState}</p>}
+    </div>
+  );
+
   // Phone (approved design, 6 Dec 2026): one status line, systems, today's payments.
   if (isMobile) {
     const P = sellerPalette();
@@ -131,7 +161,9 @@ export default function AdminPlatformHealth() {
             {row("People online", `${data.sessions?.active30Min ?? 0} in the last 30 min`)}
             {row("Server running for", data.uptime?.label || "")}
             {row("Memory", `${data.memoryMb ?? 0} MB`)}
-            {row("Serious errors today", criticalErrors > 0 ? txt(String(criticalErrors), "#B3261E") : "0", true)}
+            {row("Serious errors today", criticalErrors > 0 ? txt(String(criticalErrors), "#B3261E") : "0")}
+            {row("Emails (sign-up codes)", emailText(data.email, txt))}
+            <div style={{ padding: "4px 0 6px" }}>{testEmailButton}</div>
           </div>
           <SectionLabel>Payments, last 24 hours</SectionLabel>
           <div style={{ padding: "0 24px" }}>
@@ -274,6 +306,19 @@ export default function AdminPlatformHealth() {
                   (data?.memoryMb ?? 0) < 512 ? "warn" : "error"
                 }
               />
+            </div>
+
+            <div className="rounded-xl border border-border p-4" data-testid="card-email-health">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <p className="text-sm font-semibold">Emails (sign-up codes, password resets)</p>
+                  <p className="mt-1 text-sm">{emailText(data?.email, (t, c) => <span style={{ color: c, fontWeight: 700 }}>{t}</span>)}</p>
+                  {data?.email?.lastError && data.email.lastErrorAt && (!data.email.lastSuccessAt || data.email.lastErrorAt > data.email.lastSuccessAt) && (
+                    <p className="mt-1 max-w-3xl break-words text-xs text-muted-foreground">Last problem: {data.email.lastError}</p>
+                  )}
+                </div>
+                {testEmailButton}
+              </div>
             </div>
 
             {/* Payment breakdown */}

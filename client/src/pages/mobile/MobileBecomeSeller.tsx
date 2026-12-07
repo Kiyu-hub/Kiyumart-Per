@@ -814,7 +814,7 @@ function AdjustSheet({ p, cover, logo, name, tagline, pos, onDone, onCancel }: {
 
   const current = touched ? `${xy.x}% ${xy.y}%` : null;
   return (
-    <div role="dialog" aria-modal="true" aria-label="Adjust cover position"
+    <div role="dialog" data-fullscreen="" aria-modal="true" aria-label="Adjust cover position"
       style={{ position: "fixed", inset: 0, zIndex: 60, background: p.bg, color: p.ink, fontFamily: F, display: "flex", flexDirection: "column", overflowY: "auto" }}>
       <header style={{ display: "flex", alignItems: "center", height: 56, padding: "max(8px, env(safe-area-inset-top, 0px)) 16px 0", gap: 8 }}>
         <button type="button" onClick={onCancel} style={{ border: "none", background: "transparent", color: p.ink, font: `600 15px ${F}`, cursor: "pointer" }}>Cancel</button>
