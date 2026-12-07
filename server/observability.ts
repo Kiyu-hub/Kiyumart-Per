@@ -214,7 +214,10 @@ export async function captureApiActivity(input: {
   const statusCode = Number(input.statusCode || 0);
   const duration = Number(input.duration || 0);
   const isError = statusCode >= 500;
-  const isWarning = !isError && statusCode >= 400;
+  // Ordinary refusals (wrong password, not signed in, not found, invalid form,
+  // too many tries) are normal outcomes, not problems: they used to fill
+  // System activities with "issues" nobody could fix. Only 408 timeouts warn.
+  const isWarning = !isError && statusCode === 408;
   const isSlow = duration >= 3000;
   const isMutation = ["POST", "PUT", "PATCH", "DELETE"].includes(method);
 

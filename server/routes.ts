@@ -22534,11 +22534,91 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
   // ─── Auto-Fix: Run safe, non-destructive repairs on known issue patterns ───
-  app.post("/api/admin/system-health/auto-fix", requireAuth, requireRole("super_admin"), async (req: AuthRequest, res) => {
-    const fixes: Array<{ name: string; status: "ok" | "fixed" | "skipped" | "error"; detail?: string }> = [];
+  type AutoFixResult = { name: string; status: "ok" | "fixed" | "skipped" | "error"; detail?: string };
+  let lastAutomaticFix: { at: string; fixedCount: number; errorCount: number; fixes: AutoFixResult[] } | null = null;
+  let autoFixRunning = false;
 
-    // 1. Re-seed missing role feature defaults
+  /**
+   * Fixes the problems System activities shows. Runs by itself every 15 minutes
+   * ("automatic") and when the Super Admin taps Auto-fix ("manual"). Automatic
+   * runs skip anything that adds content (role defaults, footer items), because
+   * the owner may have removed those on purpose.
+   */
+  async function runPlatformAutoFix(mode: "manual" | "automatic", actor: { id?: string | null; role?: string | null } = {}) {
+    const fixes: AutoFixResult[] = [];
+    const req = { user: actor.id ? { id: actor.id, role: actor.role } : undefined } as any;
+
+    // A. Payments that went through but were never confirmed (buyer closed the
+    //    page, phone lost signal, webhook missed). Ask Paystack again.
     try {
+      const now = Date.now();
+      const awaiting = await storage.getOrdersAwaitingPaymentCheck(new Date(now - 3 * 60 * 1000), new Date(now - 72 * 60 * 60 * 1000), 120);
+      const references = Array.from(new Set(awaiting.map((o: any) => String(o.paymentReference || "")).filter(Boolean))).slice(0, 40);
+      let recovered = 0;
+      let failedChecks = 0;
+      for (let i = 0; i < references.length; i += 5) {
+        const batch = await Promise.allSettled(references.slice(i, i + 5).map((ref) => verifyReferenceAndProcess(ref, undefined)));
+        for (const r of batch) {
+          if (r.status === "fulfilled") { if ((r.value as any)?.verified) recovered++; } else failedChecks++;
+        }
+      }
+      fixes.push({
+        name: "payment_recovery",
+        status: recovered > 0 ? "fixed" : "ok",
+        detail: references.length === 0
+          ? "No unconfirmed payments"
+          : `Checked ${references.length} unconfirmed payment(s) with Paystack: ${recovered} confirmed${failedChecks ? `, ${failedChecks} could not be checked` : ""}`,
+      });
+    } catch (e: any) {
+      fixes.push({ name: "payment_recovery", status: "error", detail: e?.message });
+    }
+
+    // B. Old "issues" that were only normal refusals (wrong password, not found,
+    //    invalid form). They are no longer recorded as issues; clear the backlog.
+    try {
+      const cleared = await db
+        .update(systemActivityLogs)
+        .set({ isResolved: true, resolvedAt: new Date(), updatedAt: new Date() })
+        .where(
+          and(
+            eq(systemActivityLogs.isResolved, false),
+            eq(systemActivityLogs.severity, "warning"),
+            sql`${systemActivityLogs.category} in ('api', 'security')`,
+            sql`coalesce((${systemActivityLogs.metadata}->>'statusCode')::int, 0) between 400 and 499`,
+            sql`coalesce((${systemActivityLogs.metadata}->>'statusCode')::int, 0) <> 408`,
+          ),
+        )
+        .returning({ id: systemActivityLogs.id });
+      fixes.push({ name: "clear_normal_refusals", status: cleared.length > 0 ? "fixed" : "ok", detail: cleared.length > 0 ? `Cleared ${cleared.length} normal refusal(s) that are not problems` : "Nothing to clear" });
+    } catch (e: any) {
+      fixes.push({ name: "clear_normal_refusals", status: "error", detail: e?.message });
+    }
+
+    // C. Errors that stopped happening (no repeat for 48 hours, usually fixed by
+    //    an update). If one comes back it is opened again as a new issue.
+    try {
+      const quietCutoff = new Date(Date.now() - 48 * 60 * 60 * 1000);
+      const quiet = await db
+        .update(systemActivityLogs)
+        .set({ isResolved: true, resolvedAt: new Date(), updatedAt: new Date() })
+        .where(
+          and(
+            eq(systemActivityLogs.isResolved, false),
+            sql`${systemActivityLogs.severity} in ('error', 'critical')`,
+            sql`${systemActivityLogs.category} <> 'security'`,
+            lte(systemActivityLogs.lastSeenAt as any, quietCutoff),
+          ),
+        )
+        .returning({ id: systemActivityLogs.id });
+      fixes.push({ name: "resolve_stopped_errors", status: quiet.length > 0 ? "fixed" : "ok", detail: quiet.length > 0 ? `Closed ${quiet.length} error(s) that stopped happening` : "No quiet errors" });
+    } catch (e: any) {
+      fixes.push({ name: "resolve_stopped_errors", status: "error", detail: e?.message });
+    }
+
+    // 1. Re-seed missing role feature defaults (manual only)
+    if (mode === "automatic") {
+      fixes.push({ name: "role_feature_defaults", status: "skipped", detail: "Manual runs only" });
+    } else try {
       const roleDefaults: Record<string, Record<string, boolean>> = {
         admin: {
           "products.viewAll": true, "orders.view": true, "orders.manage": true,
@@ -22580,8 +22660,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
       fixes.push({ name: "role_feature_defaults", status: "error", detail: e?.message });
     }
 
-    // 2. Repopulate missing footer sections
-    try {
+    // 2. Repopulate missing footer sections (manual only)
+    if (mode === "automatic") {
+      fixes.push({ name: "footer_defaults", status: "skipped", detail: "Manual runs only" });
+    } else try {
       const existing = await storage.getAllFooterPages();
       const existingGroups = new Set(existing.map((p: any) => p.group || "general"));
       const keyGroups = ["trust_bar", "quick_links", "customer_service", "legal"];
@@ -22611,7 +22693,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
 
     // 3. Release stale rider assignments (stuck in searching_rider for > 30 minutes)
-    try {
+    if ((await storage.getPlatformSettings().catch(() => null as any))?.isExternalRiderSystemEnabled) {
+      fixes.push({ name: "stale_rider_assignments", status: "skipped", detail: "External delivery mode" });
+    } else try {
       const staleThresholdMs = 30 * 60 * 1000;
       const allOrders = await storage.getAllOrders();
       const stale = allOrders.filter((o: any) => {
@@ -22658,7 +22742,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
               eq(systemActivityLogs.severity, "info"),
               and(
                 eq(systemActivityLogs.severity, "warning"),
-                lte(systemActivityLogs.createdAt as any, staleWarningCutoff)
+                lte(systemActivityLogs.lastSeenAt as any, staleWarningCutoff)
               )
             )
           )
@@ -22704,18 +22788,53 @@ export async function registerRoutes(app: Express): Promise<Server> {
     const fixedCount = fixes.filter(f => f.status === "fixed").length;
     const errorCount = fixes.filter(f => f.status === "error").length;
 
-    await logSystemActivity({
-      category: "system",
-      severity: errorCount > 0 ? "warning" : "info",
-      title: "Auto-Fix Run",
-      message: `Auto-fix completed: ${fixedCount} fix(es) applied, ${errorCount} error(s).`,
-      source: "/api/admin/system-health/auto-fix",
-      actorId: req.user?.id || null,
-      actorRole: req.user?.role || null,
-    }).catch(() => {});
+    // Automatic runs only leave a note when they changed something.
+    if (mode === "manual" || fixedCount > 0 || errorCount > 0) {
+      await logSystemActivity({
+        category: "system",
+        severity: errorCount > 0 ? "warning" : "info",
+        title: mode === "automatic" ? "Automatic fix" : "Auto-Fix Run",
+        message: `${mode === "automatic" ? "Automatic fix" : "Auto-fix"} completed: ${fixedCount} fix(es) applied, ${errorCount} error(s).`,
+        source: "/api/admin/system-health/auto-fix",
+        actorId: actor.id || null,
+        actorRole: actor.role || (mode === "automatic" ? "system" : null),
+        metadata: { mode, fixes },
+      }).catch(() => {});
+    }
 
-    res.json({ success: true, fixedCount, errorCount, fixes });
+    return { fixedCount, errorCount, fixes };
+  }
+
+  app.post("/api/admin/system-health/auto-fix", requireAuth, requireRole("super_admin"), async (req: AuthRequest, res) => {
+    try {
+      const result = await runPlatformAutoFix("manual", { id: req.user?.id, role: req.user?.role });
+      res.json({ success: true, ...result, lastAutomatic: lastAutomaticFix });
+    } catch (e: any) {
+      res.status(500).json({ error: e?.message || "Auto-fix failed" });
+    }
   });
+
+  app.get("/api/admin/system-health/auto-fix/status", requireAuth, requireRole("admin", "super_admin"), (_req, res) => {
+    res.json({ enabled: process.env.NODE_ENV !== "test", intervalMinutes: 15, lastAutomatic: lastAutomaticFix });
+  });
+
+  if (process.env.NODE_ENV !== "test") {
+    const runAutomaticFix = async () => {
+      if (autoFixRunning) return;
+      autoFixRunning = true;
+      try {
+        const result = await runPlatformAutoFix("automatic");
+        lastAutomaticFix = { at: new Date().toISOString(), ...result };
+      } catch (e: any) {
+        console.error("[AUTO-FIX] Automatic run failed:", e?.message || e);
+      } finally {
+        autoFixRunning = false;
+      }
+    };
+    setTimeout(() => { void runAutomaticFix(); }, 2 * 60 * 1000).unref?.();
+    setInterval(() => { void runAutomaticFix(); }, 15 * 60 * 1000).unref?.();
+  }
+
 
   console.log('[BOOT] WhatsApp-style messaging services initialized');
 
@@ -26745,6 +26864,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
       ]);
 
       const [mainData, topPagesData] = await Promise.all([mainReport.json(), topPagesReport.json()]) as any[];
+      const gaError = mainData?.error || topPagesData?.error;
+      if (gaError) {
+        const status = String(gaError.status || "");
+        const plain =
+          status === "PERMISSION_DENIED"
+            ? "Google refused access. In Google Analytics → Admin → Property access management, add the service account email from your Google credentials as a Viewer."
+            : status === "NOT_FOUND" || status === "INVALID_ARGUMENT"
+              ? "Google couldn't find that GA4 property. Check the GA4 Property ID (numbers only, not the G- measurement ID) in Settings → Analytics."
+              : status === "UNAUTHENTICATED"
+                ? "The Google credentials were not accepted. Upload a fresh service-account key in Settings → Analytics."
+                : `Google Analytics returned an error: ${String(gaError.message || status || "unknown").slice(0, 200)}`;
+        return res.json({ configured: true, error: plain });
+      }
 
       const parseRows = (data: any, metricNames: string[]) =>
         (data.rows || []).map((row: any) => {
@@ -26766,7 +26898,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
         }, {}) ?? {},
       });
     } catch (err: any) {
-      res.status(500).json({ configured: true, error: err.message });
+      const msg = String(err?.message || "");
+      res.json({
+        configured: true,
+        error: /JSON/i.test(msg)
+          ? "The Google credentials saved in Settings → Analytics aren't valid. Paste the whole service-account JSON key again."
+          : `Couldn't reach Google Analytics: ${msg.slice(0, 200)}`,
+      });
     }
   });
 

@@ -73,6 +73,39 @@ function severityBadgeVariant(severity: Severity) {
   return "outline" as const;
 }
 
+type AutoFixRow = { name: string; status: string; detail?: string };
+type AutoFixStatus = { enabled: boolean; intervalMinutes: number; lastAutomatic: { at: string; fixedCount: number; errorCount: number; fixes: AutoFixRow[] } | null };
+
+const FIX_LABELS: Record<string, string> = {
+  payment_recovery: "Unconfirmed payments",
+  clear_normal_refusals: "Normal refusals (not problems)",
+  resolve_stopped_errors: "Errors that stopped happening",
+  role_feature_defaults: "Role permissions",
+  footer_defaults: "Footer sections",
+  stale_rider_assignments: "Riders stuck searching",
+  settings_cache: "Platform settings",
+  resolve_stale_logs: "Old warnings",
+  product_rating_sync: "Product ratings",
+};
+const FIX_COLOR: Record<string, string> = { fixed: "#00796B", ok: "#6B6B6B", skipped: "#8A8A8A", error: "#B3261E" };
+const FIX_WORD: Record<string, string> = { fixed: "Fixed", ok: "OK", skipped: "Skipped", error: "Failed" };
+
+function AutoFixList({ rows }: { rows: AutoFixRow[] }) {
+  return (
+    <div>
+      {rows.map((f, i) => (
+        <div key={f.name} style={{ display: "flex", gap: 12, justifyContent: "space-between", padding: "10px 0", borderBottom: i === rows.length - 1 ? "none" : "1px solid rgba(127,127,127,.18)" }}>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontSize: 14, fontWeight: 600 }}>{FIX_LABELS[f.name] || f.name}</div>
+            {f.detail && <div style={{ fontSize: 12.5, color: "#6B6B6B", marginTop: 2, wordBreak: "break-word" }}>{f.detail}</div>}
+          </div>
+          <span style={{ fontSize: 13, fontWeight: 700, color: FIX_COLOR[f.status] || "#6B6B6B", flexShrink: 0 }}>{FIX_WORD[f.status] || f.status}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export default function AdminSystemActivities() {
   const { user, isAuthenticated, isLoading: authLoading } = useAuth();
   const [, navigate] = useLocation();
@@ -85,6 +118,7 @@ export default function AdminSystemActivities() {
   const [isExporting, setIsExporting] = useState(false);
   const [resolvingId, setResolvingId] = useState<string | null>(null);
   const [isAutoFixing, setIsAutoFixing] = useState(false);
+  const [lastFixResults, setLastFixResults] = useState<AutoFixRow[] | null>(null);
   const { isMobile } = useMobileDevice();
   const [phonePick, setPhonePick] = useState<SystemActivityRow | null>(null);
 
@@ -115,6 +149,13 @@ export default function AdminSystemActivities() {
     refetchOnWindowFocus: true,
     refetchInterval: 15000,
     staleTime: 5000,
+  });
+
+  const autoFixStatusQuery = useQuery<AutoFixStatus>({
+    queryKey: ["/api/admin/system-health/auto-fix/status"],
+    queryFn: () => fetchSameOriginJson<AutoFixStatus>("/api/admin/system-health/auto-fix/status", { cache: "no-store" }),
+    enabled: isAuthenticated && (normalizedRole === "admin" || normalizedRole === "super_admin"),
+    refetchInterval: 60000,
   });
 
   const activitiesQuery = useQuery<SystemActivityRow[]>({
@@ -169,6 +210,8 @@ export default function AdminSystemActivities() {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data?.error || "Auto-fix failed");
+      setLastFixResults(Array.isArray(data?.fixes) ? data.fixes : null);
+      void autoFixStatusQuery.refetch();
       const { fixedCount, errorCount, fixes } = data as {
         fixedCount: number;
         errorCount: number;
@@ -177,8 +220,8 @@ export default function AdminSystemActivities() {
       toast({
         title: fixedCount > 0 ? `Auto-Fix: ${fixedCount} fix(es) applied` : "Auto-Fix: Nothing needed fixing",
         description: errorCount > 0
-          ? `${errorCount} check(s) failed. See results below.`
-          : fixes.map(f => `${f.name}: ${f.detail || f.status}`).join(" • ").slice(0, 200),
+          ? `${errorCount} check(s) failed. See the results on this page.`
+          : fixes.filter((f) => f.status === "fixed").map((f) => FIX_LABELS[f.name] || f.name).join(", ") || "Everything checked is fine.",
       });
       void summaryQuery.refetch();
       void activitiesQuery.refetch();
@@ -242,6 +285,14 @@ export default function AdminSystemActivities() {
   const activities = activitiesQuery.data || [];
 
   // Phone layout (approved design, 6 Dec 2026)
+  const autoStatus = autoFixStatusQuery.data;
+  const autoLine = !autoStatus
+    ? "Runs by itself every 15 minutes"
+    : autoStatus.enabled
+    ? `Runs by itself every ${autoStatus.intervalMinutes} minutes${autoStatus.lastAutomatic ? ` · last run ${new Date(autoStatus.lastAutomatic.at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}, ${autoStatus.lastAutomatic.fixedCount} fixed` : " · first run starts soon after an update"}`
+    : "Automatic fixing is off";
+  const fixRows = lastFixResults || autoStatus?.lastAutomatic?.fixes || null;
+
   if (isMobile) {
     const sum = summaryQuery.data;
     const rows = activitiesQuery.data || [];
@@ -274,8 +325,17 @@ export default function AdminSystemActivities() {
         <div style={{ padding: "0 24px" }}>
           <ListRow title="Platform Health" sub="Servers, database and payments" onClick={() => navigate("/admin/platform-health")} right={<span style={{ color: "#8A8A8A" }}>›</span>} />
           <ListRow title="Error Monitoring" sub="Errors reported by Sentry" onClick={() => navigate("/admin/sentry")} right={<span style={{ color: "#8A8A8A" }}>›</span>} />
-          <ListRow last title={isAutoFixing ? "Fixing…" : "Run auto-fix"} sub="Fix known safe issues automatically" onClick={isAutoFixing ? undefined : () => void handleAutoFix()} />
+          <ListRow last={normalizedRole !== "super_admin"} title="Analytics & tracking" sub="Google Analytics and visitor tracking" onClick={() => navigate("/admin/platform-analytics")} right={<span style={{ color: "#8A8A8A" }}>›</span>} />
+          {normalizedRole === "super_admin" && (
+            <ListRow last title={isAutoFixing ? "Fixing…" : "Run auto-fix now"} sub={autoLine} onClick={isAutoFixing ? undefined : () => void handleAutoFix()} />
+          )}
         </div>
+        {fixRows && fixRows.length > 0 && (
+          <>
+            <SectionLabel>{lastFixResults ? "Auto-fix results" : "Last automatic fix"}</SectionLabel>
+            <div style={{ padding: "0 24px" }}><AutoFixList rows={fixRows} /></div>
+          </>
+        )}
         <Sheet open={!!pick} onClose={() => setPhonePick(null)} title={pick?.title}>
           {pick && (
             <div style={{ fontSize: 14, lineHeight: 1.5 }}>
@@ -337,6 +397,19 @@ export default function AdminSystemActivities() {
             </Button>
           </div>
         </div>
+
+        <Card data-testid="card-automatic-fix">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-lg flex items-center gap-2"><Wrench className="h-4 w-4" /> Automatic fixes</CardTitle>
+            <CardDescription>{autoLine}. It confirms payments Paystack took but we never heard about, clears normal refusals that are not problems, closes errors that stopped happening, and frees riders stuck searching.</CardDescription>
+          </CardHeader>
+          {fixRows && fixRows.length > 0 && (
+            <CardContent>
+              <p className="text-sm font-medium mb-1">{lastFixResults ? "Auto-fix results" : "Last automatic fix"}</p>
+              <AutoFixList rows={fixRows} />
+            </CardContent>
+          )}
+        </Card>
 
         <div className="grid gap-4 md:grid-cols-3">
           <Card>

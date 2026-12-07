@@ -112,6 +112,8 @@ export default function AdminPlatformAnalytics() {
         <Pills items={(Object.keys(RANGE_LABELS) as Range[]).map((r) => ({ value: r, label: RANGE_LABELS[r].replace("Last ", "") }))} value={range} onChange={(v) => setRange(v as Range)} />
         {isLoading ? <Spinner /> : notSet ? (
           <EmptyState icon={MI.chart} title="Google Analytics isn't connected" text="Ask the developer to connect it. Your data will show here once it's set up." />
+        ) : data?.error ? (
+          <EmptyState icon={MI.chart} title="Analytics couldn't load" text={data.error} />
         ) : (<>
           <StatRow items={[{ value: fmt(totals.totalUsers), label: "Visitors" }, { value: fmt(totals.sessions), label: "Visits" }, { value: fmt(totals.screenPageViews), label: "Page views" }]} />
           <StatRow items={[{ value: avgDuration === "—" ? "0m" : avgDuration, label: "Time per visit" }, { value: `${fmt(totals.bounceRate ? String(Number(totals.bounceRate) * 100) : undefined)}%`, label: "Left quickly" }, { value: ghs(totals.purchaseRevenue || 0), label: "Sales (GA4)" }]} />

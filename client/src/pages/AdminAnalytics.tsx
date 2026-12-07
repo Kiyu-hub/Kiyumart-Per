@@ -12,9 +12,6 @@ import { useLanguage } from "@/contexts/LanguageContext";
 import {
   buildCsv,
   logReportActivity,
-  openPrintReportWindow,
-  renderPrintReportError,
-  renderPrintReportWindow,
   triggerDownload,
 } from "@/lib/reporting";
 import { usePlatformSettings } from "@/hooks/usePlatformSettings";
@@ -37,8 +34,8 @@ import {
   Truck,
   Users,
 } from "lucide-react";
-import pdfLogoDark from "@assets/kiyumart_logo_dark.png";
-import pdfLogoLight from "@assets/kiyumart_logo_light.png";
+import { downloadReportPdf } from "@/lib/reportPdf";
+import { useToast } from "@/hooks/use-toast";
 
 type Method = "rider" | "delivery" | "bus" | "pickup";
 
@@ -239,14 +236,6 @@ const compactText = (value?: string | null) =>
     .replace(/\s+/g, " ")
     .trim();
 
-const escapeHtml = (value: unknown) =>
-  String(value ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-
 const formatDateTime = (value?: string | null) => {
   if (!value) return "Not available";
   const date = new Date(value);
@@ -291,6 +280,7 @@ function LoadingSkeleton() {
 }
 
 export default function AdminAnalytics() {
+  const { toast } = useToast();
   const [, navigate] = useLocation();
   const { user, isAuthenticated, isLoading: authLoading } = useAuth();
   const queryClient = useQueryClient();
@@ -806,23 +796,14 @@ export default function AdminAnalytics() {
   };
 
   const exportPdf = async () => {
-    const reportWindow = openPrintReportWindow("KiyuMart Platform Analytics", "Preparing your premium analytics report...");
     const scope = buildReportScope();
-    await logReportActivity({
-      action: "request",
-      reportType: currentReportType,
-      format: "pdf",
-      scope,
-      status: "success",
-    });
+    await logReportActivity({ action: "request", reportType: currentReportType, format: "pdf", scope, status: "success" });
     try {
       setExporting("pdf");
-      const prefersDarkPdf = false;
-      const pdfLogoUrl = new URL(prefersDarkPdf ? pdfLogoLight : pdfLogoDark, window.location.origin).toString();
       const rows = await toExportRows();
-
       const totalCommission = rows.reduce((sum, row) => sum + num(row.platform_commission_amount), 0);
       const totalSellerPaid = rows.reduce((sum, row) => sum + num(row.seller_paid_amount), 0);
+      const totalSales = rows.reduce((sum, row) => sum + num(row.order_total), 0);
       const completedCount = rows.filter((row) => row.completed === "yes").length;
       const methodSummary = rows.reduce<Record<string, number>>((acc, row) => {
         const method = String(row.delivery_method || "unknown");
@@ -830,249 +811,62 @@ export default function AdminAnalytics() {
         return acc;
       }, {});
       const topStores = rows.reduce<Record<string, number>>((acc, row) => {
-        const storeName = String(row.store_name || "Unknown Store");
+        const storeName = String(row.store_name || "Unknown store");
         acc[storeName] = (acc[storeName] || 0) + num(row.order_total);
         return acc;
       }, {});
-
-      const orderRowsMarkup = rows
-        .slice(0, 14)
-        .map(
-          (row) => `
-            <tr>
-              <td>
-                <div class="table-primary">${escapeHtml(row.order_number || row.order_id)}</div>
-                <div class="table-secondary">${escapeHtml(formatDateTime(row.order_created_at))}</div>
-              </td>
-              <td>${escapeHtml(row.store_name || "Unknown Store")}</td>
-              <td>${escapeHtml(row.current_status)}</td>
-              <td>${escapeHtml(row.payment_status || "pending")}</td>
-              <td>${escapeHtml(row.delivery_method)}</td>
-              <td class="table-amount">GHS ${escapeHtml(row.order_total)}</td>
-            </tr>
-          `,
-        )
-        .join("");
-
-      const methodMarkup = Object.entries(methodSummary)
-        .sort((a, b) => b[1] - a[1])
-        .map(
-          ([method, count]) => `
-            <div class="compact-row">
-              <span>${escapeHtml(method)}</span>
-              <span>${escapeHtml(String(count))} orders</span>
-            </div>
-          `,
-        )
-        .join("");
-
-      const storeMarkup = Object.entries(topStores)
-        .sort((a, b) => b[1] - a[1])
-        .slice(0, 8)
-        .map(
-          ([storeName, revenue]) => `
-            <div class="compact-row">
-              <span>${escapeHtml(storeName)}</span>
-              <span>GHS ${escapeHtml(revenue.toFixed(2))}</span>
-            </div>
-          `,
-        )
-        .join("");
-
-      if (!reportWindow) {
-        throw new Error("Please allow pop-ups so your PDF report can open.");
-      }
-
-      renderPrintReportWindow(reportWindow, "KiyuMart Platform Analytics", `
-        <!DOCTYPE html>
-        <html lang="en">
-          <head>
-            <meta charset="utf-8" />
-            <meta name="viewport" content="width=device-width, initial-scale=1" />
-            <title>KiyuMart Platform Analytics</title>
-            <style>
-              :root {
-                --ink: #102a43;
-                --muted: #5c6b7a;
-                --border: #d9e2ec;
-                --surface: #ffffff;
-                --soft: #f7fafc;
-                --accent: #0b8f74;
-                --accent-soft: rgba(11, 143, 116, 0.1);
-              }
-              * { box-sizing: border-box; }
-              body { margin: 0; font-family: "Segoe UI", Arial, sans-serif; color: var(--ink); background: #eef4f7; }
-              .page { max-width: 1040px; margin: 0 auto; min-height: 100vh; background: var(--surface); }
-              .hero {
-                padding: 34px 40px 28px;
-                background:
-                  linear-gradient(135deg, rgba(11, 143, 116, 0.16), rgba(9, 34, 76, 0.06)),
-                  linear-gradient(180deg, #ffffff, #f8fbfc);
-                border-bottom: 1px solid var(--border);
-              }
-              .hero-top { display: flex; align-items: center; gap: 16px; }
-              .hero-top img { height: 42px; width: auto; object-fit: contain; }
-              .eyebrow {
-                display: inline-block; padding: 6px 12px; border-radius: 999px; background: var(--accent-soft);
-                color: var(--accent); font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
-              }
-              h1 { margin: 14px 0 8px; font-size: 34px; line-height: 1.05; }
-              .hero-copy { max-width: 680px; color: var(--muted); font-size: 15px; line-height: 1.6; }
-              .summary-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-top: 24px; }
-              .summary-card { border: 1px solid var(--border); border-radius: 18px; padding: 16px 18px; background: rgba(255,255,255,0.9); }
-              .summary-label { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; }
-              .summary-value { margin-top: 8px; font-size: 24px; font-weight: 700; }
-              .content { padding: 28px 40px 40px; }
-              .section { margin-top: 28px; }
-              .section:first-child { margin-top: 0; }
-              .section-heading { display: flex; align-items: center; gap: 10px; margin: 0 0 14px; }
-              .section-icon {
-                width: 30px; height: 30px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center;
-                background: var(--accent-soft); color: var(--accent); font-size: 13px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;
-              }
-              .section-title { margin: 0; font-size: 18px; font-weight: 700; }
-              .report-table-wrap { border: 1px solid var(--border); border-radius: 18px; overflow: hidden; background: var(--surface); }
-              .report-table { width: 100%; border-collapse: collapse; }
-              .report-table thead { background: #f4f8fb; }
-              .report-table th, .report-table td {
-                padding: 14px 16px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; font-size: 14px;
-              }
-              .report-table th {
-                color: var(--muted); font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; font-weight: 700;
-              }
-              .report-table tbody tr:last-child td { border-bottom: none; }
-              .table-primary { font-weight: 700; font-size: 14px; }
-              .table-secondary { margin-top: 4px; color: var(--muted); font-size: 12px; }
-              .table-amount { white-space: nowrap; color: var(--accent); font-weight: 700; }
-              .compact-list { border: 1px solid var(--border); border-radius: 16px; overflow: hidden; background: var(--surface); }
-              .compact-row {
-                display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 14px 16px;
-                border-bottom: 1px solid var(--border); font-size: 14px;
-              }
-              .compact-row:last-child { border-bottom: none; }
-              .two-col { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
-              .empty-state {
-                padding: 18px 16px; border: 1px dashed var(--border); border-radius: 14px; color: var(--muted); background: var(--soft); font-size: 14px;
-              }
-              .footer-note {
-                margin-top: 30px; padding-top: 18px; border-top: 1px solid var(--border); color: var(--muted); font-size: 12px; line-height: 1.6;
-              }
-              .print-footer { display: none; }
-              @page { margin: 16mm; }
-              @media print {
-                body { background: #fff; }
-                .page { max-width: none; }
-                .content { padding-bottom: 72px; }
-                .print-footer {
-                  display: flex; position: fixed; left: 16mm; right: 16mm; bottom: 8mm; align-items: center; justify-content: space-between;
-                  color: var(--muted); font-size: 11px; border-top: 1px solid var(--border); padding-top: 8px; background: #fff;
-                }
-              }
-            </style>
-          </head>
-          <body>
-            <div class="page">
-              <section class="hero">
-                <div class="hero-top">
-                  <img src="${pdfLogoUrl}" alt="KiyuMart" />
-                  <div>
-                    <span class="eyebrow">${escapeHtml(isSuperAdmin ? "Platform Analytics Report" : `${locationEntityLabel} Analytics Report`)}</span>
-                    <h1>KiyuMart Live Order Ledger</h1>
-                    <div class="hero-copy">
-                      A premium operations report covering order flow, payment completion, commission totals, seller payouts,
-                      and delivery mix for the selected analytics scope.
-                    </div>
-                  </div>
-                </div>
-                <div class="summary-grid">
-                  <div class="summary-card"><div class="summary-label">Orders In Scope</div><div class="summary-value">${escapeHtml(String(rows.length))}</div></div>
-                  <div class="summary-card"><div class="summary-label">Completed Orders</div><div class="summary-value">${escapeHtml(String(completedCount))}</div></div>
-                  <div class="summary-card"><div class="summary-label">Platform Commission</div><div class="summary-value">GHS ${escapeHtml(totalCommission.toFixed(2))}</div></div>
-                  <div class="summary-card"><div class="summary-label">Seller Paid</div><div class="summary-value">GHS ${escapeHtml(totalSellerPaid.toFixed(2))}</div></div>
-                </div>
-              </section>
-              <main class="content">
-                <section class="section">
-                  <div class="section-heading">
-                    <span class="section-icon">SC</span>
-                    <h2 class="section-title">Scope Summary</h2>
-                  </div>
-                  <div class="compact-list">
-                    <div class="compact-row"><span>Date Preset</span><span>${escapeHtml(String(scope.datePreset || "custom"))}</span></div>
-                    <div class="compact-row"><span>From</span><span>${escapeHtml(String(scope.fromDate || "Not set"))}</span></div>
-                    <div class="compact-row"><span>To</span><span>${escapeHtml(String(scope.toDate || "Not set"))}</span></div>
-                    <div class="compact-row"><span>Delivery Method</span><span>${escapeHtml(String(scope.deliveryMethod || "all"))}</span></div>
-                    <div class="compact-row"><span>${escapeHtml(locationEntityLabel)}</span><span>${escapeHtml(String(scope.zone || "all"))}</span></div>
-                  </div>
-                </section>
-
-                <section class="section">
-                  <div class="section-heading">
-                    <span class="section-icon">OR</span>
-                    <h2 class="section-title">Recent Orders</h2>
-                  </div>
-                  <div class="report-table-wrap">
-                    <table class="report-table">
-                      <thead>
-                        <tr>
-                          <th>Order</th>
-                          <th>Store</th>
-                          <th>Status</th>
-                          <th>Payment</th>
-                          <th>Method</th>
-                          <th>Total</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        ${orderRowsMarkup}
-                      </tbody>
-                    </table>
-                  </div>
-                </section>
-
-                <section class="section">
-                  <div class="two-col">
-                    <div>
-                      <div class="section-heading">
-                        <span class="section-icon">DM</span>
-                        <h2 class="section-title">Delivery Mix</h2>
-                      </div>
-                      <div class="compact-list">${methodMarkup || `<div class="empty-state">No delivery data available.</div>`}</div>
-                    </div>
-                    <div>
-                      <div class="section-heading">
-                        <span class="section-icon">TS</span>
-                        <h2 class="section-title">Top Stores</h2>
-                      </div>
-                      <div class="compact-list">${storeMarkup || `<div class="empty-state">No store revenue data available.</div>`}</div>
-                    </div>
-                  </div>
-                </section>
-
-                <div class="footer-note">
-                  This report reflects the current live order transaction ledger for the selected analytics filters.
-                  For raw spreadsheet analysis, use the CSV export from the analytics page.
-                </div>
-              </main>
-              <div class="print-footer">
-                <span>KiyuMart Platform Analytics</span>
-                <span>${escapeHtml(formatDateTime(new Date().toISOString()))}</span>
-              </div>
-            </div>
-          </body>
-        </html>
-      `);
+      await downloadReportPdf({
+        title: isSuperAdmin ? "Platform analytics" : `${locationEntityLabel} analytics`,
+        summary: [
+          ["Orders", String(rows.length)],
+          ["Completed", String(completedCount)],
+          ["Sales", `GHS ${totalSales.toFixed(2)}`],
+          ["KiyuMart commission", `GHS ${totalCommission.toFixed(2)}`],
+          ["Paid to sellers", `GHS ${totalSellerPaid.toFixed(2)}`],
+        ],
+        detailsTitle: "Filters",
+        details: [
+          ["Date range", String(scope.datePreset || "custom")],
+          ["From", String(scope.fromDate || "Not set")],
+          ["To", String(scope.toDate || "Not set")],
+          ["Delivery method", String(scope.deliveryMethod || "all")],
+          [locationEntityLabel, String(scope.zone || "all")],
+        ],
+        tables: [
+          {
+            title: "Top stores",
+            columns: ["Store", "Sales"],
+            alignRight: [1],
+            rows: Object.entries(topStores).sort((a, b) => b[1] - a[1]).slice(0, 10).map(([s, v]) => [s, `GHS ${v.toFixed(2)}`]),
+          },
+          {
+            title: "Delivery methods",
+            columns: ["Method", "Orders"],
+            alignRight: [1],
+            rows: Object.entries(methodSummary).sort((a, b) => b[1] - a[1]).map(([m, c]) => [m, String(c)]),
+          },
+          {
+            title: "Orders",
+            columns: ["Order", "Date", "Store", "Status", "Payment", "Total"],
+            widths: [1.9, 1.3, 1.4, 1.1, 0.7, 0.9],
+            alignRight: [5],
+            rows: rows.slice(0, 300).map((row) => [
+              displayOrderNumber({ orderNumber: row.order_number, id: row.order_id }),
+              formatDateTime(row.order_created_at),
+              String(row.store_name || "Unknown store"),
+              String(row.current_status || ""),
+              String(row.payment_status || "pending"),
+              `GHS ${num(row.order_total).toFixed(2)}`,
+            ]),
+          },
+        ],
+        fileName: `kiyumart-analytics-${new Date().toISOString().slice(0, 10)}.pdf`,
+      });
       await logReportActivity({ action: "generate", reportType: currentReportType, format: "pdf", scope, status: "success" });
       await logReportActivity({ action: "download", reportType: currentReportType, format: "pdf", scope, status: "success" });
       void refetchReportActivity();
     } catch (error: any) {
-      if (reportWindow) {
-        renderPrintReportError(
-          reportWindow,
-          "Analytics report failed",
-          error?.message || "The report could not be prepared right now. Please try again shortly.",
-        );
-      }
+      toast({ title: "Couldn't make the PDF", description: error?.message || "Please try again.", variant: "destructive" });
       await logReportActivity({ action: "generate", reportType: currentReportType, format: "pdf", scope, status: "failed" });
     } finally {
       setExporting("none");

@@ -541,6 +541,7 @@ export interface IStorage {
   getOrder(id: string): Promise<Order | undefined>;
   getAllOrders(): Promise<Order[]>;
   getOrdersByCheckoutSession(sessionId: string): Promise<Order[]>;
+  getOrdersAwaitingPaymentCheck(olderThan: Date, newerThan: Date, limit: number): Promise<Order[]>;
   getOrdersByUser(userId: string, role: "buyer" | "seller" | "rider"): Promise<Order[]>;
   getOrderItems(orderId: string): Promise<Array<{
     productId: string;
@@ -1504,6 +1505,23 @@ export class DbStorage implements IStorage {
     const result = await db.select().from(orders).orderBy(desc(orders.createdAt));
     this.setCachedResult(cacheKey, result);
     return result;
+  }
+
+  /** Unpaid orders that have a Paystack reference: the payment may have gone through without us hearing. */
+  async getOrdersAwaitingPaymentCheck(olderThan: Date, newerThan: Date, limit: number): Promise<Order[]> {
+    return db
+      .select()
+      .from(orders)
+      .where(
+        and(
+          eq(orders.paymentStatus, "pending"),
+          isNotNull(orders.paymentReference),
+          lte(orders.createdAt, olderThan),
+          gte(orders.createdAt, newerThan),
+        ),
+      )
+      .orderBy(desc(orders.createdAt))
+      .limit(limit);
   }
 
   async getOrdersByCheckoutSession(sessionId: string): Promise<Order[]> {
