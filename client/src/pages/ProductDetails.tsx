@@ -2282,6 +2282,30 @@ export default function ProductDetails() {
                 </div>
               )}
 
+              <div className="rounded-2xl border border-border/70 bg-card px-4 py-4 shadow-sm" data-testid="pdp-delivery-duration">
+                <div className="flex items-start gap-3">
+                  <div className="mt-0.5 flex h-9 w-9 items-center justify-center rounded-xl bg-primary/10 text-primary shrink-0">
+                    <Truck className="h-4 w-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">Delivery Information</p>
+                    <p className="mt-1 text-sm font-semibold text-foreground">Seller delivery duration</p>
+                    <p className={`mt-1 text-base font-extrabold ${product.deliveryDuration?.trim() ? "text-primary" : "text-muted-foreground"}`} data-testid="text-delivery-duration">
+                      {deliveryDurationLabel}
+                    </p>
+
+                    {expectedDeliveryText && (
+                      <div className="mt-3 border-l-2 border-primary/30 pl-3">
+                        <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-primary/80">
+                          Estimated delivery date
+                        </p>
+                        <p className="mt-1 text-sm font-semibold text-primary leading-relaxed">{expectedDeliveryText}</p>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+
               {/* ── Quantity & Actions ── */}
               <div className="space-y-4 pt-1" style={{ boxSizing: 'border-box' }}>
                 {/* Quantity Selector */}
@@ -2562,30 +2586,6 @@ export default function ProductDetails() {
                     </div>
                   </div>
                 )}
-              </div>
-
-              <div className="pt-4 border-t border-border/50" style={{ boxSizing: 'border-box' }}>
-                <div className="rounded-2xl border border-border/70 bg-card px-4 py-4 shadow-sm">
-                  <div className="flex items-start gap-3">
-                    <div className="w-11 h-11 rounded-2xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
-                      <Truck className="w-5 h-5" />
-                    </div>
-                    <div className="min-w-0">
-                      <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">Delivery Information</p>
-                      <p className="text-base font-semibold text-foreground mt-1">Fast Delivery</p>
-                      <p className="text-sm text-muted-foreground mt-1">{deliveryDurationLabel}</p>
-
-                      {expectedDeliveryText && (
-                        <div className="mt-3 border-l-2 border-primary/30 pl-3">
-                          <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-primary/80">
-                            Expected Delivery
-                          </p>
-                          <p className="mt-1 text-sm text-foreground leading-relaxed">{expectedDeliveryText}</p>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                </div>
               </div>
             </div>
           </div>

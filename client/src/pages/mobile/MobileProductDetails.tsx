@@ -52,6 +52,77 @@ interface ProductVariant {
   priceAdjustment: string;
 }
 
+interface ProductReview {
+  id: string;
+  rating: number;
+  comment?: string | null;
+  userName?: string | null;
+}
+
+function MobileProductReviews({
+  reviews,
+  isLoading,
+  isError,
+  paper,
+  ink,
+  subtle,
+  edge,
+}: {
+  reviews: ProductReview[];
+  isLoading: boolean;
+  isError: boolean;
+  paper: string;
+  ink: string;
+  subtle: string;
+  edge: string;
+}) {
+  return (
+    <section
+      data-testid="pdp-reviews"
+      aria-label="Customer reviews"
+      style={{ margin: "10px 12px 0", background: paper, borderRadius: 12, padding: 14, border: `1px solid ${edge}` }}
+    >
+      <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 12, marginBottom: 8 }}>
+        <strong style={{ fontSize: 14, color: ink }}>Customer reviews</strong>
+        {!isLoading && !isError && (
+          <span style={{ fontSize: 12, color: subtle }}>
+            {reviews.length} {reviews.length === 1 ? "review" : "reviews"}
+          </span>
+        )}
+      </div>
+      {isLoading ? (
+        <p style={{ margin: 0, fontSize: 13, color: subtle }}>Loading reviews…</p>
+      ) : isError ? (
+        <p style={{ margin: 0, fontSize: 13, color: subtle }}>Reviews are unavailable right now.</p>
+      ) : reviews.length === 0 ? (
+        <p style={{ margin: 0, fontSize: 13, color: subtle }}>No reviews yet.</p>
+      ) : (
+        reviews.slice(0, 3).map((review) => (
+          <article
+            key={review.id}
+            data-testid={`pdp-review-${review.id}`}
+            style={{ borderTop: `1px solid ${edge}`, paddingTop: 10, marginTop: 10 }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
+              <strong style={{ minWidth: 0, fontSize: 13, color: ink }}>{review.userName || "Customer"}</strong>
+              <span aria-label={`${review.rating} out of 5 stars`} style={{ flexShrink: 0, color: "#D99A00", letterSpacing: 1 }}>
+                {Array.from({ length: 5 }, (_, index) => (
+                  <span key={index}>{index < Math.round(review.rating) ? "★" : "☆"}</span>
+                ))}
+              </span>
+            </div>
+            {review.comment && (
+              <p style={{ margin: "6px 0 0", fontSize: 13, lineHeight: 1.5, color: subtle, whiteSpace: "pre-wrap" }}>
+                {review.comment}
+              </p>
+            )}
+          </article>
+        ))
+      )}
+    </section>
+  );
+}
+
 
 // Seller-entered product facts for the details list. Uses the labels the seller
 // saw on the product form; internal flags (homepage picks, demo tags) are hidden.
@@ -303,6 +374,16 @@ export default function MobileProductDetails() {
     queryFn: () => fetchSameOriginJson("/api/cart", { cache: "no-store" }),
     refetchOnMount: "always",
     staleTime: 0,
+  });
+
+  const {
+    data: reviews = [],
+    isLoading: reviewsLoading,
+    isError: reviewsError,
+  } = useQuery<ProductReview[]>({
+    queryKey: ["/api/products", productId, "reviews"],
+    queryFn: () => fetchSameOriginJson<ProductReview[]>(`/api/products/${productId}/reviews`),
+    enabled: !!productId && !!product,
   });
 
   const { data: relatedProducts = [] } = useQuery<Product[]>({
@@ -593,6 +674,8 @@ export default function MobileProductDetails() {
 
   const descText = String(product.description || "").trim();
   const productSpecs = buildProductSpecs(product);
+  const productSpecsWithoutDelivery = productSpecs.filter((row) => row.label !== "Delivery");
+  const deliveryDuration = String(product.deliveryDuration || "").trim();
   const measurementGuide = isMeasurementGuide(product.dynamicFields?.measurementGuide) ? product.dynamicFields!.measurementGuide as any : null;
   const legacySizeGuide = measurementGuide ? null : readLegacySizeGuide((product.dynamicFields as any)?.sizeGuide);
   // Which measuring picture fits this item (bag, shoes, hijab/scarf, dress, trousers…).
@@ -747,13 +830,20 @@ export default function MobileProductDetails() {
             <div style={{ display: "flex", gap: 9, flexWrap: "wrap" }}>{sizeOptions.map(size => <button key={size} onClick={() => handleSizeSelect(size)} aria-pressed={size.toLowerCase() === selectedSize.toLowerCase()}
               style={{ minWidth: 51, minHeight: 46, borderRadius: 8, border: size.toLowerCase() === selectedSize.toLowerCase() ? `2px solid ${brand}` : `1px solid ${edge}`, background: size.toLowerCase() === selectedSize.toLowerCase() ? brand : "transparent", color: size.toLowerCase() === selectedSize.toLowerCase() ? "white" : ink, fontWeight: 700, cursor: "pointer", padding: "0 12px" }}>{size}</button>)}</div>
           </div>}
+          {deliveryDuration && (
+            <div data-testid="pdp-delivery-duration" style={{ border: `1px solid ${edge}`, borderLeft: `3px solid ${brand}`, borderRadius: 10, padding: "11px 13px", marginBottom: 12 }}>
+              <span style={{ display: "block", fontSize: 11, fontWeight: 700, color: subtle, textTransform: "uppercase", letterSpacing: 0.5 }}>Delivery duration</span>
+              <strong style={{ display: "block", marginTop: 4, color: brand, fontSize: 15, fontWeight: 800 }}>{deliveryDuration}</strong>
+            </div>
+          )}
           {needsSizeChoice && availableStock > 0 && <div role="status" style={{ fontSize: 12, color: subtle, paddingTop: 2 }}>Please choose your size.</div>}
           <div style={{ fontSize: 12, color: availableStock > 0 ? brand : "#C64040", padding: "9px 0 20px", fontWeight: 700 }}>{availableStock > 0 ? (availableStock <= 5 ? `Only ${availableStock} remaining` : "Available") : "Sold out"}</div>
           <button onClick={() => setEditorialDetailsOpen(true)} style={sectionButton}><span>Product details & care</span><span>＋</span></button>
           {(sizeOptions.length > 0 || measurementGuide || legacySizeGuide) && <button onClick={() => setEditorialSizeGuideOpen(true)} style={sectionButton}><span>{measurementGuide || legacySizeGuide ? "Size & measurements" : "Size & fit"}</span><span>↗</span></button>}
           {descText && <div style={{ borderTop: `1px solid ${edge}`, padding: "19px 0 6px", fontSize: 13, lineHeight: 1.7, color: subtle, whiteSpace: "pre-wrap" }}>{descText}</div>}
-          {productSpecs.length > 0 && <dl style={{ margin: "12px 0 25px" }}>
-            {productSpecs.map(row => <div key={row.label} style={{ borderTop: `1px solid ${edge}`, display: "flex", justifyContent: "space-between", gap: 20, padding: "13px 0", fontSize: 13 }}>
+          <MobileProductReviews reviews={reviews} isLoading={reviewsLoading} isError={reviewsError} paper={paper} ink={ink} subtle={subtle} edge={edge} />
+          {productSpecsWithoutDelivery.length > 0 && <dl style={{ margin: "12px 0 25px" }}>
+            {productSpecsWithoutDelivery.map(row => <div key={row.label} style={{ borderTop: `1px solid ${edge}`, display: "flex", justifyContent: "space-between", gap: 20, padding: "13px 0", fontSize: 13 }}>
               <dt style={{ color: subtle }}>{row.label}</dt><dd style={{ margin: 0, color: ink, fontWeight: 600, textAlign: "right" }}>{row.value}</dd>
             </div>)}
           </dl>}
@@ -1042,6 +1132,13 @@ export default function MobileProductDetails() {
         </div>
       )}
 
+      {deliveryDuration && (
+        <div data-testid="pdp-delivery-duration" style={{ margin: "10px 12px 0", background: card, borderRadius: 12, padding: 14, border: `1px solid ${bdr}`, borderLeft: `3px solid ${accent}` }}>
+          <span style={{ display: "block", fontSize: 11, fontWeight: 700, color: muted, textTransform: "uppercase", letterSpacing: 0.5 }}>Delivery duration</span>
+          <strong style={{ display: "block", marginTop: 4, color: accent, fontSize: 15, fontWeight: 800 }}>{deliveryDuration}</strong>
+        </div>
+      )}
+
       {/* Video */}
       {product.video && (
         <div data-testid="pdp-video" style={{ margin: "10px 12px 0", background: card, borderRadius: 12, padding: 14, border: `1px solid ${bdr}` }}>
@@ -1067,6 +1164,8 @@ export default function MobileProductDetails() {
           )}
         </div>
       )}
+
+      <MobileProductReviews reviews={reviews} isLoading={reviewsLoading} isError={reviewsError} paper={card} ink={txt} subtle={muted} edge={bdr} />
 
       {/* Related Products */}
       {relatedProducts.length > 0 && (
