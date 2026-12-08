@@ -235,15 +235,18 @@ export function SharedOrderSteps({ order, internalRiders, className }: { order: 
   }
   if (i === -2) {
     const notice = orderPaymentNotice(order);
+    const paymentTextColor = notice?.label === "Payment failed"
+      ? "text-destructive"
+      : "text-amber-700 dark:text-amber-400";
     return (
       <div
         role="status"
-        className={cn("flex items-start gap-3 rounded-lg border border-amber-500/30 bg-amber-500/10 p-4", className)}
+        className={cn("flex items-start gap-3 rounded-lg border border-border p-4", className)}
         data-testid="timeline-payment-required"
       >
-        <CreditCard className="mt-0.5 h-5 w-5 shrink-0 text-amber-700 dark:text-amber-400" />
+        <CreditCard className={cn("mt-0.5 h-5 w-5 shrink-0", paymentTextColor)} />
         <div>
-          <p className="font-semibold text-foreground">{notice?.label || "Payment required"}</p>
+          <p className={cn("font-semibold", paymentTextColor)}>{notice?.label || "Payment required"}</p>
           <p className="text-sm text-muted-foreground">{notice?.message || "Complete payment before the shop can start preparing this order."}</p>
         </div>
       </div>

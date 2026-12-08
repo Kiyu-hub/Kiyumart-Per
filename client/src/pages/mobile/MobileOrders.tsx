@@ -65,11 +65,14 @@ function statusBadgeStyle(label: string, isDark: boolean): CSSProperties {
   if (label === "Completed") {
     return { color: isDark ? "#81C995" : "#1E7E34", background: isDark ? "rgba(129,201,149,.14)" : "#E8F5E9" };
   }
-  if (label === "Cancelled" || label === "Payment failed") {
+  if (label === "Cancelled") {
     return { color: isDark ? "#F28B82" : "#B3261E", background: isDark ? "rgba(242,139,130,.14)" : "#FDECEA" };
   }
+  if (label === "Payment failed") {
+    return { color: isDark ? "#F28B82" : "#B3261E", background: "transparent" };
+  }
   if (label.startsWith("Payment") || label === "Waiting for payment") {
-    return { color: isDark ? "#FDD663" : "#8A5700", background: isDark ? "rgba(253,214,99,.13)" : "#FFF4D6" };
+    return { color: isDark ? "#FDD663" : "#8A5700", background: "transparent" };
   }
   return { color: isDark ? "#FDD663" : "#8A5700", background: isDark ? "rgba(253,214,99,.13)" : "#FFF4D6" };
 }

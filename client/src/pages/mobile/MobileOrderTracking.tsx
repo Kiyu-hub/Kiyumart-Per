@@ -172,7 +172,15 @@ export default function MobileOrderTracking() {
     : waitingForPayment
       ? paymentNotice?.label || "Payment required"
       : titles[current];
-  const statusColor = cancelled ? "#B3261E" : waitingForPayment ? (isDark ? "#FDD663" : "#A35A00") : finished ? "#1E7E34" : current === 0 ? c.soft : "#A35A00";
+  const statusColor = cancelled || paymentNotice?.label === "Payment failed"
+    ? (isDark ? "#F28B82" : "#B3261E")
+    : waitingForPayment
+      ? (isDark ? "#FDD663" : "#A35A00")
+      : finished
+        ? "#1E7E34"
+        : current === 0
+          ? c.soft
+          : "#A35A00";
   // Shop-booked delivery on its way: the buyer confirms they have it.
   const canConfirmReceived = !cancelled && !waitingForPayment && ["en_route", "delivered"].includes(status) && !finished;
   // In-app call with the rider during a delivery (KiyuMart riders on). The call
@@ -216,7 +224,7 @@ export default function MobileOrderTracking() {
         <div
           role="status"
           data-testid="mobile-payment-required"
-          style={{ margin: "4px 24px 0", padding: 16, borderRadius: 14, border: `1px solid ${isDark ? "rgba(253,214,99,.35)" : "#F2D28A"}`, background: isDark ? "rgba(253,214,99,.10)" : "#FFF8E8" }}
+          style={{ margin: "4px 24px 0", padding: 16, borderRadius: 14, border: `1px solid ${c.line}`, background: c.bg }}
         >
           <div style={{ display: "flex", alignItems: "flex-start", gap: 10 }}>
             <CreditCard size={20} color={statusColor} style={{ flexShrink: 0, marginTop: 1 }} aria-hidden="true" />

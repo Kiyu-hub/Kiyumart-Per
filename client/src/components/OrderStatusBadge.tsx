@@ -112,11 +112,20 @@ export default function OrderStatusBadge({ status, deliveryMethod, className, la
       : isPickup && normalizedStatus === "completed"
         ? "Completed"
       : config.label);
+  const isPaymentStatus = ["Payment required", "Payment processing", "Payment failed"].includes(label);
+  const paymentTextColor = label === "Payment failed"
+    ? "text-destructive"
+    : "text-amber-700 dark:text-amber-400";
 
   return (
     <Badge
       variant={config.variant}
-      className={cn("gap-1.5 px-3 py-1", config.className, className)}
+      className={cn(
+        "gap-1.5 px-3 py-1",
+        isPaymentStatus ? "border-transparent bg-transparent" : config.className,
+        isPaymentStatus && paymentTextColor,
+        className,
+      )}
       data-testid={`badge-${normalizedStatus}`}
     >
       <Icon className="h-3.5 w-3.5" />
