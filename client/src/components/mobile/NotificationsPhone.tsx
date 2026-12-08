@@ -50,23 +50,23 @@ export function NotificationsPhone({ notifications, isLoading, filters, kindOf, 
           {groups.map((g) => (
             <div key={g.label}>
               <div style={{ padding: "14px 20px 6px", fontSize: 13, fontWeight: 600, color: p.faint }}>{g.label}</div>
-              {g.items.map((n, i) => {
+              {g.items.map((n) => {
                 const pic = pictureOf(n);
                 return (
-                  <SwipeableRow key={n.id} rightAction={{ label: "Delete", color: "destructive", icon: <Ico d={MI.trash} size={18} />, onPress: () => onDelete(n.id) }}>
-                    <button type="button" onClick={() => onOpen(n)}
-                      style={{ width: "100%", display: "flex", gap: 14, padding: "14px 20px", border: "none", borderBottom: i === g.items.length - 1 ? "none" : `1px solid ${p.line}`, background: n.isRead ? p.bg : unreadBg, textAlign: "left", color: p.ink, cursor: "pointer", fontFamily: "inherit" }}>
+                  <SwipeableRow key={n.id} className="mx-4 mb-2 rounded-2xl" rightAction={{ label: "Delete", color: "destructive", icon: <Ico d={MI.trash} size={18} />, onPress: () => onDelete(n.id) }}>
+                    <button type="button" onClick={() => onOpen(n)} data-testid={`phone-notification-${n.id}`}
+                      style={{ width: "100%", boxSizing: "border-box", display: "flex", alignItems: "flex-start", gap: 12, padding: "14px", border: `1px solid ${n.isRead ? p.line : (p.dark ? "rgba(77,182,172,.35)" : "rgba(0,121,107,.22)")}`, borderLeft: n.isRead ? undefined : `3px solid ${MTEAL}`, borderRadius: 16, background: n.isRead ? p.bg : unreadBg, textAlign: "left", color: p.ink, cursor: "pointer", fontFamily: "inherit" }}>
                       {pic
-                        ? <img src={pic} alt="" style={{ width: 46, height: 46, borderRadius: 12, objectFit: "cover", flexShrink: 0 }} />
-                        : <span style={{ width: 46, height: 46, display: "grid", placeItems: "center", flexShrink: 0 }}><Ico d={iconFor(n.type)} size={24} /></span>}
+                        ? <img src={pic} alt="" style={{ width: 42, height: 42, borderRadius: 12, objectFit: "cover", flexShrink: 0 }} />
+                        : <span style={{ width: 42, height: 42, display: "grid", placeItems: "center", flexShrink: 0, color: n.isRead ? p.soft : MTEAL }}><Ico d={iconFor(n.type)} size={22} /></span>}
                       <span style={{ flex: 1, minWidth: 0 }}>
-                        <span style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
-                          <span style={{ fontSize: 15, fontWeight: n.isRead ? 500 : 700 }}>{n.title}</span>
-                          <span style={{ fontSize: 12, whiteSpace: "nowrap", color: n.isRead ? p.faint : MTEAL, fontWeight: n.isRead ? 400 : 700 }}>{shortWhen(n.createdAt)}</span>
+                        <span style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 8 }}>
+                          <span style={{ fontSize: 15, fontWeight: n.isRead ? 600 : 700, lineHeight: 1.3 }}>{n.title}</span>
+                          <span style={{ fontSize: 11.5, whiteSpace: "nowrap", color: n.isRead ? p.faint : MTEAL, fontWeight: n.isRead ? 500 : 700, paddingTop: 1 }}>{shortWhen(n.createdAt)}</span>
                         </span>
-                        <span style={{ display: "block", fontSize: 13.5, color: n.isRead ? p.soft : p.ink, marginTop: 3, lineHeight: 1.45 }}>{n.message}</span>
+                        <span style={{ display: "-webkit-box", fontSize: 13.5, color: n.isRead ? p.soft : p.ink, marginTop: 4, lineHeight: 1.45, WebkitLineClamp: 3, WebkitBoxOrient: "vertical", overflow: "hidden", wordBreak: "break-word" }}>{n.message}</span>
                       </span>
-                      {!n.isRead && <span aria-label="Unread" style={{ width: 9, height: 9, borderRadius: 5, background: MTEAL, marginTop: 6, flexShrink: 0 }} />}
+                      {!n.isRead && <span aria-label="Unread" style={{ width: 8, height: 8, borderRadius: 5, background: MTEAL, marginTop: 5, flexShrink: 0 }} />}
                     </button>
                   </SwipeableRow>
                 );

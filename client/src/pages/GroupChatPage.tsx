@@ -16,6 +16,7 @@ import { useLocation } from "wouter";
 import { useMobileDevice } from "@/hooks/useMobileDevice";
 import { MobileSellerDrawer } from "@/components/mobile/MobileSellerDrawer";
 import { EmptyState, Spinner, Ico, MI, MF, MTEAL, sellerPalette } from "@/components/mobile/MobileSellerShell";
+import { useToast } from "@/hooks/use-toast";
 
 interface GroupMessage {
   id: string;
@@ -70,6 +71,7 @@ export default function GroupChatPage({ group }: GroupChatPageProps) {
   const { user, isAuthenticated } = useAuth();
   const [, navigate] = useLocation();
   const qc = useQueryClient();
+  const { toast } = useToast();
   const [text, setText] = useState("");
   const { isMobile } = useMobileDevice();
   const [phoneMenuOpen, setPhoneMenuOpen] = useState(false);
@@ -135,6 +137,14 @@ export default function GroupChatPage({ group }: GroupChatPageProps) {
         return [...prev, msg];
       });
     },
+    onError: (error, submittedMessage) => {
+      setText((current) => current || submittedMessage);
+      toast({
+        title: "Message could not be sent",
+        description: error instanceof Error ? error.message : "Please try again.",
+        variant: "destructive",
+      });
+    },
   });
 
   const handleSend = useCallback(() => {
@@ -168,24 +178,24 @@ export default function GroupChatPage({ group }: GroupChatPageProps) {
             <div style={{ fontSize: 12, color: p.soft }}>KiyuMart sellers and team</div>
           </div>
         </header>
-        <div style={{ flex: 1, overflowY: "auto", padding: "8px 0 12px" }}>
+        <div style={{ flex: 1, minHeight: 0, overflowY: "auto", overscrollBehavior: "contain", padding: "12px 0 16px" }}>
           {isLoading ? <Spinner /> : messages.length === 0 ? (
             <EmptyState icon={Users} title="No messages yet" text="Start the conversation." />
           ) : messages.map((msg) => {
             const mine = msg.senderId === user?.id;
             return mine ? (
-              <div key={msg.id} style={{ display: "flex", justifyContent: "flex-end", padding: "3px 16px" }}>
-                <div style={{ maxWidth: "78%", background: MTEAL, color: "#fff", borderRadius: "18px 18px 4px 18px", padding: "9px 13px", fontSize: 15, lineHeight: 1.4, wordBreak: "break-word" }}>
+              <div key={msg.id} style={{ display: "flex", justifyContent: "flex-end", padding: "4px 16px" }}>
+              <div style={{ maxWidth: "86%", background: MTEAL, color: "#fff", borderRadius: "18px 18px 4px 18px", padding: "10px 14px", fontSize: 15, lineHeight: 1.5, wordBreak: "break-word", whiteSpace: "pre-wrap" }}>
                   {msg.message}
-                  <div style={{ fontSize: 11, color: "rgba(255,255,255,.75)", textAlign: "right", marginTop: 3 }}>{formatTime(msg.createdAt)}</div>
+                <div style={{ fontSize: 11, color: "rgba(255,255,255,.75)", textAlign: "right", marginTop: 4 }}>{formatTime(msg.createdAt)}</div>
                 </div>
               </div>
             ) : (
-              <div key={msg.id} style={{ padding: "4px 16px" }}>
-                <div style={{ fontSize: 12, fontWeight: 700, color: p.soft, margin: "0 0 3px 4px" }}>{msg.senderName} · {ROLE_LABELS[msg.senderRole] || msg.senderRole}</div>
-                <div style={{ maxWidth: "78%", display: "inline-block", background: p.dark ? "#262626" : "#F2F2F2", borderRadius: "18px 18px 18px 4px", padding: "9px 13px", fontSize: 15, lineHeight: 1.4, wordBreak: "break-word" }}>
+              <div key={msg.id} style={{ padding: "5px 16px" }}>
+              <div style={{ fontSize: 12, fontWeight: 700, color: p.soft, margin: "0 0 4px 4px" }}>{msg.senderName} · {ROLE_LABELS[msg.senderRole] || msg.senderRole}</div>
+              <div style={{ maxWidth: "86%", display: "inline-block", background: p.chip, border: `1px solid ${p.line}`, borderRadius: "18px 18px 18px 4px", padding: "10px 14px", fontSize: 15, lineHeight: 1.5, wordBreak: "break-word", whiteSpace: "pre-wrap" }}>
                   {msg.message}
-                  <div style={{ fontSize: 11, color: p.faint, marginTop: 3 }}>{formatTime(msg.createdAt)}</div>
+                <div style={{ fontSize: 11, color: p.faint, marginTop: 4 }}>{formatTime(msg.createdAt)}</div>
                 </div>
               </div>
             );
@@ -193,7 +203,7 @@ export default function GroupChatPage({ group }: GroupChatPageProps) {
           <div ref={bottomRef} />
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 12px calc(8px + env(safe-area-inset-bottom, 0px))", borderTop: `1px solid ${p.line}`, flexShrink: 0 }}>
-          <input value={text} onChange={(e) => setText(e.target.value)} onKeyDown={handleKeyDown} placeholder="Type a message…" maxLength={2000} disabled={sendMutation.isPending} enterKeyHint="send"
+          <input aria-label="Message" value={text} onChange={(e) => setText(e.target.value)} onKeyDown={handleKeyDown} placeholder="Message the seller community…" maxLength={2000} enterKeyHint="send" data-testid="m-seller-chat-input"
             style={{ flex: 1, minWidth: 0, height: 44, borderRadius: 22, border: "none", background: p.chip, color: p.ink, padding: "0 16px", fontSize: 16, outline: "none", fontFamily: "inherit" }} />
           <button type="button" aria-label="Send" onClick={handleSend} disabled={!text.trim() || sendMutation.isPending}
             style={{ width: 44, height: 44, borderRadius: 22, border: "none", background: MTEAL, opacity: text.trim() ? 1 : 0.5, display: "grid", placeItems: "center", cursor: "pointer", flexShrink: 0 }}>
@@ -282,7 +292,6 @@ export default function GroupChatPage({ group }: GroupChatPageProps) {
               placeholder="Type a message..."
               className="flex-1"
               maxLength={2000}
-              disabled={sendMutation.isPending}
             />
             <Button size="icon" onClick={handleSend} disabled={!text.trim() || sendMutation.isPending}>
               <Send className="h-4 w-4" />

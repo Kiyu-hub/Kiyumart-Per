@@ -577,25 +577,25 @@ export function MobileNotifications({
           {groupByDate(displayed).map((g) => (
             <div key={g.label}>
               <div style={{ padding: '14px 20px 6px', fontSize: 13, fontWeight: 600, color: c.faint }}>{g.label}</div>
-              {g.items.map((n, i) => {
+              {g.items.map((n) => {
                 const I = plainIcon(n.type);
                 const m: any = n.metadata || {};
                 const pic = m.productImage || m.image || m.imageUrl || null;
                 // Unread rows are coloured (owner, 6 Dec 2026).
                 const unreadBg = isDark ? '#10302C' : '#EEF6F5';
                 return (
-                  <button key={n.id} data-testid="notification-row" onClick={() => open(n)} style={{ width: '100%', display: 'flex', gap: 14, alignItems: 'flex-start', padding: '14px 20px', border: 0, borderBottom: i === g.items.length - 1 ? 'none' : `1px solid ${c.line}`, background: n.isRead ? 'transparent' : unreadBg, textAlign: 'left', cursor: 'pointer', color: c.ink, fontFamily: F }}>
+                  <button key={n.id} data-testid="notification-row" onClick={() => open(n)} style={{ width: 'calc(100% - 32px)', boxSizing: 'border-box', display: 'flex', gap: 12, alignItems: 'flex-start', margin: '0 16px 8px', padding: '14px', border: `1px solid ${n.isRead ? c.line : (isDark ? 'rgba(77,182,172,.35)' : 'rgba(0,121,107,.22)')}`, borderLeft: n.isRead ? undefined : `3px solid ${SUB_TEAL}`, borderRadius: 16, background: n.isRead ? c.bg : unreadBg, textAlign: 'left', cursor: 'pointer', color: c.ink, fontFamily: F }}>
                     {pic
-                      ? <img src={pic} alt="" style={{ width: 46, height: 46, borderRadius: 12, objectFit: 'cover', flexShrink: 0 }} />
-                      : <span style={{ width: 46, height: 46, display: 'grid', placeItems: 'center', flexShrink: 0 }}><I size={24} strokeWidth={1.75} color={c.ink} aria-hidden="true" /></span>}
+                      ? <img src={pic} alt="" style={{ width: 42, height: 42, borderRadius: 12, objectFit: 'cover', flexShrink: 0 }} />
+                      : <span style={{ width: 42, height: 42, display: 'grid', placeItems: 'center', flexShrink: 0, color: n.isRead ? c.soft : SUB_TEAL }}><I size={22} strokeWidth={1.75} aria-hidden="true" /></span>}
                     <span style={{ flex: 1, minWidth: 0 }}>
-                      <span style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
-                        <span style={{ fontSize: 15, fontWeight: n.isRead ? 500 : 700 }}>{n.title}</span>
-                        <span style={{ fontSize: 12, whiteSpace: 'nowrap', color: n.isRead ? c.faint : SUB_TEAL, fontWeight: n.isRead ? 400 : 700 }}>{timeAgo(n.createdAt)}</span>
+                      <span style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8 }}>
+                        <span style={{ fontSize: 15, fontWeight: n.isRead ? 600 : 700, lineHeight: 1.3 }}>{n.title}</span>
+                        <span style={{ fontSize: 11.5, whiteSpace: 'nowrap', color: n.isRead ? c.faint : SUB_TEAL, fontWeight: n.isRead ? 500 : 700, paddingTop: 1 }}>{timeAgo(n.createdAt)}</span>
                       </span>
-                      {n.message && <span style={{ display: 'block', fontSize: 13.5, color: n.isRead ? c.soft : c.ink, marginTop: 3, lineHeight: 1.45 }}>{n.message}</span>}
+                      {n.message && <span style={{ display: '-webkit-box', fontSize: 13.5, color: n.isRead ? c.soft : c.ink, marginTop: 4, lineHeight: 1.45, WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden', wordBreak: 'break-word' }}>{n.message}</span>}
                     </span>
-                    {!n.isRead && <span aria-label="Unread" style={{ width: 9, height: 9, borderRadius: 5, background: SUB_TEAL, flexShrink: 0, marginTop: 6 }} />}
+                    {!n.isRead && <span aria-label="Unread" style={{ width: 8, height: 8, borderRadius: 5, background: SUB_TEAL, flexShrink: 0, marginTop: 5 }} />}
                   </button>
                 );
               })}

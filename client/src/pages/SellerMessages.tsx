@@ -293,7 +293,6 @@ export default function SellerMessages() {
       });
     },
     onSuccess: () => {
-      setMessage("");
       queryClient.invalidateQueries({ queryKey: ["/api/messages", selectedUserId] });
     },
     onError: (error: any) => {
@@ -343,14 +342,20 @@ export default function SellerMessages() {
   }, [socket, selectedUserId, messages, markConversationReadMutation.isPending, user?.id]);
 
   const handleSendMessage = () => {
-    if (message.trim() && selectedUserId) {
+    const submittedMessage = message.trim();
+    if (submittedMessage && selectedUserId) {
       if (isTypingRef.current) {
         socket?.emit("stop_typing", { receiverId: selectedUserId });
         isTypingRef.current = false;
       }
+      setMessage("");
       sendMessageMutation.mutate({
         receiverId: selectedUserId,
-        message: message.trim(),
+        message: submittedMessage,
+      }, {
+        onError: () => {
+          setMessage((current) => current || submittedMessage);
+        },
       });
     }
   };
@@ -500,7 +505,15 @@ export default function SellerMessages() {
         </header>
 
         <div style={{ flex: 1, overflowY: "auto", padding: "8px 0 12px", overscrollBehavior: "contain" }} onClick={() => setActiveMsgId(null)}>
-          {(messagesLoading || usersLoading) ? <Spinner /> : list.length === 0 ? (
+          {(messagesLoading || usersLoading) ? <Spinner /> : !selectedUserId ? (
+            <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 12, padding: "24px 20px" }}>
+              <EmptyState icon={MI.headphones} title="Support chat is unavailable" text="Open a support ticket and our team will get back to you." />
+              <button type="button" onClick={() => navigate("/support")}
+                style={{ border: "none", borderRadius: 22, background: MTEAL, color: "#fff", padding: "11px 18px", fontSize: 14, fontWeight: 700, fontFamily: "inherit", cursor: "pointer" }}>
+                Open a support ticket
+              </button>
+            </div>
+          ) : list.length === 0 ? (
             <EmptyState icon={MI.message} title="No messages yet" text="Ask the KiyuMart team anything about your shop." />
           ) : list.map((msg) => {
             const mine = msg.senderId === user?.id;
@@ -514,7 +527,7 @@ export default function SellerMessages() {
                   <div
                     onTouchStart={() => mine && !msg.isDeleted && startLongPress(msg.id)} onTouchEnd={cancelLongPress} onTouchMove={cancelLongPress}
                     onContextMenu={(e) => { if (mine && !msg.isDeleted) { e.preventDefault(); setActiveMsgId(msg.id); } }}
-                    style={{ maxWidth: "78%", background: mine ? MTEAL : (p.dark ? "#262626" : "#F2F2F2"), color: mine ? "#fff" : p.ink, borderRadius: mine ? "18px 18px 4px 18px" : "18px 18px 18px 4px", padding: "9px 13px", fontSize: 15, lineHeight: 1.4, wordBreak: "break-word" }}>
+                    style={{ maxWidth: "86%", background: mine ? MTEAL : p.chip, border: mine ? "none" : `1px solid ${p.line}`, color: mine ? "#fff" : p.ink, borderRadius: mine ? "18px 18px 4px 18px" : "18px 18px 18px 4px", padding: "10px 14px", fontSize: 15, lineHeight: 1.5, wordBreak: "break-word" }}>
                     {msg.isDeleted ? <span style={{ fontStyle: "italic", opacity: 0.6 }}>This message was deleted</span>
                       : editing ? (
                         <span style={{ display: "flex", gap: 8, alignItems: "center", minWidth: 180 }}>
@@ -548,7 +561,7 @@ export default function SellerMessages() {
 
         <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 12px calc(8px + env(safe-area-inset-bottom, 0px))", borderTop: `1px solid ${p.line}`, flexShrink: 0, background: p.bg }}>
           <input value={message} onChange={(e) => handleTypingChange(e.target.value)} onKeyDown={(e) => e.key === "Enter" && handleSendMessage()}
-            placeholder="Type a message…" disabled={sendMessageMutation.isPending || !selectedUserId} data-testid="m-msg-input" enterKeyHint="send"
+            placeholder={selectedUserId ? "Type a message…" : "Support chat unavailable"} disabled={!selectedUserId} data-testid="m-msg-input" enterKeyHint="send"
             style={{ flex: 1, minWidth: 0, height: 44, borderRadius: 22, border: "none", background: p.chip, color: p.ink, padding: "0 16px", fontSize: 16, outline: "none", fontFamily: "inherit" }} />
           {message.trim() ? (
             <button type="button" aria-label="Send" onClick={handleSendMessage} disabled={sendMessageMutation.isPending || uploadingAudio} data-testid="m-msg-send"
