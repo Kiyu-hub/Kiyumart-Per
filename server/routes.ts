@@ -69,6 +69,8 @@ import {
   generateToken, 
   verifyToken,
   requireAuth, 
+  requireAuthAllowUnverified,
+  invalidateAccountStatus,
   requireRole,
   requireRoleAllowInactive,
   requirePermission,
@@ -825,6 +827,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
     "/api/auth/login",
     "/api/auth/logout",
     "/api/auth/me",
+    "/api/auth/send-verification-otp",
+    "/api/auth/verify-email-otp",
     "/api/auth/forgot-password",
     "/api/auth/reset-password",
     "/api/payments/webhook",
@@ -1588,7 +1592,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   );
 
   // ============ Socket.IO Authentication Middleware ============
-  io.use((socket, next) => {
+  io.use(async (socket, next) => {
     try {
       // Extract token from httpOnly cookie or auth object
       let token: string | undefined;
@@ -1618,14 +1622,20 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (!decoded) {
         return next(new Error("Invalid or expired token"));
       }
+
+      const authenticatedUser = await storage.getUser(String(decoded.id || ""));
+      if (!authenticatedUser || !authenticatedUser.emailVerified) {
+        return next(new Error("Email verification required"));
+      }
+      const role = String(authenticatedUser.role || decoded.role || "");
       
       // Bind authenticated user to socket
-      socket.data.userId = decoded.id;
-      socket.data.userEmail = decoded.email;
-      socket.data.userRole = decoded.role;
+      socket.data.userId = authenticatedUser.id;
+      socket.data.userEmail = authenticatedUser.email;
+      socket.data.userRole = role;
       
       // Auto-join user's personal room for targeted messages
-      socket.join(decoded.id);
+      socket.join(authenticatedUser.id);
 
       // Auto-join group chat rooms based on role
       const groupChatRooms: Record<string, string[]> = {
@@ -1636,11 +1646,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
         seller:        ["group_chat_sellers"],
         rider:         ["group_chat_riders"],
       };
-      const roomsToJoin = groupChatRooms[decoded.role as string] || [];
+      const roomsToJoin = groupChatRooms[role] || [];
+
       roomsToJoin.forEach((room) => socket.join(room));
 
       if (SOCKET_VERBOSE_LOGS) {
-        console.log(`Socket authenticated: ${decoded.email} (${decoded.id})`);
+        console.log(`Socket authenticated: ${authenticatedUser.email} (${authenticatedUser.id})`);
       }
       next();
     } catch (error) {
@@ -1875,29 +1886,43 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // the last 60 seconds is not replaced, so two requests never cancel each other.
   const otpSentOkAt = new Map<string, number>();
   const otpWrongTries = new Map<string, number>();
+  const otpIssueInFlight = new Map<string, Promise<"sent" | "recent">>();
   async function issueEmailOtp(user: { id: string; email: string }) {
     const email = String(user.email).toLowerCase();
-    const latest = await storage.getLatestEmailOtp(email);
-    const okAt = otpSentOkAt.get(email) || 0;
-    if (latest && Date.now() - okAt < 60_000) return "recent" as const;
-    const code = String(randomInt(100000, 1000000));
-    await storage.createEmailOtp(user.id, email, code, new Date(Date.now() + 10 * 60 * 1000));
-    otpWrongTries.delete(email);
-    const platformSettings = await storage.getPlatformSettings();
-    const platformName = String(platformSettings?.platformName || "KiyuMart").trim() || "KiyuMart";
-    const { sendOtpEmail } = await import("./email");
-    await sendOtpEmail({ to: email, code, platformName });
-    otpSentOkAt.set(email, Date.now());
-    return "sent" as const;
+    const inFlight = otpIssueInFlight.get(email);
+    if (inFlight) return inFlight;
+
+    const issue = (async () => {
+      const latest = await storage.getLatestEmailOtp(email);
+      const okAt = otpSentOkAt.get(email) || 0;
+      if (latest && Date.now() - okAt < 60_000) return "recent" as const;
+      const code = String(randomInt(100000, 1000000));
+      await storage.createEmailOtp(user.id, email, code, new Date(Date.now() + 10 * 60 * 1000));
+      otpWrongTries.delete(email);
+      const platformSettings = await storage.getPlatformSettings();
+      const platformName = String(platformSettings?.platformName || "KiyuMart").trim() || "KiyuMart";
+      const { sendOtpEmail } = await import("./email");
+      await sendOtpEmail({ to: email, code, platformName });
+      otpSentOkAt.set(email, Date.now());
+      return "sent" as const;
+    })();
+
+    otpIssueInFlight.set(email, issue);
+    try {
+      return await issue;
+    } finally {
+      if (otpIssueInFlight.get(email) === issue) otpIssueInFlight.delete(email);
+    }
   }
 
-  app.post("/api/auth/send-verification-otp", requireAuth, async (req, res) => {
+  app.post("/api/auth/send-verification-otp", requireAuthAllowUnverified, async (req, res) => {
     try {
       const user = (req as any).user;
       if (!user?.id || !user?.email) return res.status(401).json({ error: "Not authenticated" });
-      const fresh: any = await storage.getUser(user.id).catch(() => null);
-      if (fresh?.emailVerified || user.emailVerified) return res.status(200).json({ message: "Email already verified" });
-      const result = await issueEmailOtp({ id: user.id, email: fresh?.email || user.email });
+      const fresh = await storage.getUser(user.id);
+      if (!fresh) return res.status(404).json({ error: "Account not found" });
+      if (fresh.emailVerified) return res.status(200).json({ message: "Email already verified" });
+      const result = await issueEmailOtp({ id: user.id, email: fresh.email });
       return res.json({ message: result === "recent" ? "OTP already sent" : "OTP sent" });
     } catch (err: any) {
       console.error("[OTP] send error:", err?.message || err);
@@ -1967,7 +1992,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         ).catch(() => {});
   }
 
-  app.post("/api/auth/verify-email-otp", requireAuth, async (req, res) => {
+  app.post("/api/auth/verify-email-otp", requireAuthAllowUnverified, async (req, res) => {
     try {
       const user = (req as any).user;
       if (!user?.id || !user?.email) return res.status(401).json({ error: "Not authenticated" });
@@ -1975,10 +2000,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const code = String(req.body?.code || "").trim();
       if (!code || code.length !== 6) return res.status(400).json({ error: "Enter the 6-digit code." });
 
-      const savedUser: any = await storage.getUser(user.id).catch(() => null);
-      const otpEmail = String(savedUser?.email || user.email).toLowerCase();
+      const savedUser = await storage.getUser(user.id);
+      if (!savedUser) return res.status(404).json({ error: "Account not found" });
+      const otpEmail = String(savedUser.email).toLowerCase();
       const otp = await storage.getValidEmailOtp(otpEmail, code);
-      if (!otp) {
+      if (!otp || otp.userId !== user.id) {
         // 5 wrong codes and the code stops working (stops guessing).
         const tries = (otpWrongTries.get(otpEmail) || 0) + 1;
         otpWrongTries.set(otpEmail, tries);
@@ -1993,9 +2019,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
       otpWrongTries.delete(otpEmail);
 
       await storage.markEmailOtpUsed(otp.id);
-      const before = await storage.getUser(user.id).catch(() => null);
-      const wasVerified = Boolean((before as any)?.emailVerified);
+      const wasVerified = Boolean(savedUser.emailVerified);
       await storage.markUserEmailVerified(user.id);
+      invalidateAccountStatus(user.id);
 
       res.json({ message: "Email verified" });
       if (!wasVerified) {
@@ -2152,6 +2178,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const hashedPassword = await hashPassword(newPassword);
       // Mark emailVerified = false so user must confirm identity via OTP on next login
       await db.update(users).set({ password: hashedPassword, emailVerified: false }).where(eq(users.id, account.id));
+      invalidateAccountStatus(account.id);
       await db
         .update(passwordResetTokens)
         .set({ usedAt: new Date() })
@@ -2180,7 +2207,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.get("/api/auth/me", requireAuth, async (req: AuthRequest, res) => {
+  app.get("/api/auth/me", requireAuthAllowUnverified, async (req: AuthRequest, res) => {
     try {
       const currentUser = await storage.getUser(req.user!.id);
       if (!currentUser) {
@@ -2204,6 +2231,15 @@ export async function registerRoutes(app: Express): Promise<Server> {
         }
         const healed = await storage.updateUser(user.id, patch);
         if (healed) user = healed as any;
+      }
+
+      if (!user.emailVerified) {
+        return res.json({
+          id: user.id,
+          email: user.email,
+          name: user.name,
+          emailVerified: false,
+        });
       }
 
       const { password, ...userWithoutPassword } = user;
@@ -2599,6 +2635,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (!updatedUser) {
         return res.status(404).json({ error: "User not found" });
       }
+      if (updateData.emailVerified === false) invalidateAccountStatus(updatedUser.id);
 
       // Keep seller profile fields synchronized with the seller store record.
       if (updatedUser.role === "seller") {

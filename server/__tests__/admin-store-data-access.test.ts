@@ -20,9 +20,9 @@ const fakeStore = {
   verificationSelfie: "https://example.invalid/selfie.jpg",
 };
 const users: Record<string, any> = {
-  super1: { id: "super1", email: "s@example.invalid", role: "super_admin", isApproved: true, isActive: true },
-  admin1: { id: "admin1", email: "a@example.invalid", role: "admin", isApproved: true, isActive: true },
-  seller1: { id: "seller1", email: "x@example.invalid", role: "seller", isApproved: true, isActive: true },
+  super1: { id: "super1", email: "s@example.invalid", role: "super_admin", isApproved: true, isActive: true, emailVerified: true },
+  admin1: { id: "admin1", email: "a@example.invalid", role: "admin", isApproved: true, isActive: true, emailVerified: true },
+  seller1: { id: "seller1", email: "x@example.invalid", role: "seller", isApproved: true, isActive: true, emailVerified: true },
 };
 
 async function run() {

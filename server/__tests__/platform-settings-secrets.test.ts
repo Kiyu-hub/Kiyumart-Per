@@ -23,7 +23,7 @@ async function run() {
   let lastUpdate: any = null;
   storageModule.storage.getPlatformSettings = async () => ({ ...stored } as any);
   storageModule.storage.updatePlatformSettings = async (data: any) => { lastUpdate = { ...data }; stored = { ...stored, ...data }; return { ...stored } as any; };
-  storageModule.storage.getUser = async (id: string) => ({ id, email: `${id}@example.com`, name: 'Admin', role: 'super_admin', isActive: true, isApproved: true } as any);
+  storageModule.storage.getUser = async (id: string) => ({ id, email: `${id}@example.com`, name: 'Admin', role: 'super_admin', isActive: true, isApproved: true, emailVerified: true } as any);
 
   const app = express();
   app.use(express.json());

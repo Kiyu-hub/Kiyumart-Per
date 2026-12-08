@@ -439,10 +439,14 @@ const GuardedAdminFoodProducts = withRestaurantsRouteGuard(AdminFoodProducts, "/
 const GuardedSellerPromotions = withSellerFeatureRouteGuard(SellerPromotions, { requireMultiVendor: true });
 const GuardedSellerDeliveries = withSellerFeatureRouteGuard(SellerDeliveries, { requireInternalRider: true });
 
-// Email verification is only prompted immediately after signup (handled in
-// AuthPage). Logging into an existing account is never blocked or redirected for
-// an unverified email, so this guard is now a pass-through kept for structure.
 function EmailVerificationGuard({ children }: { children: React.ReactNode }) {
+  const { user, isLoading } = useAuth();
+  const [location] = useLocation();
+  const currentPath = location.split("?")[0];
+
+  if (!isLoading && user?.emailVerified === false && currentPath !== "/auth") {
+    return <Redirect to={`/auth?redirect=${encodeURIComponent(location)}`} />;
+  }
   return <>{children}</>;
 }
 

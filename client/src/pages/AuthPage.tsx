@@ -28,36 +28,62 @@ export default function AuthPage() {
   const searchParams = new URLSearchParams(location.split("?")[1] || "");
   const redirectTarget = searchParams.get("redirect");
   const referralCode = searchParams.get("ref") || "";
+  const safeRedirect =
+    redirectTarget &&
+    /^\/[^/]/.test(redirectTarget) &&
+    !/^\/\//i.test(redirectTarget) &&
+    !/:\/\//i.test(redirectTarget)
+      ? redirectTarget : "/";
 
   // Prevents the auth useEffect from navigating away while OTP is pending
   const otpGateRef = useRef(false);
+  const verificationCompletedRef = useRef(false);
 
   // Mobile: force OTP screen from outside MobileAuth (e.g. post password-reset login)
   const [mobileForceVerify, setMobileForceVerify] = useState(false);
   const [mobileForceVerifyEmail, setMobileForceVerifyEmail] = useState("");
 
-  // Navigate home once authenticated. Email OTP is only required immediately
-  // after SIGNUP (handled explicitly in the signup flow below); logging into an
-  // existing account never triggers an OTP, even if the email is unverified.
+  // Keep unverified users on the OTP screen after login or when restoring a session.
   useEffect(() => {
     if (otpGateRef.current) return; // signup OTP flow in progress — skip
-    if (!isAuthenticated || !user) return;
-
-    const safeRedirect =
-      redirectTarget &&
-      /^\/[^/]/.test(redirectTarget) &&
-      !/^\/\//i.test(redirectTarget) &&
-      !/:\/\//i.test(redirectTarget)
-        ? redirectTarget : "/";
+    if (!user) return;
+    if (user.emailVerified === false && !verificationCompletedRef.current) {
+      otpGateRef.current = true;
+      if (isMobile || isTablet) {
+        setMobileForceVerifyEmail(user.email);
+        setMobileForceVerify(true);
+      } else {
+        setDesktopVerifyEmail(user.email);
+        setDesktopOtp(["","","","","",""]);
+        setDesktopNeedsVerify(true);
+        fetch("/api/auth/send-verification-otp", { method: "POST", credentials: "include" })
+          .then(async (res) => {
+            if (!res.ok) {
+              const data = await res.json().catch(() => ({}));
+              throw new Error(data?.error || "Could not send verification code.");
+            }
+            setDesktopResendCountdown(60);
+          })
+          .catch((error: any) => {
+            toast({ title: "Email not sent", description: error?.message || "Use Resend below to try again.", variant: "destructive" });
+          });
+      }
+      return;
+    }
+    if (!isAuthenticated) return;
     navigate(safeRedirect);
-  }, [isAuthenticated, user, navigate, redirectTarget, isMobile, isTablet, desktopNeedsVerify]);
+  }, [isAuthenticated, user, navigate, safeRedirect, isMobile, isTablet, toast]);
 
   // Returns the logged-in User so callers can check emailVerified
   const handleLogin = async (email: string, password: string) => {
     setIsLoggingIn(true);
     try {
       const loggedInUser = await login(email, password);
-      toast({ title: "Login Successful", description: "Welcome back!" });
+      if (loggedInUser.emailVerified === false) {
+        toast({ title: "Verify your email", description: "Enter the code sent to your email to continue." });
+      } else {
+        toast({ title: "Login Successful", description: "Welcome back!" });
+      }
       return loggedInUser;
     } catch (error: any) {
       const rawMsg: string = error?.message || "";
@@ -127,10 +153,11 @@ export default function AuthPage() {
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data?.error || "Invalid or expired code");
       toast({ title: "Welcome to KiyuMart", description: "Your email is verified and your account is ready." });
+      verificationCompletedRef.current = true;
       otpGateRef.current = false;
       setDesktopNeedsVerify(false);
       await queryClient.invalidateQueries({ queryKey: ["/api/auth/me"] });
-      navigate("/");
+      navigate(safeRedirect);
     } catch (err: any) {
       toast({ title: "Verification Failed", description: err?.message || "Please try again", variant: "destructive" });
       setDesktopOtp(["","","","","",""]);
@@ -142,7 +169,11 @@ export default function AuthPage() {
     if (desktopResendCountdown > 0 || isDesktopResending) return;
     setIsDesktopResending(true);
     try {
-      await fetch("/api/auth/send-verification-otp", { method: "POST", credentials: "include" });
+      const res = await fetch("/api/auth/send-verification-otp", { method: "POST", credentials: "include" });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data?.error || "Could not send verification code.");
+      }
       setDesktopResendCountdown(60);
       setDesktopOtp(["","","","","",""]);
       toast({ title: "Code Sent", description: "A new 6-digit code has been sent." });
@@ -250,7 +281,7 @@ export default function AuthPage() {
           <AuthForm
             onLogin={async (email, password) => {
               await handleLogin(email, password);
-              // Navigation handled by useEffect; EmailVerificationGuard protects private pages
+              // Navigation handled by the auth effect after verification.
             }}
             onSignup={async (name, email, password, location) => {
               try {
@@ -309,8 +340,15 @@ function MobileAuth({
     return m === "signup" ? "signup" : m === "forgot" ? "forgot" : "login";
   });
   const [verifyEmail, setVerifyEmail] = useState("");
-  const [, navigate] = useLocation();
+  const [location, navigate] = useLocation();
   const { toast } = useToast();
+  const mobileRedirectTarget = new URLSearchParams(location.split("?")[1] || "").get("redirect");
+  const safeRedirect =
+    mobileRedirectTarget &&
+    /^\/[^/]/.test(mobileRedirectTarget) &&
+    !/^\/\//i.test(mobileRedirectTarget) &&
+    !/:\/\//i.test(mobileRedirectTarget)
+      ? mobileRedirectTarget : "/";
 
   // login
   const [loginEmail, setLoginEmail]     = useState("");
@@ -425,7 +463,7 @@ function MobileAuth({
       toast({ title: "Email Verified!", description: "Your account is ready." });
       onVerified?.(); // Release OTP gate in parent
       await queryClient.invalidateQueries({ queryKey: ["/api/auth/me"] });
-      navigate("/");
+      navigate(safeRedirect);
     } catch (err: any) {
       toast({ title: "Verification Failed", description: err?.message || "Please try again", variant: "destructive" });
       setOtpDigits(["","","","","",""]);
@@ -446,7 +484,7 @@ function MobileAuth({
   const submitLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     await onLogin(loginEmail, loginPw);
-    // Navigation handled by parent useEffect; EmailVerificationGuard protects private pages
+    // Navigation handled by the parent auth effect after verification.
   };
 
   const submitSignup = async (e: React.FormEvent) => {

@@ -9,10 +9,10 @@ import * as storageModule from "../storage";
 import { generateToken } from "../auth";
 
 const users: Record<string, any> = {
-  super1: { id: "super1", email: "super1@example.invalid", role: "super_admin", isApproved: true, isActive: true },
-  seller1: { id: "seller1", email: "seller1@example.invalid", role: "seller", isApproved: true, isActive: true },
-  seller2: { id: "seller2", email: "seller2@example.invalid", role: "seller", isApproved: true, isActive: true },
-  buyer1: { id: "buyer1", email: "buyer1@example.invalid", role: "buyer", isApproved: true, isActive: true },
+  super1: { id: "super1", email: "super1@example.invalid", role: "super_admin", isApproved: true, isActive: true, emailVerified: true },
+  seller1: { id: "seller1", email: "seller1@example.invalid", role: "seller", isApproved: true, isActive: true, emailVerified: true },
+  seller2: { id: "seller2", email: "seller2@example.invalid", role: "seller", isApproved: true, isActive: true, emailVerified: true },
+  buyer1: { id: "buyer1", email: "buyer1@example.invalid", role: "buyer", isApproved: true, isActive: true, emailVerified: true },
 };
 let coupons = [
   { id: "c1", code: "SELLER1", sellerId: "seller1", discountType: "percentage", discountValue: "10", isActive: true, createdAt: new Date() },

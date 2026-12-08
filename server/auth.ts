@@ -56,10 +56,10 @@ export function verifyToken(token: string): any {
   }
 }
 
-// Suspended / deleted accounts must lose access straight away, not when their
-// 7-day token expires. Cached briefly so every request is not a database read.
+// Account status must override stale 7-day tokens. Cache briefly and invalidate
+// it whenever verification or account status changes.
 const ACCOUNT_STATUS_TTL_MS = 30_000;
-const accountStatusCache = new Map<string, { exists: boolean; isActive: boolean; role: string; at: number }>();
+const accountStatusCache = new Map<string, { exists: boolean; isActive: boolean; emailVerified: boolean; role: string; at: number }>();
 
 export function invalidateAccountStatus(userId: string) {
   accountStatusCache.delete(String(userId));
@@ -72,6 +72,7 @@ async function getAccountStatus(userId: string) {
   const status = {
     exists: !!user,
     isActive: (user as any)?.isActive !== false,
+    emailVerified: Boolean((user as any)?.emailVerified),
     role: normalizeRoleValue((user as any)?.role),
     at: Date.now(),
   };
@@ -80,6 +81,14 @@ async function getAccountStatus(userId: string) {
 }
 
 export function requireAuth(req: AuthRequest, res: Response, next: NextFunction) {
+  return authenticateRequest(req, res, next, false);
+}
+
+export function requireAuthAllowUnverified(req: AuthRequest, res: Response, next: NextFunction) {
+  return authenticateRequest(req, res, next, true);
+}
+
+function authenticateRequest(req: AuthRequest, res: Response, next: NextFunction, allowUnverified: boolean) {
   // Try to get token from cookie first, then fall back to Authorization header
   let token = req.cookies?.token;
   
@@ -114,6 +123,12 @@ export function requireAuth(req: AuthRequest, res: Response, next: NextFunction)
       if (!status.exists) {
         return res.status(401).json({ error: "Account not found" });
       }
+      if (!allowUnverified && !status.emailVerified) {
+        return res.status(403).json({
+          error: "Email verification required",
+          code: "EMAIL_VERIFICATION_REQUIRED",
+        });
+      }
       // Suspended sellers and riders keep the limited access requireRoleAllowInactive
       // grants them; everyone else is blocked immediately.
       const operational = status.role === "seller" || status.role === "rider";
@@ -126,10 +141,8 @@ export function requireAuth(req: AuthRequest, res: Response, next: NextFunction)
       next();
     })
     .catch((error) => {
-      // Database unavailable: keep the site usable for valid tokens (role checks
-      // still re-verify against the database where they apply).
-      console.warn("[auth] account status check skipped:", error?.message || error);
-      next();
+      console.warn("[auth] account status check failed:", error?.message || error);
+      res.status(503).json({ error: "Account status is temporarily unavailable. Please try again." });
     });
 }
 

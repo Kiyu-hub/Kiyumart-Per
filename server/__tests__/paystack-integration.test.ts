@@ -20,6 +20,7 @@ async function run() {
 
   // Minimal platform settings with single-store enabled
   storageModule.storage.getPlatformSettings = async () => ({ isMultiVendor: false, primaryStoreId: 'store1', paystackSecretKey: 'sk_test_fakekeyforunittests000000', paystackPublicKey: 'pk_test_fakekeyforunittests000000', defaultCommissionRate: '10' } as any);
+  storageModule.storage.getUser = async (id: string) => ({ id, email: `${id}@example.com`, role: 'buyer', isActive: true, isApproved: true, emailVerified: true } as any);
 
   storageModule.storage.getStore = async (id: string) => ({ id: 'store1', primarySellerId: 'seller1', name: 'Primary Store', paystackSubaccountId: 'sub_123', isPayoutVerified: true } as any);
 

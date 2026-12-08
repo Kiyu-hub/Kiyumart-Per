@@ -89,7 +89,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       Date.now() - lastVerifiedAt < 30_000;
 
     if (shouldUseCurrentUser) {
-      return user;
+      return user.emailVerified === false ? null : user;
     }
 
     try {
@@ -103,7 +103,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const normalized = normalizeUser(refreshed);
         setUser(normalized);
         setLastVerifiedAt(Date.now());
-        return normalized;
+        return normalized.emailVerified === false ? null : normalized;
       }
 
       setUser(null);
@@ -186,7 +186,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         signup,
         logout,
         ensureAuthenticated,
-        isAuthenticated: !!user,
+        isAuthenticated: !!user && user.emailVerified !== false,
       }}
     >
       {children}

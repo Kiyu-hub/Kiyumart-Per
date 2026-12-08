@@ -128,10 +128,10 @@ async function run() {
     fakeStore("store2", "seller2", { isApproved: false, sellerName: "Seller Two", averageRating: "0", totalOrders: 0, productCount: 0 }),
   ];
   const usersById: Record<string, any> = {
-    seller1: { id: "seller1", email: "seller1@example.invalid", role: "seller", isApproved: true, isActive: true, profileImage: "https://example.invalid/p1.png" },
-    seller2: { id: "seller2", email: "seller2@example.invalid", role: "seller", isApproved: true, isActive: true, profileImage: null },
-    buyer1: { id: "buyer1", email: "buyer1@example.invalid", role: "buyer", isApproved: true, isActive: true },
-    super1: { id: "super1", email: "super1@example.invalid", role: "super_admin", isApproved: true, isActive: true },
+    seller1: { id: "seller1", email: "seller1@example.invalid", role: "seller", isApproved: true, isActive: true, emailVerified: true, profileImage: "https://example.invalid/p1.png" },
+    seller2: { id: "seller2", email: "seller2@example.invalid", role: "seller", isApproved: true, isActive: true, emailVerified: true, profileImage: null },
+    buyer1: { id: "buyer1", email: "buyer1@example.invalid", role: "buyer", isApproved: true, isActive: true, emailVerified: true },
+    super1: { id: "super1", email: "super1@example.invalid", role: "super_admin", isApproved: true, isActive: true, emailVerified: true },
   };
 
   const s: any = storageModule.storage;
