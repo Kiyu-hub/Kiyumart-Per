@@ -216,29 +216,31 @@ function NotifDetailModal({ notif, isDark, userRole, onClose, onMarkRead, onDele
     <div onClick={onClose} style={{
       position: 'fixed', inset: 0, zIndex: 999,
       background: 'rgba(0,0,0,0.62)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)',
-      display: 'flex', alignItems: 'center', justifyContent: 'center',
-      padding: '0 24px', fontFamily: F,
+      display: 'flex', alignItems: 'flex-end', justifyContent: 'center',
+      padding: '0 12px env(safe-area-inset-bottom, 0px)', fontFamily: F,
     }}>
       <div onClick={e => e.stopPropagation()} style={{
-        width: '100%', maxWidth: 360, background: card,
-        borderRadius: 8, padding: '20px', boxShadow: '0 24px 64px rgba(0,0,0,0.45)',
+        width: '100%', maxWidth: 560, maxHeight: '85dvh', overflowY: 'auto', background: card,
+        borderRadius: '24px 24px 0 0', padding: '20px 20px calc(20px + env(safe-area-inset-bottom, 0px))', boxShadow: '0 24px 64px rgba(0,0,0,0.45)',
       }}>
+        <div style={{ width: 40, height: 4, borderRadius: 4, background: muted, opacity: 0.45, margin: '0 auto 18px' }} />
         <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 12 }}>
-          <span style={{ fontSize: 16, fontWeight: 700, color: TEAL, flex: 1, marginRight: 10, lineHeight: 1.3 }}>{notif.title}</span>
+          <span style={{ fontSize: 18, fontWeight: 700, color: TEAL, flex: 1, minWidth: 0, marginRight: 10, lineHeight: 1.35, overflowWrap: 'anywhere' }}>{notif.title}</span>
           <button onClick={onClose} style={{
-            width: 26, height: 26, border: 'none', background: 'none', cursor: 'pointer',
+            width: 36, height: 36, border: 'none', background: 'none', cursor: 'pointer',
             color: muted, display: 'flex', alignItems: 'center', justifyContent: 'center',
             flexShrink: 0, fontSize: 20, lineHeight: 1, WebkitTapHighlightColor: 'transparent',
           }}>×</button>
         </div>
-        <p style={{ fontSize: 14, color: txt, lineHeight: 1.7, margin: '0 0 16px' }}>{notif.message}</p>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-          <div style={{ display: 'flex', gap: 8, flex: 1 }}>
+        <p style={{ fontSize: 15, color: txt, lineHeight: 1.65, margin: '0 0 12px', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{notif.message}</p>
+        <div style={{ fontSize: 12, color: muted, marginBottom: 18 }}>{formatTimestamp(notif.createdAt)}</div>
+        <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+          <div style={{ display: 'flex', gap: 8, flex: '1 1 180px' }}>
             {target && (
               <button onClick={() => { haptic('medium'); onMarkRead(notif.id); onNavigate(target); onClose(); }} style={{
-                height: 34, borderRadius: 8, padding: '0 14px',
+                minHeight: 44, borderRadius: 22, padding: '0 16px',
                 background: TEAL, border: 'none', cursor: 'pointer',
-                fontSize: 13, fontWeight: 700, color: '#fff', fontFamily: F,
+                fontSize: 14, fontWeight: 700, color: '#fff', fontFamily: F, flex: 1, justifyContent: 'center',
                 WebkitTapHighlightColor: 'transparent', display: 'flex', alignItems: 'center', gap: 5,
               }}>
                 Open
@@ -247,14 +249,13 @@ function NotifDetailModal({ notif, isDark, userRole, onClose, onMarkRead, onDele
             )}
             {!notif.isRead && (
               <button onClick={() => { haptic('light'); onMarkRead(notif.id); onClose(); }} style={{
-                height: 34, borderRadius: 8, padding: '0 12px',
+                minHeight: 44, borderRadius: 22, padding: '0 14px',
                 background: 'none', border: `1px solid ${isDark ? 'rgba(255,255,255,0.15)' : 'rgba(0,0,0,0.15)'}`,
-                cursor: 'pointer', fontSize: 13, fontWeight: 600, color: muted,
+                cursor: 'pointer', fontSize: 13, fontWeight: 600, color: muted, flex: 1, justifyContent: 'center',
                 fontFamily: F, WebkitTapHighlightColor: 'transparent', display: 'flex', alignItems: 'center',
               }}>Mark read</button>
             )}
           </div>
-          <span style={{ fontSize: 12, color: muted, textAlign: 'right', flexShrink: 0 }}>{formatTimestamp(notif.createdAt)}</span>
         </div>
       </div>
     </div>
@@ -584,16 +585,14 @@ export function MobileNotifications({
                 // Unread rows are coloured (owner, 6 Dec 2026).
                 const unreadBg = isDark ? '#10302C' : '#EEF6F5';
                 return (
-                  <button key={n.id} data-testid="notification-row" onClick={() => open(n)} style={{ width: 'calc(100% - 32px)', boxSizing: 'border-box', display: 'flex', gap: 12, alignItems: 'flex-start', margin: '0 16px 8px', padding: '14px', border: `1px solid ${n.isRead ? c.line : (isDark ? 'rgba(77,182,172,.35)' : 'rgba(0,121,107,.22)')}`, borderLeft: n.isRead ? undefined : `3px solid ${SUB_TEAL}`, borderRadius: 16, background: n.isRead ? c.bg : unreadBg, textAlign: 'left', cursor: 'pointer', color: c.ink, fontFamily: F }}>
+                  <button key={n.id} data-testid="notification-row" onClick={() => open(n)} style={{ width: 'calc(100% - 32px)', boxSizing: 'border-box', display: 'flex', gap: 12, alignItems: 'flex-start', margin: '0 16px 10px', padding: '16px', border: `1px solid ${n.isRead ? c.line : (isDark ? 'rgba(77,182,172,.35)' : 'rgba(0,121,107,.22)')}`, borderLeft: n.isRead ? undefined : `3px solid ${SUB_TEAL}`, borderRadius: 16, background: n.isRead ? c.bg : unreadBg, textAlign: 'left', cursor: 'pointer', color: c.ink, fontFamily: F }}>
                     {pic
                       ? <img src={pic} alt="" style={{ width: 42, height: 42, borderRadius: 12, objectFit: 'cover', flexShrink: 0 }} />
                       : <span style={{ width: 42, height: 42, display: 'grid', placeItems: 'center', flexShrink: 0, color: n.isRead ? c.soft : SUB_TEAL }}><I size={22} strokeWidth={1.75} aria-hidden="true" /></span>}
                     <span style={{ flex: 1, minWidth: 0 }}>
-                      <span style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8 }}>
-                        <span style={{ fontSize: 15, fontWeight: n.isRead ? 600 : 700, lineHeight: 1.3 }}>{n.title}</span>
-                        <span style={{ fontSize: 11.5, whiteSpace: 'nowrap', color: n.isRead ? c.faint : SUB_TEAL, fontWeight: n.isRead ? 500 : 700, paddingTop: 1 }}>{timeAgo(n.createdAt)}</span>
-                      </span>
-                      {n.message && <span style={{ display: '-webkit-box', fontSize: 13.5, color: n.isRead ? c.soft : c.ink, marginTop: 4, lineHeight: 1.45, WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden', wordBreak: 'break-word' }}>{n.message}</span>}
+                      <span style={{ display: 'block', fontSize: 15, fontWeight: n.isRead ? 600 : 700, lineHeight: 1.4, overflowWrap: 'anywhere' }}>{n.title}</span>
+                      {n.message && <span style={{ display: '-webkit-box', fontSize: 14, color: n.isRead ? c.soft : c.ink, marginTop: 6, lineHeight: 1.5, WebkitLineClamp: 4, WebkitBoxOrient: 'vertical', overflow: 'hidden', overflowWrap: 'anywhere' }}>{n.message}</span>}
+                      <span style={{ display: 'block', fontSize: 12, color: n.isRead ? c.faint : SUB_TEAL, fontWeight: n.isRead ? 500 : 700, marginTop: 8 }}>{timeAgo(n.createdAt)}</span>
                     </span>
                     {!n.isRead && <span aria-label="Unread" style={{ width: 8, height: 8, borderRadius: 5, background: SUB_TEAL, flexShrink: 0, marginTop: 5 }} />}
                   </button>

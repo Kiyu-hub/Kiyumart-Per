@@ -504,7 +504,7 @@ export default function SellerMessages() {
           </button>
         </header>
 
-        <div style={{ flex: 1, overflowY: "auto", padding: "8px 0 12px", overscrollBehavior: "contain" }} onClick={() => setActiveMsgId(null)}>
+        <div style={{ flex: 1, minHeight: 0, overflowY: "auto", overflowX: "hidden", padding: "12px 0 16px", overscrollBehavior: "contain" }} onClick={() => setActiveMsgId(null)}>
           {(messagesLoading || usersLoading) ? <Spinner /> : !selectedUserId ? (
             <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 12, padding: "24px 20px" }}>
               <EmptyState icon={MI.headphones} title="Support chat is unavailable" text="Open a support ticket and our team will get back to you." />
@@ -527,13 +527,13 @@ export default function SellerMessages() {
                   <div
                     onTouchStart={() => mine && !msg.isDeleted && startLongPress(msg.id)} onTouchEnd={cancelLongPress} onTouchMove={cancelLongPress}
                     onContextMenu={(e) => { if (mine && !msg.isDeleted) { e.preventDefault(); setActiveMsgId(msg.id); } }}
-                    style={{ maxWidth: "86%", background: mine ? MTEAL : p.chip, border: mine ? "none" : `1px solid ${p.line}`, color: mine ? "#fff" : p.ink, borderRadius: mine ? "18px 18px 4px 18px" : "18px 18px 18px 4px", padding: "10px 14px", fontSize: 15, lineHeight: 1.5, wordBreak: "break-word" }}>
+                    style={{ maxWidth: "min(88%, 420px)", minWidth: 0, boxSizing: "border-box", overflowWrap: "anywhere", background: mine ? MTEAL : p.chip, border: mine ? "none" : `1px solid ${p.line}`, color: mine ? "#fff" : p.ink, borderRadius: mine ? "18px 18px 4px 18px" : "18px 18px 18px 4px", padding: "12px 15px", fontSize: 15, lineHeight: 1.55, wordBreak: "break-word" }}>
                     {msg.isDeleted ? <span style={{ fontStyle: "italic", opacity: 0.6 }}>This message was deleted</span>
                       : editing ? (
                         <span style={{ display: "flex", gap: 8, alignItems: "center", minWidth: 180 }}>
                           <input autoFocus value={editText} onChange={(e) => setEditText(e.target.value)}
                             onKeyDown={(e) => { if (e.key === "Enter") editMessageMutation.mutate({ messageId: msg.id, message: editText }); if (e.key === "Escape") setEditingMessageId(null); }}
-                            style={{ flex: 1, minWidth: 0, border: "none", borderBottom: "1px solid currentColor", background: "transparent", color: "inherit", fontSize: 16, outline: "none", fontFamily: "inherit" }} />
+                            style={{ flex: 1, width: 0, minWidth: 0, border: "none", borderBottom: "1px solid currentColor", background: "transparent", color: "inherit", fontSize: 16, outline: "none", fontFamily: "inherit" }} />
                           <button type="button" onClick={() => editMessageMutation.mutate({ messageId: msg.id, message: editText })} style={{ border: "none", background: "transparent", color: "inherit", fontWeight: 700, fontSize: 13 }}>Save</button>
                         </span>
                       ) : <MessageAttachmentContent message={msg.message} className="text-[15px] whitespace-pre-wrap" />}
