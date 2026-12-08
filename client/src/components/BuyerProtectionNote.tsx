@@ -7,7 +7,7 @@ import { ShieldCheck } from "lucide-react";
  * refunds. Keep this in line with the Terms & Conditions.
  */
 export const BUYER_PROTECTION_TEXT =
-  "Shop safely: every seller is verified by KiyuMart. Pay only through the app, never to a seller directly, and contact Support if there's a problem with your order.";
+  "Pay securely through KiyuMart for clear order tracking. Our Customer Support team is here to assist if you need help.";
 
 export default function BuyerProtectionNote({ isDark = false, compact = false, className }: { isDark?: boolean; compact?: boolean; className?: string }) {
   return (
