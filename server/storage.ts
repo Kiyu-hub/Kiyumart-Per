@@ -539,6 +539,7 @@ export interface IStorage {
   // Order operations
   createOrder(order: InsertOrder, items: Array<{ productId: string; quantity: number; price: string; total: string }>): Promise<Order>;
   getOrder(id: string): Promise<Order | undefined>;
+  getOrdersByPaymentReference(reference: string): Promise<Order[]>;
   getAllOrders(): Promise<Order[]>;
   getOrdersByCheckoutSession(sessionId: string): Promise<Order[]>;
   getOrdersAwaitingPaymentCheck(olderThan: Date, newerThan: Date, limit: number): Promise<Order[]>;
@@ -1494,6 +1495,11 @@ export class DbStorage implements IStorage {
   async getOrder(id: string): Promise<Order | undefined> {
     const result = await db.select().from(orders).where(eq(orders.id, id)).limit(1);
     return result[0];
+  }
+
+  async getOrdersByPaymentReference(reference: string): Promise<Order[]> {
+    if (!reference) return [];
+    return db.select().from(orders).where(eq(orders.paymentReference, reference));
   }
 
   async getAllOrders(): Promise<Order[]> {

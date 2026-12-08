@@ -93,15 +93,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
 
     try {
-      const refreshed = await queryClient.fetchQuery<User | null>({
-        queryKey: ["/api/auth/me"],
-        queryFn: fetchCurrentUser,
-        staleTime: 0,
-      });
+      const refreshed = options?.force
+        ? await fetchCurrentUser()
+        : await queryClient.fetchQuery<User | null>({
+            queryKey: ["/api/auth/me"],
+            queryFn: fetchCurrentUser,
+            staleTime: 0,
+          });
 
       if (refreshed) {
         const normalized = normalizeUser(refreshed);
         setUser(normalized);
+        queryClient.setQueryData(["/api/auth/me"], normalized);
         setLastVerifiedAt(Date.now());
         return normalized.emailVerified === false ? null : normalized;
       }

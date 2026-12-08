@@ -224,10 +224,10 @@ export function MomoApproveScreen({ isDark, reference, phone, amountLabel, initi
             onFailedRef.current(r.displayText);
             return;
           }
-          setStatus("send_otp");
+          setStatus(needsCodeRef.current ? "send_otp" : "pending");
         }
         if (r.status === "send_otp") {
-          if (otpRequestedAtRef.current === null) {
+          if (!needsCodeRef.current || otpRequestedAtRef.current === null) {
             otpRequestedAtRef.current = Date.now();
             setOtpLeft(MOMO_OTP_GRACE_MS / 1000);
           }
@@ -246,10 +246,22 @@ export function MomoApproveScreen({ isDark, reference, phone, amountLabel, initi
   const submitCode = async () => {
     setCodeBusy(true); setCodeError("");
     try {
-      const r = await fetchSameOriginJson<{ status: string }>(`/api/payments/momo/${encodeURIComponent(reference)}/otp`, {
+      const r = await fetchSameOriginJson<{ status: string; displayText?: string }>(`/api/payments/momo/${encodeURIComponent(reference)}/otp`, {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ otp: code }),
       });
-      if (r.status !== "send_otp") { needsCodeRef.current = false; setNeedsCode(false); setStatus(String(r.status || "processing")); }
+      if (r.status === "failed") {
+        done.current = true;
+        onFailedRef.current(r.displayText);
+        return;
+      }
+      if (r.status !== "send_otp") {
+        otpRequestedAtRef.current = Date.now();
+        setOtpLeft(MOMO_OTP_GRACE_MS / 1000);
+        setCode("");
+        needsCodeRef.current = false;
+        setNeedsCode(false);
+        setStatus("pending");
+      }
     } catch (e: any) {
       setCodeError(e?.userMessage || "That code didn't work. Check it and try again.");
     } finally {

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { startMobileMoneyCharge, splitGroupBody, chargeBody, checkMobileMoneyCharge } from "../momoCharge";
+import { startMobileMoneyCharge, splitGroupBody, chargeBody, checkMobileMoneyCharge, getMomoStatusDuringOtpGrace } from "../momoCharge";
+import { isInsufficientFundsReason } from "../../shared/paymentFailure";
 
 type Call = { url: string; body: any };
 function fakeFetch(responses: Array<(c: Call) => { status?: number; json: any }>) {
@@ -67,10 +68,18 @@ async function main() {
     assert.equal(c.status, "success"); assert.equal(c.buyerId, "u1"); assert.deepEqual(c.orderIds, ["o1", "o2"]);
   }
   {
-    const f = fakeFetch([() => ({ json: { status: true, data: { status: "failed", metadata: { orderIds: '["o1","o2"]' } } })]);
+    const f = fakeFetch([() => ({ json: { status: true, data: { status: "failed", gateway_response: "Insufficient balance", metadata: { orderIds: '["o1","o2"]' } } })]);
     const c = await checkMobileMoneyCharge("sk_test", "km_ref", f.impl);
     assert.deepEqual(c.orderIds, ["o1", "o2"]);
+    assert.match(c.displayText, /Insufficient balance/i);
   }
+  assert.equal(isInsufficientFundsReason("Insufficient balance"), true);
+  assert.equal(isInsufficientFundsReason("Your balance is too low"), true);
+  assert.equal(isInsufficientFundsReason("Network timeout"), false);
+  assert.equal(getMomoStatusDuringOtpGrace("failed", "Transaction declined", { expiresAt: 200, awaitingConfirmation: false }, 100), "send_otp");
+  assert.equal(getMomoStatusDuringOtpGrace("failed", "Transaction declined", { expiresAt: 200, awaitingConfirmation: true }, 100), "pending");
+  assert.equal(getMomoStatusDuringOtpGrace("failed", "Insufficient balance", { expiresAt: 200, awaitingConfirmation: true }, 100), "failed");
+  assert.equal(getMomoStatusDuringOtpGrace("failed", "Transaction declined", { expiresAt: 100, awaitingConfirmation: true }, 100), "failed");
   console.log("momo-charge.test passed");
 }
 main().catch((e) => { console.error(e); process.exit(1); });

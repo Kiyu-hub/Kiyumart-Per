@@ -91,6 +91,7 @@ import multer from "multer";
 import sharp from "sharp";
 import { cleanNoticeText, cleanNoticeTitle } from "@shared/noticeText";
 import { orderUpdateNotice, orderNo } from "@shared/orderSteps";
+import { isInsufficientFundsReason } from "@shared/paymentFailure";
 import { insertUserSchema, insertProductSchema, insertDeliveryZoneSchema, insertOrderSchema, insertWishlistSchema, insertReviewSchema, insertRiderReviewSchema, insertBannerCollectionSchema, insertMarketplaceBannerSchema, insertFooterPageSchema, vehicleInfoSchema, type User } from "@shared/schema";
 import {
   getStoreTypeSchema,
@@ -13143,7 +13144,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
       const privilegedReceiptRole = ["super_admin", "admin", "agent"].includes(role);
       if (!privilegedReceiptRole) {
-        const dispatchAt = new Date(order.deliveredAt || order.updatedAt || order.createdAt).getTime();
+        const dispatchDate = order.deliveredAt || order.updatedAt || order.createdAt;
+        const dispatchAt = dispatchDate ? new Date(dispatchDate).getTime() : Number.NaN;
         if (Number.isFinite(dispatchAt) && Date.now() - dispatchAt < 60 * 60 * 1000) {
           return res.status(409).json({ error: "Please wait until the order has been in transit for at least one hour." });
         }
@@ -20043,7 +20045,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         });
         if (!charge.ok || ["failed"].includes(charge.status)) {
           console.error("[payments/momo] Paystack refused the charge:", charge.message);
-          const insufficientFunds = /insufficient[\s_-]*(?:funds?|balance|money)|not enough (?:funds?|money|balance)|low balance/i.test(charge.message);
+          const insufficientFunds = isInsufficientFundsReason(`${charge.message} ${charge.displayText}`);
           await storage.resolveBuyerUnpaidOrders(req.user!.id, {
             orderIds: orders.map((order: any) => String(order.id)),
             force: true,
@@ -20466,44 +20468,65 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Mobile Money on KiyuMart's own screens: the phone screen polls this while the
   // buyer approves on their phone. On success the payment is processed exactly
   // as the Paystack window / webhook would (idempotent).
-  const momoOtpGraceUntil = new Map<string, number>();
+  const MOMO_OTP_GRACE_MS = 3 * 60 * 1000;
+  const momoOtpGraceUntil = new Map<string, { expiresAt: number; awaitingConfirmation: boolean }>();
   app.get("/api/payments/momo/:reference", requireAuth, async (req: AuthRequest, res) => {
     try {
       const reference = String(req.params.reference || "");
       const settings = await storage.getPlatformSettings();
       const secretKey = resolvePaystackSecretKey(settings as any);
       if (!secretKey) return res.status(503).json({ error: "Payment gateway not configured" });
-      const { checkMobileMoneyCharge } = await import("./momoCharge");
+      const { checkMobileMoneyCharge, getMomoStatusDuringOtpGrace } = await import("./momoCharge");
       const check = await checkMobileMoneyCharge(secretKey, reference);
       if (check.buyerId && check.buyerId !== req.user!.id) return res.status(403).json({ error: "Not your payment" });
-      if (check.status === "success") {
+      let orderIds = check.orderIds;
+      const chargeStatus = String(check.status || "pending").toLowerCase().trim();
+
+      if (chargeStatus === "success") {
         momoOtpGraceUntil.delete(reference);
         const result: any = await verifyReferenceAndProcess(reference, req.user!.id);
         return res.json({ status: "success", orderId: result?.orderId || result?.orderIds?.[0] || null, orderIds: result?.orderIds || [] });
       }
-      const failed = ["failed", "abandoned", "reversed", "cancelled"].includes(check.status);
-      if (check.status === "send_otp" && !momoOtpGraceUntil.has(reference)) {
-        momoOtpGraceUntil.set(reference, Date.now() + 3 * 60 * 1000);
+      const failed = ["failed", "abandoned", "reversed", "cancelled"].includes(chargeStatus);
+      const now = Date.now();
+      let otpGrace = momoOtpGraceUntil.get(reference);
+      if (chargeStatus === "send_otp" && (!otpGrace || (otpGrace.awaitingConfirmation && otpGrace.expiresAt <= now))) {
+        otpGrace = { expiresAt: now + MOMO_OTP_GRACE_MS, awaitingConfirmation: false };
+        momoOtpGraceUntil.set(reference, otpGrace);
       }
+      const reportedStatus = getMomoStatusDuringOtpGrace(chargeStatus, check.displayText, otpGrace, now);
       if (failed) {
-        const otpGraceUntil = momoOtpGraceUntil.get(reference);
-        const insufficientFunds = /insufficient[\s_-]*(?:funds?|balance|money)|not enough (?:funds?|money|balance)|low balance/i.test(check.displayText);
-        if (otpGraceUntil && Date.now() < otpGraceUntil && !insufficientFunds) {
-          return res.json({ status: "send_otp", displayText: check.displayText });
+        if (reportedStatus !== "failed") {
+          return res.json({ status: reportedStatus, displayText: check.displayText });
         }
         momoOtpGraceUntil.delete(reference);
+        const referencedOrders = await storage.getOrdersByPaymentReference(reference);
+        const candidateOrders = referencedOrders.length
+          ? referencedOrders
+          : await Promise.all(orderIds.map((id) => storage.getOrder(id)));
+        const matchingOrders = candidateOrders.filter((order): order is NonNullable<typeof order> => Boolean(order));
+        if (matchingOrders.some((order) => order.buyerId !== req.user!.id)) {
+          return res.status(403).json({ error: "Not your payment" });
+        }
+        orderIds = matchingOrders.length
+          ? matchingOrders.map((order) => String(order.id))
+          : orderIds;
       }
-      if (failed && check.orderIds.length > 0) {
+      if (failed && orderIds.length > 0) {
         try {
-          await storage.resolveBuyerUnpaidOrders(req.user!.id, { orderIds: check.orderIds, force: true });
+          await storage.resolveBuyerUnpaidOrders(req.user!.id, { orderIds, force: true });
         } catch (restoreError: any) {
           console.error("[payments/momo] failed payment stock restoration failed:", restoreError?.message || restoreError);
           return res.status(500).json({ error: "Could not release inventory for the failed payment. Please retry shortly." });
         }
       } else if (failed) {
-        console.error("[payments/momo] failed payment response did not include order metadata:", reference);
+        console.error("[payments/momo] could not find this buyer's orders for failed payment:", reference);
+        return res.status(503).json({
+          error: "Could not match the failed payment to its order.",
+          userMessage: "We're still checking your order. Keep this screen open and don't retry yet.",
+        });
       }
-      return res.json({ status: failed ? "failed" : check.status, displayText: check.displayText });
+      return res.json({ status: reportedStatus, displayText: check.displayText });
     } catch (error: any) {
       console.error("[payments/momo] status check failed:", error?.message || error);
       return res.json({ status: "pending" });
@@ -20521,10 +20544,44 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const { checkMobileMoneyCharge, submitMobileMoneyOtp } = await import("./momoCharge");
       const owner = await checkMobileMoneyCharge(secretKey, reference);
       if (owner.buyerId && owner.buyerId !== req.user!.id) return res.status(403).json({ error: "Not your payment" });
+      let orderIds = owner.orderIds;
+      if (!owner.buyerId || orderIds.length === 0) {
+        const candidateOrders = orderIds.length
+          ? await Promise.all(orderIds.map((id) => storage.getOrder(id)))
+          : await storage.getOrdersByPaymentReference(reference);
+        const matchingOrders = candidateOrders.filter((order): order is NonNullable<typeof order> => Boolean(order));
+        if (matchingOrders.some((order) => order.buyerId !== req.user!.id)) {
+          return res.status(403).json({ error: "Not your payment" });
+        }
+        orderIds = matchingOrders.map((order) => String(order.id));
+        if (!owner.buyerId && orderIds.length === 0) return res.status(404).json({ error: "Payment not found" });
+      }
       const submitted = await submitMobileMoneyOtp(secretKey, reference, otp);
-      if (submitted.status !== "send_otp") momoOtpGraceUntil.delete(reference);
       if (!submitted.ok) return res.status(400).json({ userMessage: "That code didn't work. Check it and try again." });
-      return res.json({ status: submitted.status });
+      const submittedStatus = String(submitted.status || "pending").toLowerCase().trim();
+      if (submittedStatus === "failed" && isInsufficientFundsReason(submitted.displayText)) {
+        const referencedOrders = await storage.getOrdersByPaymentReference(reference);
+        if (referencedOrders.some((order) => order.buyerId !== req.user!.id)) {
+          return res.status(403).json({ error: "Not your payment" });
+        }
+        const releaseOrderIds = referencedOrders.length
+          ? referencedOrders.map((order) => String(order.id))
+          : orderIds;
+        if (releaseOrderIds.length === 0) {
+          return res.status(503).json({ userMessage: "We're still checking your order. Please keep this screen open." });
+        }
+        momoOtpGraceUntil.delete(reference);
+        await storage.resolveBuyerUnpaidOrders(req.user!.id, { orderIds: releaseOrderIds, force: true });
+        return res.json({ status: "failed", displayText: submitted.displayText });
+      }
+      if (submittedStatus === "send_otp") {
+        if (!momoOtpGraceUntil.has(reference)) {
+          momoOtpGraceUntil.set(reference, { expiresAt: Date.now() + MOMO_OTP_GRACE_MS, awaitingConfirmation: false });
+        }
+        return res.json({ status: "send_otp" });
+      }
+      momoOtpGraceUntil.set(reference, { expiresAt: Date.now() + MOMO_OTP_GRACE_MS, awaitingConfirmation: true });
+      return res.json({ status: "pending" });
     } catch (error: any) {
       console.error("[payments/momo] otp failed:", error?.message || error);
       return res.status(502).json({ userMessage: "We couldn't confirm the code. Please try again." });

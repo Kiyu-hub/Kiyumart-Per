@@ -7,7 +7,6 @@ import { isValidEmail, isValidPersonName, nameProblem, emailProblem } from "@/li
 import ThemeToggle from "@/components/ThemeToggle";
 import Logo from "@/components/Logo";
 import { useMobileDevice } from "@/hooks/useMobileDevice";
-import { queryClient } from "@/lib/queryClient";
 import {
   Eye, EyeOff, Loader2, MapPin, CheckCircle,
   AlertCircle, ArrowLeft,
@@ -16,7 +15,7 @@ import { cn } from "@/lib/utils";
 
 export default function AuthPage() {
   const [location, navigate] = useLocation();
-  const { login, signup, isAuthenticated, user } = useAuth();
+  const { login, signup, ensureAuthenticated, isAuthenticated, user } = useAuth();
   const { toast } = useToast();
   const { isMobile, isTablet } = useMobileDevice();
 
@@ -156,7 +155,15 @@ export default function AuthPage() {
       verificationCompletedRef.current = true;
       otpGateRef.current = false;
       setDesktopNeedsVerify(false);
-      await queryClient.invalidateQueries({ queryKey: ["/api/auth/me"] });
+      const refreshedUser = await ensureAuthenticated({ force: true });
+      if (!refreshedUser) {
+        toast({
+          title: "Email verified",
+          description: "Your email is verified, but we couldn't refresh your session. Please log in again.",
+          variant: "destructive",
+        });
+        return;
+      }
       navigate(safeRedirect);
     } catch (err: any) {
       toast({ title: "Verification Failed", description: err?.message || "Please try again", variant: "destructive" });
@@ -192,7 +199,19 @@ export default function AuthPage() {
         referralCode={referralCode}
         forceVerify={mobileForceVerify}
         forceVerifyEmail={mobileForceVerifyEmail}
-        onVerified={() => { otpGateRef.current = false; setMobileForceVerify(false); }}
+        onVerified={async () => {
+          verificationCompletedRef.current = true;
+          otpGateRef.current = false;
+          setMobileForceVerify(false);
+          const refreshedUser = await ensureAuthenticated({ force: true });
+          if (refreshedUser) return true;
+          toast({
+            title: "Email verified",
+            description: "Your email is verified, but we couldn't refresh your session. Please log in again.",
+            variant: "destructive",
+          });
+          return false;
+        }}
       />
     );
   }
@@ -331,7 +350,7 @@ function MobileAuth({
   onLogin: (e: string, p: string) => Promise<any>;
   onSignup: (n: string, e: string, p: string, l?: { latitude: number; longitude: number }) => Promise<any>;
   isLoggingIn: boolean; isSigningUp: boolean; referralCode?: string;
-  forceVerify?: boolean; forceVerifyEmail?: string; onVerified?: () => void;
+  forceVerify?: boolean; forceVerifyEmail?: string; onVerified?: () => Promise<boolean>;
 }) {
   // "/auth?mode=signup" (guest profile's "Create account") or "?mode=forgot" opens that screen.
   const [screen, setScreen] = useState<Screen>(() => {
@@ -461,8 +480,12 @@ function MobileAuth({
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data?.error || "Invalid or expired code");
       toast({ title: "Email Verified!", description: "Your account is ready." });
-      onVerified?.(); // Release OTP gate in parent
-      await queryClient.invalidateQueries({ queryKey: ["/api/auth/me"] });
+      const sessionReady = await onVerified?.();
+      if (sessionReady === false) {
+        setOtpDigits(["","","","","",""]);
+        setScreen("login");
+        return;
+      }
       navigate(safeRedirect);
     } catch (err: any) {
       toast({ title: "Verification Failed", description: err?.message || "Please try again", variant: "destructive" });

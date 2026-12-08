@@ -1,3 +1,5 @@
+import { isInsufficientFundsReason } from "@shared/paymentFailure";
+
 /**
  * Mobile Money paid on KiyuMart's own screens (owner decision, 5 Dec 2026).
  *
@@ -12,6 +14,35 @@
 const PAYSTACK = "https://api.paystack.co";
 
 export type MomoChargeStatus = "pay_offline" | "send_otp" | "pending" | "success" | "failed" | string;
+
+function paymentDisplayText(...values: unknown[]): string {
+  return Array.from(new Set(values.map((value) => String(value || "").trim()).filter(Boolean))).join(". ");
+}
+
+export interface MomoOtpGrace {
+  expiresAt: number;
+  awaitingConfirmation: boolean;
+}
+
+const TERMINAL_MOMO_STATUSES = new Set(["failed", "abandoned", "reversed", "cancelled"]);
+
+export function getMomoStatusDuringOtpGrace(
+  status: string,
+  displayText: string,
+  grace: MomoOtpGrace | undefined,
+  now: number,
+): string {
+  const normalizedStatus = String(status || "").toLowerCase().trim();
+  if (normalizedStatus === "send_otp" && grace?.awaitingConfirmation && grace.expiresAt > now) {
+    return "pending";
+  }
+  if (!TERMINAL_MOMO_STATUSES.has(normalizedStatus)) return normalizedStatus || "pending";
+  if (isInsufficientFundsReason(displayText)) return "failed";
+  if (grace && grace.expiresAt > now) {
+    return grace.awaitingConfirmation ? "pending" : "send_otp";
+  }
+  return "failed";
+}
 
 export interface StartMomoChargeInput {
   secretKey: string;
@@ -108,7 +139,7 @@ export async function startMobileMoneyCharge(input: StartMomoChargeInput): Promi
     ok: charged.ok,
     reference: String(data.reference || reference),
     status: String(data.status || (charged.ok ? "pending" : "failed")),
-    displayText: String(data.display_text || charged.json?.message || ""),
+    displayText: paymentDisplayText(data.display_text, data.gateway_response, data.message, charged.json?.message),
     splitUsed,
     message: String(charged.json?.message || ""),
   };
@@ -137,7 +168,7 @@ export async function checkMobileMoneyCharge(secretKey: string, reference: strin
   return {
     ok: result.ok,
     status: String(data.status || "pending") as MomoChargeStatus,
-    displayText: String(data.display_text || data.gateway_response || result.json?.message || ""),
+    displayText: paymentDisplayText(data.display_text, data.gateway_response, data.message, result.json?.message),
     buyerId: String(metadata.buyerId || metadata.userId || ""),
     orderIds,
   };
@@ -149,6 +180,6 @@ export async function submitMobileMoneyOtp(secretKey: string, reference: string,
   return {
     ok: result.ok,
     status: String(data.status || (result.ok ? "pending" : "failed")) as MomoChargeStatus,
-    displayText: String(data.display_text || result.json?.message || ""),
+    displayText: paymentDisplayText(data.display_text, data.gateway_response, data.message, result.json?.message),
   };
 }
