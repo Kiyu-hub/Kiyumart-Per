@@ -40,6 +40,7 @@ interface Order {
   id: string;
   orderNumber: string;
   status: string;
+  paymentStatus?: string | null;
   deliveryMethod?: "pickup" | "bus" | "rider" | string;
   totalAmount: number;
   deliveryAddress: string;

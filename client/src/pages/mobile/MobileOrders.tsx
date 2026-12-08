@@ -1,6 +1,8 @@
-﻿import { stepLabel } from "@shared/orderSteps";
+import { orderPaymentNotice, stepLabel } from "@shared/orderSteps";
+import { groupOrdersByCheckoutSession, type CheckoutOrderGroup } from "@shared/orderCheckoutGrouping";
 import { usePlatformSettings } from "@/hooks/usePlatformSettings";
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import type { CSSProperties } from "react";
 import { displayOrderNumber } from "@/lib/orderNumber";
 import { useLocation } from "wouter";
 import { ChevronRight, ShoppingBag } from "lucide-react";
@@ -9,8 +11,8 @@ import { SubpageShell, SubpageTabs, subpageColors, useSubpageDark, SUB_TEAL } fr
 
 /*
  * Phone "My orders" (approved 28 Nov 2026). Plain list, All / Active / Completed /
- * Cancelled. Delivered orders count as Completed. Status colours: in progress amber,
- * completed green, cancelled red, pending grey.
+ * Cancelled. Delivered orders count as Completed. Orders from one checkout are
+ * grouped so each multi-shop purchase appears once.
  */
 
 interface OrderItem {
@@ -20,9 +22,11 @@ interface OrderItem {
 interface Order {
   id: string; orderNumber?: string; status: string; paymentStatus: string;
   totalAmount: string; createdAt: string; items: OrderItem[];
+  checkoutSessionId?: string | null;
   externalDeliveryType?: string | null;
   seller?: { storeName?: string | null } | null;
 }
+type OrderGroup = CheckoutOrderGroup<Order>;
 type FilterTab = "all" | "active" | "completed" | "cancelled";
 
 interface MobileOrdersProps {
@@ -34,20 +38,45 @@ interface MobileOrdersProps {
 const DONE = ["delivered", "completed"];
 const isCompleted = (s: string) => DONE.includes(String(s || "").toLowerCase());
 const isCancelled = (s: string) => String(s || "").toLowerCase() === "cancelled";
-const isPending = (s: string) => ["pending", "created"].includes(String(s || "").toLowerCase());
-const isActive = (s: string) => !isCompleted(s) && !isCancelled(s);
+const isTerminal = (o: Order) => isCompleted(o.status) || isCancelled(o.status);
+const isCancelledGroup = (group: OrderGroup) => group.orders.every((o) => isCancelled(o.status));
+const isCompletedGroup = (group: OrderGroup) =>
+  group.orders.every(isTerminal) && group.orders.some((o) => isCompleted(o.status));
+const isActiveGroup = (group: OrderGroup) => !group.orders.every(isTerminal);
+
+function paymentLabel(order: Order): string | null {
+  return orderPaymentNotice(order)?.label || null;
+}
+
+function groupStatusLabel(group: OrderGroup, internalRiders: boolean): string {
+  if (isCancelledGroup(group)) return "Cancelled";
+  if (isCompletedGroup(group)) return "Completed";
+
+  const paymentLabels = group.orders.map(paymentLabel).filter((label): label is string => !!label);
+  if (paymentLabels.includes("Payment failed")) return "Payment failed";
+  if (paymentLabels.includes("Payment required")) return "Payment required";
+  if (paymentLabels.includes("Payment processing")) return "Payment processing";
+
+  const labels = new Set(group.orders.map((o) => orderStatusLabel(o, internalRiders)));
+  return labels.size === 1 ? Array.from(labels)[0] : "In progress";
+}
+
+function statusBadgeStyle(label: string, isDark: boolean): CSSProperties {
+  if (label === "Completed") {
+    return { color: isDark ? "#81C995" : "#1E7E34", background: isDark ? "rgba(129,201,149,.14)" : "#E8F5E9" };
+  }
+  if (label === "Cancelled" || label === "Payment failed") {
+    return { color: isDark ? "#F28B82" : "#B3261E", background: isDark ? "rgba(242,139,130,.14)" : "#FDECEA" };
+  }
+  if (label.startsWith("Payment") || label === "Waiting for payment") {
+    return { color: isDark ? "#FDD663" : "#8A5700", background: isDark ? "rgba(253,214,99,.13)" : "#FFF4D6" };
+  }
+  return { color: isDark ? "#FDD663" : "#8A5700", background: isDark ? "rgba(253,214,99,.13)" : "#FFF4D6" };
+}
 
 /** The current step name — the same word the seller and the Track order page use. */
 export function orderStatusLabel(order: { status: string; paymentStatus?: string | null; deliveryMethod?: string | null; deliveryZoneId?: string | null; externalDeliveryType?: string | null; externalDeliveryByBus?: boolean | null }, internalRiders: boolean): string {
   return stepLabel(order, internalRiders);
-}
-
-/** Distinct colours that also differ in lightness (readable on white and dark). */
-export function orderStatusColor(status: string, isDark: boolean): string {
-  if (isCompleted(status)) return isDark ? "#81C995" : "#1E7E34";
-  if (isCancelled(status)) return isDark ? "#F28B82" : "#B3261E";
-  if (isPending(status)) return isDark ? "rgba(235,235,245,0.6)" : "#6B6B6B";
-  return isDark ? "#FDD663" : "#A35A00";
 }
 
 const money = (n: number) => "GH₵" + (Number.isFinite(n) ? n : 0).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
@@ -64,8 +93,10 @@ export function MobileOrders({ orders, isLoading, onDeleteOrder }: MobileOrdersP
   const [tab, setTab] = useState<FilterTab>("all");
   const { isExternalRiderSystemEnabled } = usePlatformSettings();
 
-  const list = (orders || []).filter((o) =>
-    tab === "all" ? true : tab === "active" ? isActive(o.status) : tab === "completed" ? isCompleted(o.status) : isCancelled(o.status),
+  const groups = useMemo(() => groupOrdersByCheckoutSession(orders || []), [orders]);
+  const internalRiders = !isExternalRiderSystemEnabled;
+  const list = groups.filter((group) =>
+    tab === "all" ? true : tab === "active" ? isActiveGroup(group) : tab === "completed" ? isCompletedGroup(group) : isCancelledGroup(group),
   );
 
   return (
@@ -105,36 +136,106 @@ export function MobileOrders({ orders, isLoading, onDeleteOrder }: MobileOrdersP
         </div>
       ) : (
         <div style={{ padding: "0 24px" }}>
-          {list.map((o, i) => {
-            const first = o.items?.[0];
-            const more = (o.items?.length || 0) - 1;
-            const shop = o.seller?.storeName || "";
-            const detail = [shortDate(o.createdAt), shop || (first ? first.productName + (more > 0 ? ` +${more}` : "") : "")].filter(Boolean).join(" · ");
-            const row = (
-              <button
-                onClick={() => { haptic("light"); navigate(`/orders/${o.id}`); }}
-                style={{ width: "100%", display: "flex", gap: 14, alignItems: "center", padding: "14px 0", border: 0, borderBottom: i === list.length - 1 ? "none" : `1px solid ${c.line}`, background: c.bg, textAlign: "left", cursor: "pointer", color: c.ink, fontFamily: "inherit" }}
-              >
-                {first?.image ? (
-                  <img src={first.image} alt="" style={{ width: 56, height: 70, borderRadius: 10, objectFit: "cover", flexShrink: 0, background: c.line }} />
-                ) : (
-                  <span style={{ width: 56, height: 70, borderRadius: 10, background: c.line, flexShrink: 0, display: "grid", placeItems: "center" }}><ShoppingBag size={22} color={c.faint} aria-hidden="true" /></span>
-                )}
+          {list.map((group, i) => {
+            const first = group.orders[0];
+            const firstItem = first.items?.[0];
+            const total = group.orders.reduce((sum, order) => sum + (Number.parseFloat(order.totalAmount) || 0), 0);
+            const totalItems = group.orders.reduce((sum, order) => sum + (order.items || []).reduce((n, item) => n + (Number(item.quantity) || 0), 0), 0);
+            const shops = Array.from(new Set(group.orders.map((order) => order.seller?.storeName).filter((name): name is string => !!name)));
+            const shopCount = shops.length || group.orders.length;
+            const label = groupStatusLabel(group, internalRiders);
+            const badge = statusBadgeStyle(label, isDark);
+            const multiShop = group.orders.length > 1;
+            const detail = multiShop
+              ? [shortDate(first.createdAt), `${shopCount} ${shopCount === 1 ? "shop" : "shops"}`, `${totalItems} ${totalItems === 1 ? "item" : "items"}`].filter(Boolean).join(" · ")
+              : [shortDate(first.createdAt), shops[0] || (firstItem ? firstItem.productName : "")].filter(Boolean).join(" · ");
+            const itemImage = firstItem?.image;
+            const image = itemImage ? (
+              <img src={itemImage} alt="" style={{ width: 56, height: 70, borderRadius: 10, objectFit: "cover", flexShrink: 0, background: c.line }} />
+            ) : (
+              <span style={{ width: 56, height: 70, borderRadius: 10, background: c.line, flexShrink: 0, display: "grid", placeItems: "center" }}><ShoppingBag size={22} color={c.faint} aria-hidden="true" /></span>
+            );
+            const summary = (
+              <>
+                {image}
                 <span style={{ flex: 1, minWidth: 0 }}>
-                  <span style={{ display: "block", fontSize: 14, fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>#{displayOrderNumber(o)}</span>
-                  <span style={{ display: "block", fontSize: 13, color: c.soft, marginTop: 2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{detail}</span>
-                  <span data-testid="order-status" style={{ display: "block", fontSize: 13, fontWeight: 700, color: orderStatusColor(o.status, isDark), marginTop: 4 }}>
-                    {orderStatusLabel(o as any, !isExternalRiderSystemEnabled)}
-                    {isCompleted(o.status) && <span style={{ fontWeight: 600, color: "#00796B" }}> · Rate items</span>}
+                  <span style={{ display: "block", fontSize: 14, fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                    {multiShop ? `One checkout · ${shopCount} ${shopCount === 1 ? "shop" : "shops"}` : `#${displayOrderNumber(first)}`}
                   </span>
+                  <span style={{ display: "block", fontSize: 13, color: c.soft, marginTop: 2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{detail}</span>
+                  <span
+                    data-testid="order-status"
+                    style={{ display: "inline-flex", maxWidth: "100%", marginTop: 7, padding: "4px 9px", borderRadius: 999, fontSize: 12, lineHeight: 1.25, fontWeight: 700, ...badge }}
+                  >
+                    {label}
+                  </span>
+                  {isCompletedGroup(group) && <span style={{ marginLeft: 6, color: SUB_TEAL, fontSize: 12, fontWeight: 600 }}>Rate items</span>}
+                  {group.orders.map(paymentLabel).some((payment) => ["Payment required", "Payment failed", "Payment processing"].includes(payment || "")) && (
+                    <span style={{ display: "block", marginTop: 5, fontSize: 12, lineHeight: 1.4, color: c.soft }}>
+                      {label === "Payment failed"
+                        ? "Retry payment to continue."
+                        : label === "Payment processing"
+                          ? "We're confirming payment before preparation starts."
+                          : "Complete payment before the shops start preparing."}
+                    </span>
+                  )}
                 </span>
                 <span style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 6 }}>
-                  <span style={{ fontSize: 15, fontWeight: 700 }}>{money(parseFloat(o.totalAmount))}</span>
-                  <ChevronRight size={18} strokeWidth={2} color={c.chev} aria-hidden="true" />
+                  <span style={{ fontSize: 15, fontWeight: 700 }}>{money(total)}</span>
+                  {!multiShop && <ChevronRight size={18} strokeWidth={2} color={c.chev} aria-hidden="true" />}
                 </span>
+              </>
+            );
+            const singleOrderRow = (
+              <button
+                onClick={() => {
+                  haptic("light");
+                  navigate(paymentLabel(first) === "Payment required" || paymentLabel(first) === "Payment failed"
+                    ? `/payment/${encodeURIComponent(first.id)}`
+                    : `/orders/${encodeURIComponent(first.id)}`);
+                }}
+                style={{ width: "100%", display: "flex", gap: 14, alignItems: "center", padding: "14px 0", border: 0, borderBottom: i === list.length - 1 ? "none" : `1px solid ${c.line}`, background: c.bg, textAlign: "left", cursor: "pointer", color: c.ink, fontFamily: "inherit" }}
+              >
+                {summary}
               </button>
             );
-            return <div key={o.id}>{row}</div>;
+
+            if (!multiShop) return <div key={group.key}>{singleOrderRow}</div>;
+            return (
+              <section key={group.key} aria-label={`Checkout with ${shopCount} shops`} style={{ padding: "14px 0", borderBottom: i === list.length - 1 ? "none" : `1px solid ${c.line}` }}>
+                <div style={{ display: "flex", gap: 14, alignItems: "center", color: c.ink, fontFamily: "inherit" }}>{summary}</div>
+                <div style={{ margin: "12px 0 0 70px", borderTop: `1px solid ${c.line}` }}>
+                  {group.orders.map((order, orderIndex) => {
+                    const orderLabel = orderStatusLabel(order, internalRiders);
+                    const orderBadge = statusBadgeStyle(orderLabel, isDark);
+                    const orderPayment = paymentLabel(order);
+                    const orderTitle = order.seller?.storeName || `Shop order ${orderIndex + 1}`;
+                    return (
+                      <button
+                        key={order.id}
+                        type="button"
+                        onClick={() => {
+                          haptic("light");
+                          navigate(orderPayment === "Payment required" || orderPayment === "Payment failed"
+                            ? `/payment/${encodeURIComponent(order.id)}`
+                            : `/orders/${encodeURIComponent(order.id)}`);
+                        }}
+                        style={{ width: "100%", display: "flex", alignItems: "center", gap: 8, padding: "10px 0", textAlign: "left", border: 0, borderBottom: orderIndex === group.orders.length - 1 ? "none" : `1px solid ${c.line}`, background: "transparent", color: c.ink, fontFamily: "inherit", cursor: "pointer" }}
+                      >
+                        <span style={{ flex: 1, minWidth: 0 }}>
+                          <span style={{ display: "block", fontSize: 13, fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                            {orderTitle} · #{displayOrderNumber(order)}
+                          </span>
+                          <span style={{ display: "inline-flex", marginTop: 4, padding: "3px 8px", borderRadius: 999, fontSize: 11, lineHeight: 1.25, fontWeight: 700, ...orderBadge }}>{orderLabel}</span>
+                        </span>
+                        <span style={{ fontSize: 13, fontWeight: 600 }}>{money(Number.parseFloat(order.totalAmount) || 0)}</span>
+                        <ChevronRight size={16} color={c.chev} aria-hidden="true" />
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+            );
           })}
         </div>
       )}

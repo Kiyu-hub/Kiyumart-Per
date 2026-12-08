@@ -1,6 +1,6 @@
-import { Check, Clock, Package, Truck, CheckCircle2, XCircle, AlertTriangle, MapPin } from "lucide-react";
+import { Check, Clock, Package, Truck, CheckCircle2, XCircle, AlertTriangle, MapPin, CreditCard } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { orderFlow, stepIndex, STEP_NAMES, buyerStepLines, type FlowOrder } from "@shared/orderSteps";
+import { orderFlow, orderPaymentNotice, stepIndex, STEP_NAMES, buyerStepLines, type FlowOrder } from "@shared/orderSteps";
 
 interface OrderStatusTimelineProps {
   /** When given, the timeline shows the shared plain-word steps (same as the seller sees). */
@@ -229,6 +229,22 @@ export function SharedOrderSteps({ order, internalRiders, className }: { order: 
         <div>
           <p className="font-semibold text-destructive">{String(order.status).toLowerCase() === "disputed" ? "Problem reported" : "Order cancelled"}</p>
           <p className="text-sm text-muted-foreground">Contact support if you need help.</p>
+        </div>
+      </div>
+    );
+  }
+  if (i === -2) {
+    const notice = orderPaymentNotice(order);
+    return (
+      <div
+        role="status"
+        className={cn("flex items-start gap-3 rounded-lg border border-amber-500/30 bg-amber-500/10 p-4", className)}
+        data-testid="timeline-payment-required"
+      >
+        <CreditCard className="mt-0.5 h-5 w-5 shrink-0 text-amber-700 dark:text-amber-400" />
+        <div>
+          <p className="font-semibold text-foreground">{notice?.label || "Payment required"}</p>
+          <p className="text-sm text-muted-foreground">{notice?.message || "Complete payment before the shop can start preparing this order."}</p>
         </div>
       </div>
     );

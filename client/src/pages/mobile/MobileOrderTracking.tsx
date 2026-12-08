@@ -4,7 +4,7 @@ import { useLocation, useRoute } from "wouter";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import type { Socket } from "socket.io-client";
 import { connectRealtime } from "@/lib/realtimeSocket";
-import { Bike, Bus, Car, Check, Headphones, MapPin, Phone, QrCode, Store, Truck } from "lucide-react";
+import { Bike, Bus, Car, Check, CreditCard, Headphones, MapPin, Phone, QrCode, Store, Truck } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { goBack } from "@/lib/navigation";
 import { fetchSameOriginJson } from "@/lib/queryClient";
@@ -16,7 +16,7 @@ import RateYourItems from "@/components/RateYourItems";
 import { SubpageLabel, SubpageShell, SUB_F, SUB_TEAL, subpageColors, useSubpageDark } from "@/components/mobile/MobileSubpage";
 import { DELIVERY_COPY, formatGhanaPhone } from "@/lib/deliveryLocation";
 import { deliveryCopyKey } from "@/pages/mobile/MobileOrderPlaced";
-import { orderFlow, stepIndex, STEP_NAMES, buyerStepLines } from "@shared/orderSteps";
+import { isPaymentSettled, orderFlow, orderPaymentNotice, stepIndex, STEP_NAMES, buyerStepLines } from "@shared/orderSteps";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 
 /*
@@ -39,6 +39,7 @@ interface TrackOrder {
   id: string;
   orderNumber: string;
   status: string;
+  paymentStatus?: string | null;
   sellerId?: string | null;
   deliveryMethod?: string | null;
   externalDeliveryType?: string | null;
@@ -152,6 +153,12 @@ export default function MobileOrderTracking() {
   const titles = STEP_NAMES[flow];
   const last = titles.length - 1;
   const rawStep = stepIndex(order, flow);
+  const paymentNotice = cancelled ? null : orderPaymentNotice(order);
+  const waitingForPayment = rawStep === -2;
+  const paymentDisplayLabel = cancelled
+    ? "Cancelled"
+    : paymentNotice?.label || (isPaymentSettled(order) ? "Paid" : "Payment status unavailable");
+  const canContinuePayment = ["pending", "failed"].includes(String(order.paymentStatus || "").toLowerCase());
   const current = Math.max(0, rawStep);
   const stepTimes = titles.map((_, index) => {
     if (index === 0) return order.createdAt;
@@ -160,10 +167,14 @@ export default function MobileOrderTracking() {
   });
   const subs = buyerStepLines(flow, order);
   const finished = !cancelled && current >= last;
-  const statusLabel = cancelled ? (status === "disputed" ? "Problem reported" : "Cancelled") : titles[current];
-  const statusColor = cancelled ? "#B3261E" : finished ? "#1E7E34" : current === 0 ? c.soft : "#A35A00";
+  const statusLabel = cancelled
+    ? (status === "disputed" ? "Problem reported" : "Cancelled")
+    : waitingForPayment
+      ? paymentNotice?.label || "Payment required"
+      : titles[current];
+  const statusColor = cancelled ? "#B3261E" : waitingForPayment ? (isDark ? "#FDD663" : "#A35A00") : finished ? "#1E7E34" : current === 0 ? c.soft : "#A35A00";
   // Shop-booked delivery on its way: the buyer confirms they have it.
-  const canConfirmReceived = !cancelled && ["en_route", "delivered"].includes(status) && !finished;
+  const canConfirmReceived = !cancelled && !waitingForPayment && ["en_route", "delivered"].includes(status) && !finished;
   // In-app call with the rider during a delivery (KiyuMart riders on). The call
   // screen shows the rider's photo and name only; numbers stay private.
   const riderId = (order as any).riderId as string | undefined;
@@ -174,7 +185,7 @@ export default function MobileOrderTracking() {
     ? [order.pickupStationInfo.name, order.pickupStationInfo.locationLabel || [order.pickupStationInfo.city, order.pickupStationInfo.region].filter(Boolean).join(", ")].filter(Boolean).join(" · ")
     : store?.location || "";
   const code = kind === "pickup" ? order.pickupOtp || order.deliveryOtp : order.deliveryOtp || order.pickupOtp;
-  const showCode = !cancelled && (kind === "pickup" || kind === "rider") && (order.qrCode || code) && !finished;
+  const showCode = !cancelled && !waitingForPayment && (kind === "pickup" || kind === "rider") && (order.qrCode || code) && !finished;
   const items = Array.isArray(order.items) ? order.items : [];
   const coupon = money(order.couponDiscount);
   const fee = money(order.deliveryFee);
@@ -195,12 +206,38 @@ export default function MobileOrderTracking() {
         <div style={{ fontSize: 20, fontWeight: 700 }}>#{displayOrderNumber(order)}</div>
         <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 14, color: c.soft, marginTop: 4 }}>
           <Store size={16} color={c.soft} aria-hidden="true" />
-          {shopName} · Paid {new Date(order.createdAt).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}
+          {shopName} · {paymentDisplayLabel} · {new Date(order.createdAt).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}
         </div>
         <div style={{ marginTop: 10, fontSize: 13, fontWeight: 700, color: statusColor }}>{statusLabel}</div>
       </div>
 
       <SubpageLabel isDark={isDark}>Progress</SubpageLabel>
+      {waitingForPayment ? (
+        <div
+          role="status"
+          data-testid="mobile-payment-required"
+          style={{ margin: "4px 24px 0", padding: 16, borderRadius: 14, border: `1px solid ${isDark ? "rgba(253,214,99,.35)" : "#F2D28A"}`, background: isDark ? "rgba(253,214,99,.10)" : "#FFF8E8" }}
+        >
+          <div style={{ display: "flex", alignItems: "flex-start", gap: 10 }}>
+            <CreditCard size={20} color={statusColor} style={{ flexShrink: 0, marginTop: 1 }} aria-hidden="true" />
+            <div>
+              <div style={{ fontSize: 15, fontWeight: 700, color: statusColor }}>{paymentNotice?.label || "Payment required"}</div>
+              <div style={{ marginTop: 4, fontSize: 13, color: c.soft, lineHeight: 1.45 }}>
+                {paymentNotice?.message || "Complete payment before the shop can start preparing this order."}
+              </div>
+            </div>
+          </div>
+          {canContinuePayment && (
+            <button
+              type="button"
+              onClick={() => navigate(`/payment/${encodeURIComponent(order.id)}`)}
+              style={{ width: "100%", height: 44, marginTop: 14, border: 0, borderRadius: 22, background: SUB_TEAL, color: "#fff", fontSize: 14, fontWeight: 700, cursor: "pointer", fontFamily: SUB_F }}
+            >
+              {String(order.paymentStatus).toLowerCase() === "failed" ? "Retry payment" : "Continue to payment"}
+            </button>
+          )}
+        </div>
+      ) : (
       <div style={{ padding: "4px 24px 0" }}>
         {titles.map((title, index) => {
           const done = !cancelled && (index < current || (index === current && finished));
@@ -248,6 +285,7 @@ export default function MobileOrderTracking() {
         )}
         {cancelled && <p style={{ margin: "4px 0 0", fontSize: 14, color: "#B3261E" }}>This order was {statusLabel.toLowerCase()}. Contact support if you need help.</p>}
       </div>
+      )}
 
       {showCode && (
         <>
@@ -333,7 +371,7 @@ export default function MobileOrderTracking() {
         {fee > 0 && row("Delivery", formatPrice(fee))}
         {money(order.processingFee) > 0 && row("Paystack (charges)", formatPrice(money(order.processingFee)))}
         <div style={{ borderTop: `1px solid ${c.line}`, marginTop: 6, paddingTop: 6 }} />
-        {row("Paid", formatPrice(money(order.total)), { bold: true })}
+        {row(paymentDisplayLabel, formatPrice(money(order.total)), { bold: true, color: paymentNotice ? statusColor : undefined })}
       </div>
 
       <div style={{ padding: "20px 24px 0" }}>

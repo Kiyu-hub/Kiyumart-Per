@@ -52,15 +52,39 @@ export const STEP_NAMES: Record<OrderFlow, string[]> = {
   pickup: ["Order placed", "Processing", "Packed", "Ready to collect", "Collected"],
 };
 
-const isPaid = (o: FlowOrder) => ["paid", "completed", "success", "successful"].includes(lower(o.paymentStatus));
+export const isPaymentSettled = (o: FlowOrder) =>
+  ["paid", "completed", "success", "successful"].includes(lower(o.paymentStatus));
+
+export function orderPaymentNotice(o: FlowOrder): { label: string; message: string } | null {
+  const paymentStatus = lower(o.paymentStatus);
+  if (!paymentStatus) {
+    return ["pending", "created", "unpaid"].includes(lower(o.status))
+      ? { label: "Payment required", message: "Complete payment before the shop can start preparing this order." }
+      : null;
+  }
+  if (isPaymentSettled(o)) return null;
+  if (paymentStatus === "refunded") return { label: "Refunded", message: "This payment was refunded." };
+  if (paymentStatus === "failed") {
+    return { label: "Payment failed", message: "Try the payment again to continue this order." };
+  }
+  if (paymentStatus === "processing") {
+    return { label: "Payment processing", message: "We're waiting for payment confirmation." };
+  }
+  return {
+    label: "Payment required",
+    message: "Complete payment before the shop can start preparing this order.",
+  };
+}
 
 /** Index into STEP_NAMES[flow]. -1 = cancelled/disputed, -2 = waiting for payment. */
 export function stepIndex(o: FlowOrder, flow: OrderFlow): number {
   const s = lower(o.status);
   if (s === "cancelled" || s === "disputed" || s === "refunded") return -1;
+  const paymentStatus = lower(o.paymentStatus);
+  if ((paymentStatus && paymentStatus !== "refunded" && !isPaymentSettled(o)) ||
+      (!paymentStatus && ["pending", "created", "unpaid"].includes(s))) return -2;
   const last = STEP_NAMES[flow].length - 1;
   if (s === "delivered" || s === "completed") return last;
-  if (["pending", "created", "unpaid"].includes(s) && o.paymentStatus != null && !isPaid(o)) return -2;
   if (["processing", "preparing", "confirmed"].includes(s)) return 1;
 
   if (flow === "pickup") {
@@ -173,6 +197,8 @@ export function stepLabel(o: FlowOrder, internalRiders: boolean): string {
   const flow = orderFlow(o, internalRiders);
   const i = stepIndex(o, flow);
   if (i === -1) return "Cancelled";
+  const paymentNotice = orderPaymentNotice(o);
+  if (paymentNotice) return paymentNotice.label;
   if (i === -2) return "Waiting for payment";
   return STEP_NAMES[flow][i];
 }
@@ -210,12 +236,14 @@ export function orderUpdateNotice(
   const s = lower(order.status);
   if (s === "disputed") return { title: "Problem reported", message: `We're looking into order ${no}. Our team will contact you.` };
   if (i === -1) return { title: "Order cancelled", message: audience === "buyer" ? `Order ${no} was cancelled. If you paid, our team will help with your refund.` : `Order ${no} was cancelled. You don't need to do anything.` };
+  const paymentNotice = orderPaymentNotice(order);
+  if (paymentNotice) return { title: paymentNotice.label, message: `Order ${no}. ${paymentNotice.message}` };
   if (audience === "rider") return { title: "Order update", message: `Order ${no}: ${stepLabel(order, internalRiders)}.` };
   if (audience === "seller") {
     const step = sellerStep(order, internalRiders);
     return { title: step.label, message: `Order ${no}. ${step.hint.replace(/\.?$/, ".")}` };
   }
-  const name = i >= 0 ? STEP_NAMES[flow][i] : "Waiting for payment";
+  const name = i >= 0 ? STEP_NAMES[flow][i] : "Payment required";
   const line = i >= 0 ? buyerStepLines(flow, order)[i] : "Complete your payment so the shop can start processing";
   return { title: name, message: `Order ${no}. ${line.replace(/\.?$/, ".")}` };
 }
