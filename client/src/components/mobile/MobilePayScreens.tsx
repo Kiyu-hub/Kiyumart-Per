@@ -177,7 +177,7 @@ export function MomoApproveScreen({ isDark, reference, phone, amountLabel, initi
   onPaid: (orderId: string) => void; onFailed: () => void; onChangeNumber: () => void;
 }) {
   const c = colors(Boolean(isDark));
-  const WINDOW = 180;
+  const WINDOW = 1800;
   const [left, setLeft] = useState(WINDOW);
   const [needsCode, setNeedsCode] = useState(initialStatus === "send_otp");
   const [status, setStatus] = useState(String(initialStatus || ""));
@@ -185,6 +185,7 @@ export function MomoApproveScreen({ isDark, reference, phone, amountLabel, initi
   const [codeBusy, setCodeBusy] = useState(false);
   const [codeError, setCodeError] = useState("");
   const done = useRef(false);
+  const needsCodeRef = useRef(initialStatus === "send_otp");
   // Keep the latest callbacks without restarting the polling on every re-render.
   const onPaidRef = useRef(onPaid); onPaidRef.current = onPaid;
   const onFailedRef = useRef(onFailed); onFailedRef.current = onFailed;
@@ -207,11 +208,13 @@ export function MomoApproveScreen({ isDark, reference, phone, amountLabel, initi
         if (stopped || done.current) return;
         if (r.status === "success" && (r.orderId || r.orderIds?.[0])) { done.current = true; onPaidRef.current(String(r.orderId || r.orderIds![0])); return; }
         if (r.status === "failed") { done.current = true; onFailedRef.current(); return; }
-        if (r.status === "send_otp") setNeedsCode(true);
+        if (r.status === "send_otp") { needsCodeRef.current = true; setNeedsCode(true); }
         if (r.status) setStatus(String(r.status));
       } catch { /* keep waiting; network blips are normal on phones */ }
-      // A little past Paystack's 3-minute window, give up and offer Try again.
-      if (Date.now() - started > (WINDOW + 30) * 1000) { done.current = true; onFailedRef.current(); return; }
+      // Verification-code requests stay open much longer. Normal approvals use
+      // a 30-minute window, while send_otp may wait up to 60 minutes for input.
+      const waitLimit = needsCodeRef.current ? 3600 : WINDOW;
+      if (!needsCodeRef.current && Date.now() - started > (waitLimit + 30) * 1000) { done.current = true; onFailedRef.current(); return; }
       timer = setTimeout(poll, 5000);
     };
     timer = setTimeout(poll, 6000);
@@ -224,7 +227,7 @@ export function MomoApproveScreen({ isDark, reference, phone, amountLabel, initi
       const r = await fetchSameOriginJson<{ status: string }>(`/api/payments/momo/${encodeURIComponent(reference)}/otp`, {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ otp: code }),
       });
-      if (r.status !== "send_otp") { setNeedsCode(false); setStatus(String(r.status || "processing")); }
+      if (r.status !== "send_otp") { needsCodeRef.current = false; setNeedsCode(false); setStatus(String(r.status || "processing")); }
     } catch (e: any) {
       setCodeError(e?.userMessage || "That code didn't work. Check it and try again.");
     } finally {

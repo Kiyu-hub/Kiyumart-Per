@@ -101,6 +101,8 @@ type SellerOrderFlowFilter =
   | "all"
   | "action_required"
   | "pending_fulfillment"
+  | "pickup"
+  | "delivery"
   | "completed"
   | "cancelled";
 
@@ -484,6 +486,12 @@ export default function SellerOrders() {
   const sellerCompletedFulfillmentOrders = sellerVisibleOrders.filter((order) =>
     isCompletedSellerOrder(order),
   );
+  const sellerPickupOrders = sellerPendingFulfillmentOrders.filter((order) =>
+    getSellerFulfillmentMode(order) === "pickup",
+  );
+  const sellerDeliveryOrders = sellerPendingFulfillmentOrders.filter((order) =>
+    getSellerFulfillmentMode(order) === "delivery",
+  );
   const sellerActionRequiredOrders = sellerVisibleOrders.filter((order) =>
     getSellerOrderFlowFilterValue(order) === "action_required",
   );
@@ -496,8 +504,18 @@ export default function SellerOrders() {
     },
     {
       value: "pending_fulfillment" as const,
-      label: "Pending Fulfillment",
+      label: "In progress",
       count: sellerPendingFulfillmentOrders.length,
+    },
+    {
+      value: "pickup" as const,
+      label: "Pickup",
+      count: sellerPickupOrders.length,
+    },
+    {
+      value: "delivery" as const,
+      label: "Delivery",
+      count: sellerDeliveryOrders.length,
     },
     {
       value: "completed" as const,
@@ -580,6 +598,12 @@ export default function SellerOrders() {
             }
             if (orderFlowFilter === "pending_fulfillment") {
               return isPendingFulfillmentSellerOrder(order);
+            }
+            if (orderFlowFilter === "pickup") {
+              return isPendingFulfillmentSellerOrder(order) && getSellerFulfillmentMode(order) === "pickup";
+            }
+            if (orderFlowFilter === "delivery") {
+              return isPendingFulfillmentSellerOrder(order) && getSellerFulfillmentMode(order) === "delivery";
             }
             return getSellerOrderFlowFilterValue(order) === orderFlowFilter;
           })();
@@ -864,7 +888,7 @@ export default function SellerOrders() {
     const pillItems = sellerOrderFlowTabs.map((t) => ({
       value: t.value,
       count: t.count,
-      label: ({ all: "All", action_required: "Need action", pending_fulfillment: "In progress", completed: "Completed", cancelled: "Cancelled" } as Record<string, string>)[t.value] || t.label,
+      label: ({ all: "All", action_required: "Need action", pending_fulfillment: "In progress", pickup: "Pickup", delivery: "Delivery", completed: "Completed", cancelled: "Cancelled" } as Record<string, string>)[t.value] || t.label,
     }));
     const stat = (v: string | number, l: string) => (
       <div style={{ padding: 12, border: `1px solid ${p.line}`, borderRadius: 14, minWidth: 0 }}>

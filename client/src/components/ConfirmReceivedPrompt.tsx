@@ -43,6 +43,7 @@ export default function ConfirmReceivedPrompt() {
     return orders.find((o) =>
       ["en_route", "delivered"].includes(String(o?.status || "").toLowerCase()) &&
       o.paymentStatus === "completed" &&
+      Date.now() - new Date(o.deliveredAt || o.updatedAt || o.createdAt).getTime() >= 60 * 60 * 1000 &&
       o.id !== hidden &&
       Date.now() - Number(s[o.id] || 0) > SNOOZE_MS,
     );

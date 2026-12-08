@@ -416,6 +416,25 @@ function ViewOrderDialog({
       });
     },
   });
+  const confirmReceivedMutation = useMutation({
+    mutationFn: async () => apiRequest("POST", `/api/orders/${orderId}/confirm-received`, {}),
+    onSuccess: () => {
+      toast({
+        title: "Receipt confirmed",
+        description: "The order was confirmed completed after customer verification.",
+      });
+      queryClient.invalidateQueries({ queryKey: ["/api/orders"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/orders", orderId] });
+    },
+    onError: (error: any) => {
+      toast({
+        title: "Confirmation failed",
+        description: error.message || "Could not confirm customer receipt.",
+        variant: "destructive",
+      });
+    },
+  });
+
   const completeBusOrderMutation = useMutation({
     mutationFn: async () => {
       return apiRequest("POST", `/api/orders/${orderId}/bus-complete`, {});
@@ -639,6 +658,23 @@ function ViewOrderDialog({
                   {canArrangeExternalDelivery
                     ? "This marks the order as manually arranged with a third-party delivery service."
                     : "Visible for review here. Only admin or super admin can send the external delivery arrangement."}
+                </p>
+              </div>
+            )}
+
+            {["admin", "super_admin", "agent"].includes(String(user?.role || "")) &&
+              ["en_route", "delivered"].includes(status) && (
+              <div className="border-t pt-4">
+                <Button
+                  onClick={() => confirmReceivedMutation.mutate()}
+                  disabled={confirmReceivedMutation.isPending}
+                  data-testid="button-confirm-received-on-behalf"
+                  variant="outline"
+                >
+                  {confirmReceivedMutation.isPending ? "Confirming..." : "Confirm Receipt After Calling Customer"}
+                </Button>
+                <p className="text-[11px] text-muted-foreground mt-2">
+                  Use this only after speaking with the customer and confirming they received the parcel.
                 </p>
               </div>
             )}

@@ -13096,20 +13096,27 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (!order) return res.status(404).json({ error: "Order not found" });
       const role = req.user!.role;
       const isBuyer = role === "buyer" || order.buyerId === req.user!.id;
-      if (!(isBuyer && order.buyerId === req.user!.id) && role !== "super_admin" && role !== "admin") {
-        return res.status(403).json({ error: "Only the buyer can confirm they received this order." });
+      if (!(isBuyer && order.buyerId === req.user!.id) && !["super_admin", "admin", "agent"].includes(role)) {
+        return res.status(403).json({ error: "Only the buyer, admin, super admin, or agent can confirm this receipt." });
       }
       const status = canonicalizeOrderStatus(order.status);
       if (status === "completed") return res.json({ success: true, order });
       if (!["en_route", "delivered"].includes(status)) {
         return res.status(409).json({ error: "You can confirm once the order is on its way to you." });
       }
+      const privilegedReceiptRole = ["super_admin", "admin", "agent"].includes(role);
+      if (!privilegedReceiptRole) {
+        const dispatchAt = new Date(order.deliveredAt || order.updatedAt || order.createdAt).getTime();
+        if (Number.isFinite(dispatchAt) && Date.now() - dispatchAt < 60 * 60 * 1000) {
+          return res.status(409).json({ error: "Please wait until the order has been in transit for at least one hour." });
+        }
+      }
       const actorRole = order.buyerId === req.user!.id ? "buyer" : role;
       const updated = await completeReceivedOrder(
         order,
         req.user!.id,
         actorRole,
-        actorRole === "buyer" ? "buyer_confirmed_received" : "admin_confirmed_received_for_buyer",
+        actorRole === "buyer" ? "buyer_confirmed_received" : `${actorRole}_confirmed_received_for_buyer`,
       );
       res.json({ success: true, order: updated });
     } catch (error: any) {
@@ -19987,7 +19994,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           if (previous && ["pay_offline", "send_otp", "pending", "ongoing"].includes(String(previous.status))) {
             return res.status(409).json({
               error: "Mobile Money request still open",
-              userMessage: "Your last payment request is still open on your phone. Approve it, or wait up to 3 minutes for it to expire, then try again.",
+              userMessage: "Your last payment request is still open on your phone. Approve it or enter the verification code if requested. This request is kept open for up to 30 minutes.",
             });
           }
         }
