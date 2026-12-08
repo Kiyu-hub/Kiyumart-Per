@@ -68,7 +68,18 @@ async function main() {
     assert.equal(c.status, "success"); assert.equal(c.buyerId, "u1"); assert.deepEqual(c.orderIds, ["o1", "o2"]);
   }
   {
-    const f = fakeFetch([() => ({ json: { status: true, data: { status: "failed", gateway_response: "Insufficient balance", metadata: { orderIds: '["o1","o2"]' } } })]);
+    const f = fakeFetch([
+      () => ({
+        json: {
+          status: true,
+          data: {
+            status: "failed",
+            gateway_response: "Insufficient balance",
+            metadata: { orderIds: '["o1","o2"]' },
+          },
+        },
+      }),
+    ]);
     const c = await checkMobileMoneyCharge("sk_test", "km_ref", f.impl);
     assert.deepEqual(c.orderIds, ["o1", "o2"]);
     assert.match(c.displayText, /Insufficient balance/i);
