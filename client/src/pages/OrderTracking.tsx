@@ -213,7 +213,7 @@ function OrderTrackingMain() {
     }
     return "Delivery in Accra & nearby (Yango or Bolt rider)";
   };
-  const getStatusFilterProcessingLabel = () => "Being packed";
+  const getStatusFilterProcessingLabel = () => "Processing";
   const getStatusFilterEnRouteLabel = () => "On the way";
   const getStatusFilterCompletedLabel = () => "Delivered";
   const toCustomerStatus = (value?: string, deliveryMethod?: string) => {
@@ -241,7 +241,7 @@ function OrderTrackingMain() {
       if (["cancelled", "disputed"].includes(s)) return s;
       return "pending";
     }
-    // Packed, ready and "delivery arranged" are still being prepared from the buyer's side.
+    // Processing, ready and "delivery arranged" are still being prepared from the buyer's side.
     if (["searching_rider", "confirmed", "packaged", "ready", "external_dispatch_arranged", "processing", "assigned", "rider_arrived"].includes(s)) return "processing";
     if (["picked_up", "in_transit", "en_route"].includes(s)) return "en_route";
     if (["delivered", "completed"].includes(s)) return "delivered";
@@ -258,7 +258,7 @@ function OrderTrackingMain() {
       case "processing":
         return isPickup ? "Preparing Order" : isBus ? "Preparing BUS Handoff" : "Preparing Delivery";
       case "packaged":
-        return "Packaged";
+        return "Processing";
       case "en_route":
         return isPickup ? "Ready for Pickup" : isBus ? "In Transit (Bus)" : "On the Way";
       case "completed":

@@ -74,7 +74,7 @@ const deliveryStatusSteps = [
 
 const pickupStatusSteps = [
   { key: "pending", label: "Order Placed", icon: Clock },
-  { key: "processing", label: "Preparing Order", icon: Package },
+  { key: "processing", label: "Processing", icon: Package },
   { key: "packaged", label: "Packaged", icon: Package },
   { key: "ready_for_pickup", label: "Ready for Pickup", icon: MapPin },
   { key: "completed", label: "Completed", icon: CheckCircle2 },

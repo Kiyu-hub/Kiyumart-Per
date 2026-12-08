@@ -46,10 +46,10 @@ export function orderFlow(o: FlowOrder, internalRiders: boolean): OrderFlow {
 }
 
 export const STEP_NAMES: Record<OrderFlow, string[]> = {
-  bus: ["Order received", "Packing", "Packed", "Bus booked", "On the bus", "Collected"],
-  courier: ["Order received", "Packing", "Packed", "Rider booked", "On the way", "Delivered"],
-  rider: ["Order received", "Packing", "Finding a rider", "On the way", "Delivered"],
-  pickup: ["Order received", "Packing", "Packed", "Ready to collect", "Collected"],
+  bus: ["Order placed", "Processing", "Packed", "Bus booked", "On the bus", "Collected"],
+  courier: ["Order placed", "Processing", "Packed", "Rider booked", "On the way", "Delivered"],
+  rider: ["Order placed", "Processing", "Finding a rider", "On the way", "Delivered"],
+  pickup: ["Order placed", "Processing", "Packed", "Ready to collect", "Collected"],
 };
 
 const isPaid = (o: FlowOrder) => ["paid", "completed", "success", "successful"].includes(lower(o.paymentStatus));
@@ -66,6 +66,7 @@ export function stepIndex(o: FlowOrder, flow: OrderFlow): number {
   if (flow === "pickup") {
     if (s === "packaged") return isShopPickup(o) ? 3 : 2;
     if (s === "ready" || s === "ready_for_pickup") return 3;
+    if (["processing", "preparing", "confirmed"].includes(s)) return 1;
     return 0;
   }
   if (flow === "rider") {
@@ -74,7 +75,8 @@ export function stepIndex(o: FlowOrder, flow: OrderFlow): number {
     return 0;
   }
   // bus / courier
-  if (s === "packaged" || s === "ready") return 2;
+  if (["packaged", "ready"].includes(s)) return 2;
+  if (["processing", "confirmed", "preparing"].includes(s)) return 1;
   if (s === "external_dispatch_arranged") return 3;
   if (["picked_up", "in_transit", "en_route", "arrived", "out_for_delivery", "delivering"].includes(s)) return 4;
   return 0;
@@ -85,7 +87,7 @@ export function buyerStepLines(flow: OrderFlow, o: FlowOrder = {}): string[] {
   switch (flow) {
     case "bus": return [
       "The shop has your order",
-      "The shop is packing your order",
+      "The shop is processing your order",
       "The shop is booking your bus",
       "The shop will call you with the bus details",
       "Your parcel is on its way to your town",
@@ -93,7 +95,7 @@ export function buyerStepLines(flow: OrderFlow, o: FlowOrder = {}): string[] {
     ];
     case "courier": return [
       "The shop has your order",
-      "The shop is packing your order",
+      "The shop is processing your order",
       "The shop is booking a rider",
       "A rider is coming for your parcel",
       "On the way to you",
@@ -101,14 +103,14 @@ export function buyerStepLines(flow: OrderFlow, o: FlowOrder = {}): string[] {
     ];
     case "rider": return [
       "The shop has your order",
-      "The shop is packing your order",
+      "The shop is processing your order",
       "We're finding a rider for you",
       "Your rider is on the way",
       "Enjoy your order",
     ];
     default: return [
       "The shop has your order",
-      "The shop is packing your order",
+      "The shop is processing your order",
       isShopPickup(o) ? "Almost ready to collect" : "On its way to your pickup point",
       isShopPickup(o) ? "Come to the shop and show your code" : "Go to the pickup point and show your code",
       "Enjoy your order",
@@ -216,6 +218,6 @@ export function orderUpdateNotice(
     return { title: step.label, message: `Order ${no}. ${step.hint.replace(/\.?$/, ".")}` };
   }
   const name = i >= 0 ? STEP_NAMES[flow][i] : "Waiting for payment";
-  const line = i >= 0 ? buyerStepLines(flow, order)[i] : "Complete your payment so the shop can start packing";
+  const line = i >= 0 ? buyerStepLines(flow, order)[i] : "Complete your payment so the shop can start processing";
   return { title: name, message: `Order ${no}. ${line.replace(/\.?$/, ".")}` };
 }

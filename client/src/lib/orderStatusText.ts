@@ -30,7 +30,7 @@ export function staffOrderStatus(order: any, internalRiders: boolean): { label: 
   if (i === -1) return r("no", "none", "Nothing to do");
   if (i === -2) return r("wait", "buyer", "Waiting for the buyer to pay");
   if (i === last) return r("ok", "none", "Done");
-  if (i <= 1) return r("act", "shop", i === 0 ? "Shop to start packing" : "Shop is packing");
+  if (i <= 1) return r("act", "shop", i === 0 ? "Shop to start processing" : "Shop is processing");
   if (flow === "pickup") {
     if (i === 2) return r("info", "admin", "Choose the pickup point and mark it ready");
     return r("info", "buyer", isShopPickup(order) ? "Buyer to collect at the shop" : "Buyer to collect at the pickup point");

@@ -1168,7 +1168,7 @@ export default function SellerOrders() {
                   {orderContext === "seller" && detailItems.length > 0 && (
                     <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/70 bg-muted/10 px-4 py-3">
                       <p className="text-sm text-muted-foreground">
-                        Packaged items: <span className="font-medium text-foreground">{checkedItemsCount}/{detailItems.length}</span>
+                        Packed items: <span className="font-medium text-foreground">{checkedItemsCount}/{detailItems.length}</span>
                       </p>
                       {!allItemsChecked && (
                         <p className="text-sm text-muted-foreground">
