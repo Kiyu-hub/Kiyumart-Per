@@ -145,14 +145,14 @@ export function sellerStep(o: FlowOrder, internalRiders: boolean): SellerStep {
   if (flow === "pickup") {
     if (i === 2) return st(name[2], "We're sending it to the pickup point. Nothing to do.", "info");
     if (i === 3) return isShopPickup(o)
-      ? st(name[3], "When the buyer comes, scan their QR code or type their code", "act", true)
+      ? st(name[3], "Ready for the buyer to collect. Nothing to do.", "info")
       : st(name[3], "It's at the pickup point. Nothing to do.", "info");
     return st(name[4], "The buyer has it. Nothing to do.", "ok");
   }
   if (flow === "rider") {
     if (i === 2) {
       if (s === "ready") return st("Packed", "Tap Find a rider", "act", true);
-      if (s === "rider_arrived") return st("Rider is here", "Give the parcel to the rider", "act", true);
+      if (s === "rider_arrived") return st("Rider is here", "Rider handoff is in progress. Nothing to do.", "info");
       if (s === "assigned") return st("Rider coming", "A rider is coming to your shop", "info");
       return st(name[2], "We're finding a rider. Nothing to do.", "info");
     }
@@ -161,10 +161,8 @@ export function sellerStep(o: FlowOrder, internalRiders: boolean): SellerStep {
   }
   const bus = flow === "bus";
   if (i === 2) return st(name[2], bus ? "Book the bus now, then tap I've booked the bus" : "Book a Yango or Bolt rider now, then tap I've booked a rider", "act", true);
-  if (i === 3) return st(name[3], bus ? "Put the parcel on the bus, then tap Parcel is on the bus" : "Give the parcel to the rider, then tap Rider has the parcel", "act", true);
-  if (i === 4) return st(name[4], bus
-    ? "When the buyer has collected it, tap Buyer has it. The buyer can also confirm."
-    : "When the rider has delivered it, tap Delivered. The buyer can also confirm.", "act", true);
+  if (i === 3) return st(name[3], bus ? "Parcel is on the bus. Waiting for completion." : "Parcel is with the rider. Waiting for completion.", "info");
+  if (i === 4) return st(name[4], "Waiting for buyer confirmation. Nothing more to do.", "info");
   return st(name[5], "The buyer has it. Nothing to do.", "ok");
 }
 

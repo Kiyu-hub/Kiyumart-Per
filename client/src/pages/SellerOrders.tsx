@@ -290,11 +290,19 @@ export default function SellerOrders() {
   };
   const getSellerOrderFlowFilterValue = (order: Order): SellerOrderFlowFilter => {
     const status = normalize(order.status);
+    const noActionStatuses = new Set([
+      "ready", "ready_for_pickup", "external_dispatch_arranged",
+      "searching_rider", "assigned", "rider_arrived", "picked_up",
+      "in_transit", "en_route", "arrived", "out_for_delivery", "delivering",
+    ]);
     if (status === "cancelled" || status === "disputed") {
       return "cancelled";
     }
     if (isCompletedSellerOrder(order)) {
       return "completed";
+    }
+    if (noActionStatuses.has(status) && isPendingFulfillmentSellerOrder(order)) {
+      return "pending_fulfillment";
     }
     if (requiresSellerAction(order)) {
       return "action_required";
