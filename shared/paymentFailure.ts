@@ -1,5 +1,6 @@
 export function isInsufficientFundsReason(reason?: unknown): boolean {
-  return /insufficient[\s_-]*(?:funds?|balance|money|credit)|not enough(?:\s+available)?\s+(?:funds?|balance|money|credit)|\b(?:low|too low)\s+(?:funds?|balance|money|credit)\b|\b(?:funds?|balance|money|credit)\s+(?:is\s+)?too low\b/i.test(
-    String(reason ?? ""),
-  );
+  const message = String(reason ?? "");
+  const mentionsPaymentBalance = /\b(?:funds?|balance|money|credit|wallet|cash|account)\b/i.test(message);
+  const reportsShortage = /\b(?:insufficient|inadequate|not enough|not sufficient|does not have enough|doesn't have enough|too low|low|short)\b|\b(?:below|less than)\s+(?:the\s+)?required\b/i.test(message);
+  return mentionsPaymentBalance && reportsShortage;
 }

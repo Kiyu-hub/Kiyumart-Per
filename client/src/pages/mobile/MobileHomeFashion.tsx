@@ -23,6 +23,7 @@ import { fetchSameOriginJson } from "@/lib/queryClient";
 import { usePlatformSettings } from "@/hooks/usePlatformSettings";
 import { useToast } from "@/hooks/use-toast";
 import { getMobileNavVariant } from "@/lib/homeVariant";
+import { groupCategoriesByStoreType } from "@/lib/categoryGrouping";
 import UserAvatar from "@/components/UserAvatar";
 import { Button } from "@/components/ui/button";
 import { ShoppingCart, Sun, Moon, Store, Truck } from "lucide-react";
@@ -40,6 +41,7 @@ type ProductWithMeta = Product & {
 interface Category {
   id: string; name: string; slug: string; image: string;
   displayOrder: number; isActive: boolean;
+  storeTypes?: string[] | null;
 }
 interface WishlistItem { id: string; userId: string; productId: string; }
 export interface MobileHomeProps {
@@ -677,29 +679,37 @@ export function MobileHomeFashion({
             title={discoveryByStore ? 'Shop by store' : 'Shop by category'}
             onAction={() => navigate(discoveryByStore ? '/mobile/stores' : '/categories')}
           />
-          <div className="kmf-rail" style={{ gap: 14 }}>
-            {loading
-              ? Array.from({ length: 5 }).map((_, i) => (
+          {loading ? (
+            <div className="kmf-rail" style={{ gap: 14 }}>
+              {Array.from({ length: 5 }).map((_, i) => (
                   <div key={i} style={{ flex: 'none', width: 72, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 7 }}>
                     <div style={{ width: 68, height: 68, borderRadius: 34, background: SHI }} />
                     <div style={{ width: 48, height: 8, borderRadius: 6, background: SHI }} />
                   </div>
-                ))
-              : <>
-                  {discoveryByStore
-                    ? visibleStores.slice(0, 8).map((store: any) => (
+              ))}
+            </div>
+          ) : discoveryByStore ? (
+            <div className="kmf-rail" style={{ gap: 14 }}>
+              {visibleStores.slice(0, 8).map((store: any) => (
                         <CategoryCircle
                           key={store.id}
                           cat={{ name: store.name, image: store.banner || store.logo || null }}
                           onClick={() => navigate(`/sellers/${store.id}`)}
                         />
-                      ))
-                    : visibleCats.slice(0, 8).map((cat: any) => (
-                        <CategoryCircle key={cat.id} cat={cat} onClick={() => navigate(`/products?category=${cat.id}`)} />
-                      ))}
-                  {/* No extra "All" circle: the section's "See all" link opens the full list. */}
-                </>}
-          </div>
+              ))}
+            </div>
+          ) : (
+            groupCategoriesByStoreType(visibleCats).map((group) => (
+              <div key={group.key} style={{ paddingTop: 4 }}>
+                <h3 style={{ margin: "8px 16px 10px", fontSize: 13, fontWeight: 700, color: MT }}>{group.label}</h3>
+                <div className="kmf-rail" style={{ gap: 14 }}>
+                  {group.categories.slice(0, 8).map((cat: any) => (
+                    <CategoryCircle key={cat.id} cat={cat} onClick={() => navigate(`/products?category=${cat.id}`)} />
+                  ))}
+                </div>
+              </div>
+            ))
+          )}
         </section>
       )}
 

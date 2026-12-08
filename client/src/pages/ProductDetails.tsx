@@ -623,7 +623,7 @@ const resolveStoreSpecificDetails = (product?: Product | null) => {
 
 const resolveDeliveryDurationLabel = (value?: string | null) => {
   const normalized = String(value || "").trim();
-  return normalized || "Not provided";
+  return normalized || "Delivery details are being updated";
 };
 
 const resolveExpectedDeliveryText = (value?: string | null) => {

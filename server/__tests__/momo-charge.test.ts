@@ -86,6 +86,10 @@ async function main() {
   }
   assert.equal(isInsufficientFundsReason("Insufficient balance"), true);
   assert.equal(isInsufficientFundsReason("Your balance is too low"), true);
+  assert.equal(isInsufficientFundsReason("Insufficient account balance"), true);
+  assert.equal(isInsufficientFundsReason("Wallet balance is not enough for this transaction"), true);
+  assert.equal(isInsufficientFundsReason("Available balance is below the required amount"), true);
+  assert.equal(isInsufficientFundsReason("Insufficient stock"), false);
   assert.equal(isInsufficientFundsReason("Network timeout"), false);
   assert.equal(getMomoStatusDuringOtpGrace("failed", "Transaction declined", { expiresAt: 200, awaitingConfirmation: false }, 100), "send_otp");
   assert.equal(getMomoStatusDuringOtpGrace("failed", "Transaction declined", { expiresAt: 200, awaitingConfirmation: true }, 100), "pending");

@@ -39,6 +39,7 @@ interface Product {
   stock: number;
   images: string[];
   video: string | null;
+  deliveryDuration: string | null;
 }
 
 const productFormSchema = insertProductSchema.extend({
@@ -51,6 +52,7 @@ const productFormSchema = insertProductSchema.extend({
   // Editing: older products may have fewer than 3 photos; they can still be saved (new products need 3).
   images: z.array(z.string().min(1)).min(1, "Add at least one photo").max(8, "Maximum 8 photos"),
   video: z.string().url("Enter a valid video link").optional().or(z.literal("")),
+  deliveryDuration: z.string().trim().min(1, "Delivery duration is required"),
 });
 
 type ProductFormData = z.infer<typeof productFormSchema>;
@@ -109,6 +111,7 @@ export default function AdminProductEdit() {
       stock: 0,
       images: [],
       video: "",
+      deliveryDuration: "",
     },
   });
 
@@ -125,6 +128,7 @@ export default function AdminProductEdit() {
         stock: Number.isFinite(Number(product.stock)) ? Number(product.stock) : 0,
         images: Array.isArray(product.images) ? product.images : [],
         video: product.video || "",
+        deliveryDuration: String(product.deliveryDuration || ""),
       });
       setImageUrls(Array.isArray(product.images) ? product.images : []);
       setVideoUrl(product.video || "");
@@ -351,6 +355,20 @@ export default function AdminProductEdit() {
                   />
                   {form.formState.errors.stock && (
                     <p className="text-sm text-destructive mt-1">{form.formState.errors.stock.message}</p>
+                  )}
+                </div>
+                <div>
+                  <Label htmlFor="deliveryDuration">
+                    Delivery Duration <span className="text-destructive">*</span>
+                  </Label>
+                  <Input
+                    id="deliveryDuration"
+                    {...form.register("deliveryDuration")}
+                    placeholder="e.g. 3 days or 4-6 business days"
+                    data-testid="input-delivery-duration"
+                  />
+                  {form.formState.errors.deliveryDuration && (
+                    <p className="mt-1 text-sm text-destructive">{form.formState.errors.deliveryDuration.message}</p>
                   )}
                 </div>
               </CardContent>

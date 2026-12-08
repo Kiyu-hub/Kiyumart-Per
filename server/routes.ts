@@ -5915,6 +5915,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
   ]), async (req: AuthRequest, res) => {
     try {
       if (rejectSellerContactInfo(req, res, [[req.body?.name, "Product name"], [req.body?.description, "Product description"]])) return;
+      const deliveryDuration = typeof req.body?.deliveryDuration === "string" ? req.body.deliveryDuration.trim() : "";
+      if (!deliveryDuration) {
+        return res.status(400).json({ error: "Enter the exact delivery duration before publishing this product.", code: "DELIVERY_DURATION_REQUIRED" });
+      }
       // Enforce product listing limits (free-tier vs upgrade plan sellers)
       const prodSettings = await storage.getPlatformSettings().catch(() => null);
       const sellerRecord = await storage.getUser(req.user!.id);
@@ -6065,6 +6069,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       const productData = {
         ...req.body,
+        deliveryDuration,
         images: imageUrls,
         video: videoUrl,
         videoDuration,
@@ -6123,6 +6128,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Admin: create product on behalf of a seller
   app.post("/api/admin/products", requireAuth, requireRole("admin", "super_admin"), requirePermission("manage_products"), async (req: AuthRequest, res) => {
     try {
+      const deliveryDuration = typeof req.body?.deliveryDuration === "string" ? req.body.deliveryDuration.trim() : "";
+      if (!deliveryDuration) {
+        return res.status(400).json({ error: "Enter the exact delivery duration before publishing this product.", code: "DELIVERY_DURATION_REQUIRED" });
+      }
       const parseMaybeJson = (value: any) => {
         if (typeof value !== "string") return value;
         const trimmed = value.trim();
@@ -6176,6 +6185,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       const productData = {
         ...req.body,
+        deliveryDuration,
         images: normalizeStringArray(req.body.images),
         video: req.body.video || null,
         videoDuration: req.body.videoDuration || undefined,
@@ -6928,6 +6938,18 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
 
       const updateData = { ...req.body } as Record<string, any>;
+      if (Object.prototype.hasOwnProperty.call(updateData, "isActive") && typeof updateData.isActive !== "boolean") {
+        return res.status(400).json({ error: "Product visibility must be a boolean value." });
+      }
+      const hasDeliveryDuration = Object.prototype.hasOwnProperty.call(updateData, "deliveryDuration");
+      const nextDeliveryDuration = hasDeliveryDuration
+        ? (typeof updateData.deliveryDuration === "string" ? updateData.deliveryDuration.trim() : "")
+        : String(product.deliveryDuration || "").trim();
+      const willBeActive = updateData.isActive === undefined ? Boolean(product.isActive) : updateData.isActive === true;
+      if (willBeActive && !nextDeliveryDuration) {
+        return res.status(400).json({ error: "Enter the exact delivery duration before publishing this product.", code: "DELIVERY_DURATION_REQUIRED" });
+      }
+      if (hasDeliveryDuration) updateData.deliveryDuration = nextDeliveryDuration || null;
       const productStore = product.storeId
         ? await storage.getStore(product.storeId)
         : product.sellerId
@@ -6966,6 +6988,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
         );
       }
 
+      if (product.dynamicFields?.deliveryDurationPending === true && hasDeliveryDuration && nextDeliveryDuration && updateData.isActive !== false) {
+        const fields = (updateData.dynamicFields || product.dynamicFields || {}) as Record<string, any>;
+        const { deliveryDurationPending: _pending, ...fieldsWithoutPendingFlag } = fields;
+        updateData.dynamicFields = fieldsWithoutPendingFlag;
+        updateData.isActive = true;
+      }
+
       // Auto-enhance any incoming Cloudinary image URLs so the stored URL
       // always carries `e_enhance` and delivers AI-enhanced bytes.
       if (Array.isArray(updateData.images)) {
@@ -6996,9 +7025,15 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.patch("/api/products/:id/status", requireAuth, requireRole("admin", "super_admin"), requirePermission("manage_products"), async (req: AuthRequest, res) => {
     try {
+      if (typeof req.body?.isActive !== "boolean") {
+        return res.status(400).json({ error: "Product visibility must be a boolean value." });
+      }
       const product = await storage.getProduct(req.params.id);
       if (!product) {
         return res.status(404).json({ error: "Product not found" });
+      }
+      if (req.body.isActive === true && !String(product.deliveryDuration || "").trim()) {
+        return res.status(400).json({ error: "Add an exact delivery duration before showing this product in the shop.", code: "DELIVERY_DURATION_REQUIRED" });
       }
 
       const updated = await storage.updateProduct(req.params.id, { isActive: req.body.isActive });

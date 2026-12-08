@@ -830,12 +830,12 @@ export default function MobileProductDetails() {
             <div style={{ display: "flex", gap: 9, flexWrap: "wrap" }}>{sizeOptions.map(size => <button key={size} onClick={() => handleSizeSelect(size)} aria-pressed={size.toLowerCase() === selectedSize.toLowerCase()}
               style={{ minWidth: 51, minHeight: 46, borderRadius: 8, border: size.toLowerCase() === selectedSize.toLowerCase() ? `2px solid ${brand}` : `1px solid ${edge}`, background: size.toLowerCase() === selectedSize.toLowerCase() ? brand : "transparent", color: size.toLowerCase() === selectedSize.toLowerCase() ? "white" : ink, fontWeight: 700, cursor: "pointer", padding: "0 12px" }}>{size}</button>)}</div>
           </div>}
-          {deliveryDuration && (
-            <div data-testid="pdp-delivery-duration" style={{ border: `1px solid ${edge}`, borderLeft: `3px solid ${brand}`, borderRadius: 10, padding: "11px 13px", marginBottom: 12 }}>
-              <span style={{ display: "block", fontSize: 11, fontWeight: 700, color: subtle, textTransform: "uppercase", letterSpacing: 0.5 }}>Delivery duration</span>
-              <strong style={{ display: "block", marginTop: 4, color: brand, fontSize: 15, fontWeight: 800 }}>{deliveryDuration}</strong>
-            </div>
-          )}
+          <div data-testid="pdp-delivery-duration" style={{ border: `1px solid ${edge}`, borderLeft: `3px solid ${brand}`, borderRadius: 10, padding: "11px 13px", marginBottom: 12 }}>
+            <span style={{ display: "block", fontSize: 11, fontWeight: 700, color: subtle, textTransform: "uppercase", letterSpacing: 0.5 }}>Delivery duration</span>
+            <strong style={{ display: "block", marginTop: 4, color: deliveryDuration ? brand : subtle, fontSize: 15, fontWeight: 800 }}>
+              {deliveryDuration || "Delivery details are being updated"}
+            </strong>
+          </div>
           {needsSizeChoice && availableStock > 0 && <div role="status" style={{ fontSize: 12, color: subtle, paddingTop: 2 }}>Please choose your size.</div>}
           <div style={{ fontSize: 12, color: availableStock > 0 ? brand : "#C64040", padding: "9px 0 20px", fontWeight: 700 }}>{availableStock > 0 ? (availableStock <= 5 ? `Only ${availableStock} remaining` : "Available") : "Sold out"}</div>
           <button onClick={() => setEditorialDetailsOpen(true)} style={sectionButton}><span>Product details & care</span><span>＋</span></button>
@@ -1132,12 +1132,12 @@ export default function MobileProductDetails() {
         </div>
       )}
 
-      {deliveryDuration && (
-        <div data-testid="pdp-delivery-duration" style={{ margin: "10px 12px 0", background: card, borderRadius: 12, padding: 14, border: `1px solid ${bdr}`, borderLeft: `3px solid ${accent}` }}>
-          <span style={{ display: "block", fontSize: 11, fontWeight: 700, color: muted, textTransform: "uppercase", letterSpacing: 0.5 }}>Delivery duration</span>
-          <strong style={{ display: "block", marginTop: 4, color: accent, fontSize: 15, fontWeight: 800 }}>{deliveryDuration}</strong>
-        </div>
-      )}
+      <div data-testid="pdp-delivery-duration" style={{ margin: "10px 12px 0", background: card, borderRadius: 12, padding: 14, border: `1px solid ${bdr}`, borderLeft: `3px solid ${accent}` }}>
+        <span style={{ display: "block", fontSize: 11, fontWeight: 700, color: muted, textTransform: "uppercase", letterSpacing: 0.5 }}>Delivery duration</span>
+        <strong style={{ display: "block", marginTop: 4, color: deliveryDuration ? accent : muted, fontSize: 15, fontWeight: 800 }}>
+          {deliveryDuration || "Delivery details are being updated"}
+        </strong>
+      </div>
 
       {/* Video */}
       {product.video && (

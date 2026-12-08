@@ -359,7 +359,7 @@ const baseProductSchema = z.object({
   tags: z.string().optional(),
   images: z.array(z.string().url()).max(8, "Maximum 8 images allowed").default([]),
   videoUrl: z.string().url("Enter a valid video link").optional().or(z.literal("")),
-  deliveryDuration: z.string().optional(),
+  deliveryDuration: z.string().trim().min(1, "Enter the exact delivery duration before publishing"),
   inStock: z.boolean().default(true),
   homepageFeatured: z.boolean().default(false),
   homepageNewArrival: z.boolean().default(false),
@@ -379,7 +379,6 @@ function FoodImageGallery({ images, onChange }: { images: string[]; onChange: (i
         <p className="text-base font-semibold">Product Images</p>
         <p className="text-sm text-muted-foreground">Pick from our Ghanaian food gallery or upload your own photos (max 8).</p>
       </div>
-
       <div className="space-y-3">
         <div className="flex flex-wrap gap-2">
           {foodCategories.map((cat) => (
@@ -1534,7 +1533,7 @@ function ProductFormDialog({ product, mode, controlledOpen, onControlledOpenChan
               name="deliveryDuration"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Delivery Duration</FormLabel>
+                  <FormLabel>Delivery Duration *</FormLabel>
                   <FormControl>
                     <div className="space-y-3">
                       <Select
@@ -1572,7 +1571,7 @@ function ProductFormDialog({ product, mode, controlledOpen, onControlledOpenChan
                     </div>
                   </FormControl>
                   <FormDescription>
-                    Pick a quick preset or enter a custom delivery duration that will show on the product page.
+                    Pick a preset or enter the exact custom delivery duration that will show on the product page.
                   </FormDescription>
                   <FormMessage />
                 </FormItem>
@@ -3413,6 +3412,7 @@ export default function SellerProducts() {
       );
     });
   }, [products, debouncedSearchQuery]);
+  const deliveryDurationPendingCount = products.filter((p) => p?.dynamicFields?.deliveryDurationPending === true).length;
 
   useEffect(() => {
     if (!highlightedProductId || products.length === 0) return;
@@ -3498,6 +3498,11 @@ export default function SellerProducts() {
           {/* Plans switched off by the super admin → no plan card at all. */}
           {tierInfo?.sellerMonetizationEnabled && numCard("Plan slots", limit ? `${tierInfo?.productCount ?? counts.all}/${limit}` : "No limit", Layers)}
         </div>
+        {deliveryDurationPendingCount > 0 && (
+          <div role="status" style={{ margin: "12px 20px 0", padding: 14, borderRadius: 14, border: `1px solid ${p.line}`, color: p.ink, fontSize: 13, lineHeight: 1.45 }}>
+            {deliveryDurationPendingCount} active product{deliveryDurationPendingCount === 1 ? " was" : "s were"} hidden because delivery time was missing. Edit {deliveryDurationPendingCount === 1 ? "it" : "them"} and enter an exact duration; each product will return to your shop after saving.
+          </div>
+        )}
         {(atProductLimit || planBExpiredUnderLimit) && (
           <div style={{ margin: "12px 20px 0", padding: 14, border: `1px solid ${p.line}`, borderRadius: 14 }}>
             <div style={{ fontSize: 15, fontWeight: 700, color: atProductLimit ? "#B3261E" : "#B25E00" }}>
@@ -3620,6 +3625,14 @@ export default function SellerProducts() {
             )}
           </div>
         </div>
+        {deliveryDurationPendingCount > 0 && (
+          <div role="status" className="mb-5 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-700/50 dark:bg-amber-950/30 dark:text-amber-200">
+            <p className="font-semibold">Delivery time required</p>
+            <p className="mt-1">
+              {deliveryDurationPendingCount} active product{deliveryDurationPendingCount === 1 ? " was" : "s were"} hidden because delivery time was missing. Edit {deliveryDurationPendingCount === 1 ? "it" : "them"} and enter an exact duration; each product will return to your shop after saving.
+            </p>
+          </div>
+        )}
 
         {/* Plan expiry banners */}
         {atProductLimit && isRenewal && (

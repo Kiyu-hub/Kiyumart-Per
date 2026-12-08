@@ -31,6 +31,7 @@ const productFormSchema = insertProductSchema.extend({
   stock: z.number().min(0, "Stock must be 0 or greater"),
   images: z.array(z.string().min(1)).min(3, "Add at least 3 product photos").max(8, "Maximum 8 photos"),
   video: z.string().url("Enter a valid video link").optional().or(z.literal("")),
+  deliveryDuration: z.string().trim().min(1, "Delivery duration is required"),
   // When an admin creates on behalf of a seller, they must pick a seller
   sellerId: z.string().optional(),
 });
@@ -319,13 +320,16 @@ export default function AdminProductCreate() {
                 </div>
 
                 <div>
-                  <Label htmlFor="deliveryDuration">Delivery Duration</Label>
+                  <Label htmlFor="deliveryDuration">Delivery Duration <span className="text-destructive">*</span></Label>
                   <Input
                     id="deliveryDuration"
                     {...form.register("deliveryDuration")}
                     placeholder="1-2 business days"
                     data-testid="input-delivery-duration"
                   />
+                  {form.formState.errors.deliveryDuration && (
+                    <p className="mt-1 text-sm text-destructive">{form.formState.errors.deliveryDuration.message}</p>
+                  )}
                   <p className="text-sm text-muted-foreground mt-1">How long it takes to deliver this product</p>
                 </div>
               </CardContent>

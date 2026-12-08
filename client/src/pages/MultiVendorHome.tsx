@@ -23,6 +23,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { getProductCategoryLabel, productMatchesCategory } from "@/lib/categoryUtils";
+import { groupCategoriesByStoreType } from "@/lib/categoryGrouping";
 import {
   excludeFoodVendorProducts,
   getFoodStoreIdSet,
@@ -181,6 +182,7 @@ export default function MultiVendorHome() {
       !isFoodScoped(category) &&
       (getCategoryProductCount(category) > 0 || Boolean(category.requestedBySeller)),
   );
+  const homepageCategoryGroups = groupCategoriesByStoreType(categoriesWithProducts);
   
   const isAdmin = user?.role === "admin";
   const shopDisplayMode = (settings as any)?.shopDisplayMode || "by-store";
@@ -390,16 +392,26 @@ export default function MultiVendorHome() {
                   ))}
                 </div>
               ) : categoriesWithProducts.length > 0 ? (
-                <div className={showAllCategories ? "category-grid-expanded" : "category-grid"} data-testid="grid-categories">
-                  {categoriesWithProducts.map((category) => (
-                    <CategoryCard
-                      key={category.id}
-                      category={category}
-                      name={category.name}
-                      image={category.image}
-                      slug={category.slug}
-                      productCount={getCategoryProductCount(category)}
-                    />
+                <div className="space-y-6" data-testid="grid-categories">
+                  {homepageCategoryGroups.map((group) => (
+                    <div key={group.key} data-testid={`category-group-${group.key}`}>
+                      <div className="mb-3 flex items-center justify-between border-b border-gray-200 pb-2 dark:border-white/10">
+                        <h3 className="text-sm font-semibold text-gray-700 dark:text-blue-100">{group.label}</h3>
+                        <span className="text-xs text-gray-500 dark:text-blue-200/70">{group.categories.length}</span>
+                      </div>
+                      <div className={showAllCategories ? "category-grid-expanded" : "category-grid"}>
+                        {group.categories.map((category) => (
+                          <CategoryCard
+                            key={category.id}
+                            category={category}
+                            name={category.name}
+                            image={category.image}
+                            slug={category.slug}
+                            productCount={getCategoryProductCount(category)}
+                          />
+                        ))}
+                      </div>
+                    </div>
                   ))}
                 </div>
               ) : (

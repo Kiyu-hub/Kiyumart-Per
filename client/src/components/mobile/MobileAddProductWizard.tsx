@@ -216,7 +216,8 @@ export default function MobileAddProductWizard({ open, onClose, store, userId, e
   const [categoryId, setCategoryId] = useState("");
   const [description, setDescription] = useState("");
   const [specific, setSpecific] = useState<Record<string, any>>({});
-  const [delivery, setDelivery] = useState("2-3 days");
+  const [delivery, setDelivery] = useState("");
+  const [customDelivery, setCustomDelivery] = useState("");
   // Step 2
   const [price, setPrice] = useState("");
   const [wasPrice, setWasPrice] = useState("");
@@ -250,7 +251,7 @@ export default function MobileAddProductWizard({ open, onClose, store, userId, e
   useEffect(() => {
     if (!open) return;
     setStep(1); setSaving(false); setError(null);
-    setName(""); setCategoryId(""); setDescription(""); setSpecific({}); setDelivery("2-3 days");
+    setName(""); setCategoryId(""); setDescription(""); setSpecific({}); setDelivery(""); setCustomDelivery("");
     setPrice(""); setWasPrice(""); setHasOptions(!isBeauty); setSizes([]); setCustomSize(""); setColours([]); setNewColour("");
     setStock({}); setSinglePhotos([]); setSingleQty("1"); setVideo("");
     setGuideOverride(null); setUnit("cm"); setActiveSize(""); setMeasures({}); setWithBody(false); setBodyMeasures({});
@@ -265,7 +266,17 @@ export default function MobileAddProductWizard({ open, onClose, store, userId, e
     setCategoryId(String(ep.categoryId || ""));
     setDescription(String(ep.description || ""));
     setSpecific({ ...(df.storeSpecific || {}) });
-    setDelivery(String(ep.deliveryDuration || "2-3 days"));
+    const savedDelivery = String(ep.deliveryDuration || "").trim();
+    if (DELIVERY_OPTIONS.includes(savedDelivery)) {
+      setDelivery(savedDelivery);
+      setCustomDelivery("");
+    } else if (savedDelivery) {
+      setDelivery("custom");
+      setCustomDelivery(savedDelivery);
+    } else {
+      setDelivery("");
+      setCustomDelivery("");
+    }
     setPrice(ep.price != null ? String(Number(ep.price)) : "");
     setWasPrice(ep.costPrice != null && Number(ep.costPrice) > 0 ? String(Number(ep.costPrice)) : "");
     setVideo(String(ep.video || ""));
@@ -454,6 +465,7 @@ export default function MobileAddProductWizard({ open, onClose, store, userId, e
       if (name.trim().length < 2) return "Add a product name.";
       if (!categoryId) return "Choose a category.";
       if (description.trim().length < 10) return "Write a short description (at least 10 characters).";
+      if (!delivery || (delivery === "custom" && !customDelivery.trim())) return "Enter the exact delivery time before publishing.";
       for (const f of step1Fields) {
         const v = specific[f.name];
         if (f.required && (v == null || (Array.isArray(v) ? v.length === 0 : String(v).trim() === ""))) return `Fill in “${f.label}”.`;
@@ -529,7 +541,7 @@ export default function MobileAddProductWizard({ open, onClose, store, userId, e
         stock: totalStock,
         images: allPhotos.slice(0, 8),
         video: video.trim() || null,
-        deliveryDuration: delivery || null,
+        deliveryDuration: delivery === "custom" ? customDelivery.trim() : delivery.trim(),
         sellerId: userId,
         storeId: store?.id || null,
         tags: [],
@@ -670,10 +682,15 @@ export default function MobileAddProductWizard({ open, onClose, store, userId, e
             {step1Fields.map((f) => (
               <DynamicInput key={f.name} field={f} value={specific[f.name]} onChange={(v) => setSpecific((p) => ({ ...p, [f.name]: v }))} />
             ))}
-            <Field label="Delivery time" htmlFor="wiz-del">
+            <Field label="Delivery time *" htmlFor="wiz-del" hint="This exact estimate will appear on the product page.">
               <select id="wiz-del" value={delivery} onChange={(e) => setDelivery(e.target.value)} className={inputCls}>
+                <option value="">Choose delivery time</option>
                 {DELIVERY_OPTIONS.map((d) => <option key={d} value={d}>{d}</option>)}
+                <option value="custom">Other — enter exact time</option>
               </select>
+              {delivery === "custom" && (
+                <input value={customDelivery} onChange={(e) => setCustomDelivery(e.target.value)} placeholder="e.g. 4-6 business days" className={inputCls} />
+              )}
             </Field>
           </div>
         )}

@@ -144,8 +144,7 @@ export function useSellerMenu(opts?: { pendingOrders?: number; needsPayoutSetup?
       title: "",
       items: [
         { id: "dashboard", label: "Dashboard", icon: i.home, to: "/seller" },
-        // Same as the desktop dashboard's "Shop" button: back to the marketplace.
-        { id: "shop", label: "Shop", icon: i.store, to: "/" },
+        { id: "shop", label: "Shop", icon: i.store, to: "/seller/store-profile" },
       ],
     },
     { title: "Sell", items: sell },
@@ -159,6 +158,7 @@ export function useSellerMenu(opts?: { pendingOrders?: number; needsPayoutSetup?
 export function sellerMenuIdForPath(path: string): string {
   const p = path.split("?")[0].replace(/\/+$/, "") || "/";
   if (p === "/seller" || p === "/seller/dashboard") return "dashboard";
+  if (p.startsWith("/sellers/")) return "shop";
   const map: [string, string][] = [
     ["/seller/orders", "orders"], ["/seller/verify-pickup", "verify-pickup"], ["/seller/products", "products"], ["/seller/categories", "categories"],
     ["/seller/media-library", "media-library"], ["/seller/coupons", "coupons"], ["/seller/custom-orders", "custom-orders"], ["/seller/promotions", "promotions"],
@@ -182,7 +182,10 @@ export function MobileSellerDrawer({ open, onClose, pendingOrders, needsPayoutSe
   const [location, navigate] = useLocation();
   const { user } = useAuth();
   const groups = useSellerMenu({ pendingOrders, needsPayoutSetup });
-  const { data: store } = useQuery<any>({ queryKey: ["/api/stores/my-store"], enabled: open && (user as any)?.role === "seller" });
+  const { data: store, refetch: refetchStore } = useQuery<any>({
+    queryKey: ["/api/stores/my-store"],
+    enabled: open && (user as any)?.role === "seller",
+  });
   const dark = typeof document !== "undefined" && document.documentElement.classList.contains("dark");
   const p = palette(dark);
   const activeId = sellerMenuIdForPath(location);
@@ -198,6 +201,20 @@ export function MobileSellerDrawer({ open, onClose, pendingOrders, needsPayoutSe
 
   const shopName = store?.name || (user as any)?.storeName || (user as any)?.name || "My shop";
   const logo = store?.logo || null;
+  const navigateToMenuItem = async (item: { id: string; to: string }, active: boolean) => {
+    if (active) {
+      onClose();
+      return;
+    }
+    if (item.id === "shop") {
+      const currentStore = store || (await refetchStore()).data;
+      onClose();
+      navigate(currentStore?.id ? `/sellers/${encodeURIComponent(String(currentStore.id))}` : "/seller/store-profile");
+      return;
+    }
+    onClose();
+    navigate(item.to);
+  };
 
   return (
     <>
@@ -228,7 +245,7 @@ export function MobileSellerDrawer({ open, onClose, pendingOrders, needsPayoutSe
                 const active = it.id === activeId;
                 return (
                   <button key={it.id} type="button" aria-current={active ? "page" : undefined} data-testid={`m-seller-drawer-${it.id}`}
-                    onClick={() => { onClose(); if (!active) navigate(it.to); }}
+                    onClick={() => { void navigateToMenuItem(it, active); }}
                     style={{ position: "relative", width: "100%", display: "flex", alignItems: "center", gap: 14, height: 48, padding: "0 18px 0 20px", border: "none", background: "transparent", color: active ? SELLER_TEAL : p.ink, font: `${active ? 700 : 500} 15px ${F}`, cursor: "pointer", textAlign: "left" }}>
                     {active && <span aria-hidden="true" style={{ position: "absolute", left: 0, top: 10, bottom: 10, width: 3, borderRadius: "0 3px 3px 0", background: SELLER_TEAL }} />}
                     <SellerIcon d={it.icon} size={21} color={active ? SELLER_TEAL : "currentColor"} />

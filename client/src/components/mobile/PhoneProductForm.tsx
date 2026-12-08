@@ -93,7 +93,7 @@ export function PhoneProductForm({ title, form, images, setImages, video, setVid
       <FormRow label="Cost price (GH₵)" hint="Only you see this."><PlainInput type="text" value={w("costPrice") || ""} onChange={(v) => setV("costPrice", v.replace(/[^\d.]/g, ""))} placeholder="0.00" /></FormRow>
       <FormRow label="In stock" error={err("stock")}><PlainInput type="tel" value={String(w("stock") ?? 0)} onChange={(v) => setV("stock", Number(v.replace(/\D/g, "")) || 0)} /></FormRow>
       {"deliveryDuration" in (form.getValues() || {}) && (
-        <FormRow label="Delivery time" hint="e.g. 1 to 3 days"><PlainInput value={w("deliveryDuration") || ""} onChange={(v) => setV("deliveryDuration", v)} /></FormRow>
+        <FormRow label="Delivery duration *" hint="Enter the exact duration shown to buyers." error={err("deliveryDuration")}><PlainInput value={w("deliveryDuration") || ""} onChange={(v) => setV("deliveryDuration", v)} /></FormRow>
       )}
       <div style={{ padding: "20px 24px 0", display: "flex", flexDirection: "column", gap: 10 }}>
         <PrimaryButton testId="m-product-save" disabled={saving || !!busy} onClick={onSubmit}>{saving ? "Saving…" : saveLabel}</PrimaryButton>

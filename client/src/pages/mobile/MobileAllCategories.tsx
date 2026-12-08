@@ -9,6 +9,7 @@ import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { useLocation } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import { fashionCardVars } from "@/components/mobile/FashionProductCard";
+import { groupCategoriesByStoreType } from "@/lib/categoryGrouping";
 
 const F = '-apple-system,"SF Pro Text","SF Pro",system-ui,sans-serif';
 const TEAL = "#009688";
@@ -93,6 +94,8 @@ export default function MobileAllCategories() {
     .slice(0, 4);
   const popularIds = new Set(popular.map((c) => c.id));
   const grid = matches.filter((c) => !popularIds.has(c.id));
+  const categoryGroups = groupCategoriesByStoreType(grid);
+  const popularGroups = groupCategoriesByStoreType(popular);
   const open = (c: Category) => navigate(`/products?category=${c.id}`);
 
   return (
@@ -133,43 +136,57 @@ export default function MobileAllCategories() {
         <>
           {popular.length > 0 && (
             <section aria-label="Popular now">
-              <h2 style={{ fontSize: 18, fontWeight: 800, letterSpacing: -0.3, margin: 0, padding: "20px 16px 10px" }}>Popular now</h2>
-              <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,1fr)", gap: 10, padding: "0 16px" }}>
-                {popular.map((c) => (
-                  <button key={c.id} type="button" className="kmc-tap" onClick={() => open(c)} aria-label={`${c.name}, ${itemsLabel(Number(c.productCount) || 0)}`}
-                    style={{ position: "relative", aspectRatio: "1 / 1.05", borderRadius: 16, overflow: "hidden", border: "none", padding: 0, background: c.image ? "var(--msh)" : `linear-gradient(150deg, ${TEAL}, #00332e)`, cursor: "pointer", textAlign: "left" }}>
-                    {c.image && <img src={c.image} alt="" loading="lazy" onError={(e) => { e.currentTarget.style.display = "none"; }} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }} />}
-                    <span aria-hidden="true" style={{ position: "absolute", inset: 0, background: "linear-gradient(180deg,rgba(0,0,0,0) 45%,rgba(0,0,0,.7))" }} />
-                    <span style={{ position: "absolute", left: 12, right: 12, bottom: 10, color: "#fff", display: "flex", flexDirection: "column" }}>
-                      <span style={{ fontWeight: 800, fontSize: 15, lineHeight: 1.2 }}>{c.name}</span>
-                      <span style={{ fontSize: 12, opacity: 0.88, marginTop: 2 }}>{itemsLabel(Number(c.productCount) || 0)}</span>
-                    </span>
-                  </button>
-                ))}
-              </div>
+              {popularGroups.map((group) => (
+                <div key={group.key}>
+                  <h2 style={{ fontSize: 16, fontWeight: 750, letterSpacing: -0.2, margin: 0, padding: "18px 16px 10px" }}>
+                    Popular · {group.label}
+                  </h2>
+                  <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,1fr)", gap: 10, padding: "0 16px" }}>
+                    {group.categories.map((c) => (
+                      <button key={c.id} type="button" className="kmc-tap" onClick={() => open(c)} aria-label={`${c.name}, ${itemsLabel(Number(c.productCount) || 0)}`}
+                        style={{ position: "relative", aspectRatio: "1 / 1.05", borderRadius: 16, overflow: "hidden", border: "none", padding: 0, background: c.image ? "var(--msh)" : `linear-gradient(150deg, ${TEAL}, #00332e)`, cursor: "pointer", textAlign: "left" }}>
+                        {c.image && <img src={c.image} alt="" loading="lazy" onError={(e) => { e.currentTarget.style.display = "none"; }} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }} />}
+                        <span aria-hidden="true" style={{ position: "absolute", inset: 0, background: "linear-gradient(180deg,rgba(0,0,0,0) 45%,rgba(0,0,0,.7))" }} />
+                        <span style={{ position: "absolute", left: 12, right: 12, bottom: 10, color: "#fff", display: "flex", flexDirection: "column" }}>
+                          <span style={{ fontWeight: 800, fontSize: 15, lineHeight: 1.2 }}>{c.name}</span>
+                          <span style={{ fontSize: 12, opacity: 0.88, marginTop: 2 }}>{itemsLabel(Number(c.productCount) || 0)}</span>
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ))}
             </section>
           )}
 
-          {grid.length > 0 && (
-            <section aria-label={q ? "Results" : "All categories"}>
+          {categoryGroups.length > 0 && (
+            <section aria-label={q ? "Results grouped by store type" : "Categories grouped by store type"}>
               <h2 style={{ fontSize: 18, fontWeight: 800, letterSpacing: -0.3, margin: 0, padding: "22px 16px 10px" }}>
                 {q ? `${matches.length} ${matches.length === 1 ? "result" : "results"}` : "All categories"}
               </h2>
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0,1fr))", gap: "14px 10px", padding: "0 16px" }}>
-                {grid.map((c) => {
-                  const n = Number(c.productCount) || 0;
-                  return (
-                    <button key={c.id} type="button" className="kmc-tap" onClick={() => open(c)}
-                      style={{ border: "none", padding: 0, background: "none", textAlign: "left", cursor: "pointer", color: "var(--mt)", minWidth: 0 }}>
-                      <span style={{ display: "block", aspectRatio: "1", borderRadius: 16, overflow: "hidden", background: "var(--msh)" }}>
-                        {c.image && <img src={c.image} alt="" loading="lazy" onError={(e) => { e.currentTarget.style.display = "none"; }} style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />}
-                      </span>
-                      <span style={{ display: "block", fontSize: 12.5, fontWeight: 600, lineHeight: 1.25, marginTop: 6 }}>{c.name}</span>
-                      <span style={{ display: "block", fontSize: 11, marginTop: 1, color: n > 0 ? "var(--mm)" : TEAL, fontWeight: n > 0 ? 400 : 600 }}>{n > 0 ? itemsLabel(n) : "Coming soon"}</span>
-                    </button>
-                  );
-                })}
-              </div>
+              {categoryGroups.map((group) => (
+                <div key={group.key} style={{ paddingBottom: 8 }}>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "12px 16px 9px" }}>
+                    <h3 style={{ fontSize: 14, fontWeight: 700, margin: 0 }}>{group.label}</h3>
+                    <span style={{ fontSize: 11, color: "var(--mm)" }}>{group.categories.length}</span>
+                  </div>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0,1fr))", gap: "14px 10px", padding: "0 16px" }}>
+                    {group.categories.map((c) => {
+                      const n = Number(c.productCount) || 0;
+                      return (
+                        <button key={c.id} type="button" className="kmc-tap" onClick={() => open(c)}
+                          style={{ border: "none", padding: 0, background: "none", textAlign: "left", cursor: "pointer", color: "var(--mt)", minWidth: 0 }}>
+                          <span style={{ display: "block", aspectRatio: "1", borderRadius: 16, overflow: "hidden", background: "var(--msh)" }}>
+                            {c.image && <img src={c.image} alt="" loading="lazy" onError={(e) => { e.currentTarget.style.display = "none"; }} style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />}
+                          </span>
+                          <span style={{ display: "block", fontSize: 12.5, fontWeight: 600, lineHeight: 1.25, marginTop: 6 }}>{c.name}</span>
+                          <span style={{ display: "block", fontSize: 11, marginTop: 1, color: n > 0 ? "var(--mm)" : TEAL, fontWeight: n > 0 ? 400 : 600 }}>{n > 0 ? itemsLabel(n) : "Coming soon"}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
             </section>
           )}
 
