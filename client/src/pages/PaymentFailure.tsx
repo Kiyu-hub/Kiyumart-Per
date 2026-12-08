@@ -9,12 +9,14 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
 import { useToast } from "@/hooks/use-toast";
+import { getPaymentFailureMessage } from "@/lib/paymentFailure";
 
 export default function PaymentFailure() {
   const [, navigate] = useLocation();
   const { toast } = useToast();
   const searchParams = new URLSearchParams(window.location.search);
   const reason = searchParams.get("reason") || "Payment could not be completed";
+  const failureMessage = getPaymentFailureMessage(reason);
   const orderId = searchParams.get("orderId");
 
   // The technical reason is kept for support (console) but not shown to buyers.
@@ -43,7 +45,7 @@ export default function PaymentFailure() {
       >
         <AlertCircle size={56} color="#B26A00" strokeWidth={1.5} aria-hidden="true" />
         <h1 style={{ fontSize: 22, fontWeight: 700, margin: "18px 0 0" }}>Payment not completed</h1>
-        <p style={{ fontSize: 15, color: "#6B6B6B", margin: "8px 0 0" }}>No money was taken. You can try again.</p>
+        <p style={{ fontSize: 15, color: "#6B6B6B", margin: "8px 0 0" }}>{failureMessage}</p>
         <button
           type="button"
           onClick={handleRetry}
@@ -78,7 +80,7 @@ export default function PaymentFailure() {
               Payment not completed
             </h1>
             <p className="text-muted-foreground text-lg">
-              No money was taken. You can try again.
+              {failureMessage}
             </p>
           </div>
 

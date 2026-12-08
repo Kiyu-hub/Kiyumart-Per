@@ -49,6 +49,7 @@ import {
 import { couponDiscountFor } from "@/lib/cartTotals";
 import { clearExcludedCartIds, filterCheckoutCartItems, readExcludedCartIds } from "@/lib/cartSelection";
 import { loadPaystackInlineScript, PaystackInlineService, resetPaystackGuard } from "@/lib/paystackInline";
+import { getPaymentFailureMessage, isInsufficientFundsReason } from "@/lib/paymentFailure";
 import { calculateProductPricingSummary, getCurrentSellingPrice, getOriginalDisplayPrice } from "@/lib/pricing";
 
 interface CartItem {
@@ -201,6 +202,7 @@ export default function CheckoutConnected() {
   const [isLaunchingInlinePayment, setIsLaunchingInlinePayment] = useState(false);
   // Phone: a payment that wasn't completed shows a simple sheet instead of a toast.
   const [mobilePaymentNotCompleted, setMobilePaymentNotCompleted] = useState(false);
+  const [mobilePaymentFailureReason, setMobilePaymentFailureReason] = useState("");
   // True once Paystack's own window is opening; our loading screen steps aside.
   const [paystackWindowStarted, setPaystackWindowStarted] = useState(false);
   // Phone: paying on KiyuMart's own screens (approved proposal 2, 5 Dec 2026).
@@ -800,6 +802,9 @@ export default function CheckoutConnected() {
       const rawMessage = String(error?.message || "");
       const normalizedMessage = rawMessage.replace(/^\d+:\s*/, "").trim();
       const wasCancelled = /cancelled/i.test(normalizedMessage);
+      const failureReason = `${normalizedMessage} ${String(error?.userMessage || "")}`;
+      const insufficientFunds = isInsufficientFundsReason(failureReason);
+      const orderReleased = /order was cancelled and items restored/i.test(failureReason);
       const isPaystackLoadIssue =
         /could not load paystack payment tools|paystack payment tools took too long to load/i.test(
           normalizedMessage,
@@ -813,15 +818,22 @@ export default function CheckoutConnected() {
             : normalizedMessage || "Failed to initialize payment. Please try again.";
       if (isMobile && paymentChoiceRef.current?.method === "momo" && !rawMessage.startsWith("401:")) {
         // Stay on the number screen with a plain message.
-        setMomoError(String(error?.userMessage || "") || "We couldn't send the payment request. Check the number and try again.");
+        if (orderReleased) pendingOrderRef.current = null;
+        const reason = String(error?.userMessage || normalizedMessage);
+        setMomoError(insufficientFunds
+          ? getPaymentFailureMessage(failureReason || reason)
+          : String(error?.userMessage || "") || "We couldn't send the payment request. Check the number and try again.");
+        void queryClient.invalidateQueries({ queryKey: ["/api/cart"] });
+        void queryClient.invalidateQueries({ queryKey: ["/api/cart/products"] });
         setMobilePayStep("number");
       } else if (isMobile && !rawMessage.startsWith("401:")) {
+        setMobilePaymentFailureReason(normalizedMessage);
         setMobilePaymentNotCompleted(true);
       } else {
         setIsPaymentReviewOpen(true);
         toast({
-          title: wasCancelled ? "Payment Cancelled" : "Payment Initialization Failed",
-          description: friendlyMessage,
+          title: wasCancelled ? "Payment Cancelled" : insufficientFunds ? "Insufficient funds" : "Payment Initialization Failed",
+          description: insufficientFunds ? getPaymentFailureMessage(failureReason) : friendlyMessage,
           variant: wasCancelled ? "default" : "destructive",
         });
       }
@@ -1380,6 +1392,7 @@ export default function CheckoutConnected() {
       const ok = await validateCheckoutBeforePayment();
       if (ok === false) return;
       setMobilePaymentNotCompleted(false);
+      setMobilePaymentFailureReason("");
       setMobilePayStep("choose");
     };
     return (
@@ -1394,7 +1407,8 @@ export default function CheckoutConnected() {
           state="failed"
           isDark={isDarkMobile}
           amountLabel={payAmountLabel}
-          onRetry={() => { setMobilePaymentNotCompleted(false); setMobilePayStep("choose"); }}
+          failureMessage={getPaymentFailureMessage(mobilePaymentFailureReason)}
+          onRetry={() => { setMobilePaymentNotCompleted(false); setMobilePaymentFailureReason(""); setMobilePayStep("choose"); }}
           onClose={() => setMobilePaymentNotCompleted(false)}
         />
       )}
@@ -1435,8 +1449,16 @@ export default function CheckoutConnected() {
           initialStatus={momoSession.status}
           provider={momoSession.provider}
           amountLabel={payAmountLabel}
-          onPaid={(orderId) => { setMomoSession(null); paymentChoiceRef.current = null; finishPaidCheckout(orderId); }}
-          onFailed={() => { setMomoSession(null); setMobilePaymentNotCompleted(true); }}
+          onPaid={(orderId) => { setMomoSession(null); paymentChoiceRef.current = null; finishPaidCheckout(orderId, momoSession.reference); }}
+          onFailed={(reason) => {
+            setMomoSession(null);
+            pendingOrderRef.current = null;
+            setMobilePaymentFailureReason(reason || "");
+            setMobilePaymentNotCompleted(true);
+            void queryClient.invalidateQueries({ queryKey: ["/api/cart"] });
+            void queryClient.invalidateQueries({ queryKey: ["/api/cart/products"] });
+            void queryClient.invalidateQueries({ queryKey: ["/api/orders"] });
+          }}
           onChangeNumber={() => { setMomoSession(null); setMobilePayStep("number"); }}
         />
       )}

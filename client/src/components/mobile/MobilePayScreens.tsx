@@ -3,6 +3,7 @@ import { ChevronLeft, CreditCard, Lock, Smartphone } from "lucide-react";
 import { SUB_F, SUB_TEAL } from "@/components/mobile/MobileSubpage";
 import { fetchSameOriginJson } from "@/lib/queryClient";
 import { ConfirmingRing } from "@/components/mobile/PaymentStatusScreen";
+import { isInsufficientFundsReason } from "@/lib/paymentFailure";
 
 /**
  * Paying on KiyuMart's own screens (approved proposal 2, 5 Dec 2026):
@@ -171,14 +172,17 @@ export function MomoNumberScreen({ isDark, amountLabel, initialNumber, initialNe
   );
 }
 
+const MOMO_OTP_GRACE_MS = 3 * 60 * 1000;
+
 /* B3 + B4 — Check your phone (polls), and the code screen when the network asks */
 export function MomoApproveScreen({ isDark, reference, phone, amountLabel, initialStatus, provider, onPaid, onFailed, onChangeNumber }: {
   isDark?: boolean; reference: string; phone: string; amountLabel: string; initialStatus?: string; provider?: string;
-  onPaid: (orderId: string) => void; onFailed: () => void; onChangeNumber: () => void;
+  onPaid: (orderId: string) => void; onFailed: (reason?: string) => void; onChangeNumber: () => void;
 }) {
   const c = colors(Boolean(isDark));
   const WINDOW = 1800;
   const [left, setLeft] = useState(WINDOW);
+  const [otpLeft, setOtpLeft] = useState(MOMO_OTP_GRACE_MS / 1000);
   const [needsCode, setNeedsCode] = useState(initialStatus === "send_otp");
   const [status, setStatus] = useState(String(initialStatus || ""));
   const [code, setCode] = useState("");
@@ -186,12 +190,18 @@ export function MomoApproveScreen({ isDark, reference, phone, amountLabel, initi
   const [codeError, setCodeError] = useState("");
   const done = useRef(false);
   const needsCodeRef = useRef(initialStatus === "send_otp");
+  const otpRequestedAtRef = useRef<number | null>(initialStatus === "send_otp" ? Date.now() : null);
   // Keep the latest callbacks without restarting the polling on every re-render.
   const onPaidRef = useRef(onPaid); onPaidRef.current = onPaid;
   const onFailedRef = useRef(onFailed); onFailedRef.current = onFailed;
 
   useEffect(() => {
-    const tick = setInterval(() => setLeft((s) => Math.max(0, s - 1)), 1000);
+    const tick = setInterval(() => {
+      setLeft((s) => Math.max(0, s - 1));
+      if (otpRequestedAtRef.current !== null) {
+        setOtpLeft(Math.max(0, Math.ceil((otpRequestedAtRef.current + MOMO_OTP_GRACE_MS - Date.now()) / 1000)));
+      }
+    }, 1000);
     return () => clearInterval(tick);
   }, []);
 
@@ -202,19 +212,31 @@ export function MomoApproveScreen({ isDark, reference, phone, amountLabel, initi
     const poll = async () => {
       if (stopped || done.current) return;
       try {
-        const r = await fetchSameOriginJson<{ status: string; orderId?: string; orderIds?: string[] }>(
+        const r = await fetchSameOriginJson<{ status: string; orderId?: string; orderIds?: string[]; displayText?: string }>(
           `/api/payments/momo/${encodeURIComponent(reference)}`, { cache: "no-store" },
         );
         if (stopped || done.current) return;
         if (r.status === "success" && (r.orderId || r.orderIds?.[0])) { done.current = true; onPaidRef.current(String(r.orderId || r.orderIds![0])); return; }
-        if (r.status === "failed") { done.current = true; onFailedRef.current(); return; }
-        if (r.status === "send_otp") { needsCodeRef.current = true; setNeedsCode(true); }
+        if (r.status === "failed") {
+          const waitingForOtp = otpRequestedAtRef.current !== null && Date.now() - otpRequestedAtRef.current < MOMO_OTP_GRACE_MS;
+          if (!waitingForOtp || isInsufficientFundsReason(r.displayText)) {
+            done.current = true;
+            onFailedRef.current(r.displayText);
+            return;
+          }
+          setStatus("send_otp");
+        }
+        if (r.status === "send_otp") {
+          if (otpRequestedAtRef.current === null) {
+            otpRequestedAtRef.current = Date.now();
+            setOtpLeft(MOMO_OTP_GRACE_MS / 1000);
+          }
+          needsCodeRef.current = true;
+          setNeedsCode(true);
+        }
         if (r.status) setStatus(String(r.status));
       } catch { /* keep waiting; network blips are normal on phones */ }
-      // Verification-code requests stay open much longer. Normal approvals use
-      // a 30-minute window, while send_otp may wait up to 60 minutes for input.
-      const waitLimit = needsCodeRef.current ? 3600 : WINDOW;
-      if (!needsCodeRef.current && Date.now() - started > (waitLimit + 30) * 1000) { done.current = true; onFailedRef.current(); return; }
+      if (!needsCodeRef.current && Date.now() - started > (WINDOW + 30) * 1000) { done.current = true; onFailedRef.current(); return; }
       timer = setTimeout(poll, 5000);
     };
     timer = setTimeout(poll, 6000);
@@ -236,6 +258,7 @@ export function MomoApproveScreen({ isDark, reference, phone, amountLabel, initi
   };
 
   const mm = Math.floor(left / 60), ss = String(left % 60).padStart(2, "0");
+  const otpMm = Math.floor(otpLeft / 60), otpSs = String(otpLeft % 60).padStart(2, "0");
   const networkName = ({ mtn: "MTN MoMo", vod: "Telecel Cash", atl: "AirtelTigo Money" } as Record<string, string>)[String(provider || guessNetwork(phone) || "")] || "";
 
   if (needsCode) {
@@ -244,7 +267,10 @@ export function MomoApproveScreen({ isDark, reference, phone, amountLabel, initi
         <Header title="Enter code" onBack={onChangeNumber} c={c} />
         <div style={{ padding: "40px 24px 0", textAlign: "center" }}>
           <div style={{ fontSize: 22, fontWeight: 800 }}>Enter the code you received</div>
-          <div style={{ fontSize: 15, color: c.soft, marginTop: 8 }}>We sent it to {formatNumber(phone)}.</div>
+          <div style={{ fontSize: 15, color: c.soft, marginTop: 8 }}>
+            We sent it to {formatNumber(phone)}. The code can take up to 3 minutes to arrive.
+            {otpLeft > 0 && ` Keep this screen open for at least ${otpMm}:${otpSs}.`}
+          </div>
         </div>
         <div style={{ padding: "28px 24px 0" }}>
           <input type="tel" inputMode="numeric" autoComplete="one-time-code" maxLength={8} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}

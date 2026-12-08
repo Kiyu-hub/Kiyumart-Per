@@ -903,7 +903,7 @@ export class DbStorage implements IStorage {
       .where(
         and(
           eq(orders.buyerId, normalizedUserId),
-          eq(orders.paymentStatus, "pending"),
+          or(eq(orders.paymentStatus, "pending"), isNull(orders.paymentStatus)),
           or(
             eq(orders.status, "pending"),
             eq(orders.status, "processing"),

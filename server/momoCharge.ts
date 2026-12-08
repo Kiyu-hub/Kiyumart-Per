@@ -117,15 +117,29 @@ export async function startMobileMoneyCharge(input: StartMomoChargeInput): Promi
 export async function checkMobileMoneyCharge(secretKey: string, reference: string, fetchImpl: typeof fetch = fetch) {
   const result = await call(fetchImpl, secretKey, "GET", `/charge/${encodeURIComponent(reference)}`);
   const data = result.json?.data || {};
+  let metadata: any = data?.metadata;
+  if (typeof metadata === "string") {
+    try { metadata = JSON.parse(metadata); } catch { metadata = {}; }
+  }
+  if (!metadata || typeof metadata !== "object") metadata = {};
+  let rawOrderIds = metadata.orderIds;
+  if (typeof rawOrderIds === "string") {
+    try {
+      rawOrderIds = JSON.parse(rawOrderIds);
+    } catch {
+      rawOrderIds = rawOrderIds.split(",");
+    }
+  }
+  const orderIds = Array.from(new Set([
+    ...(Array.isArray(rawOrderIds) ? rawOrderIds : []),
+    metadata.orderId,
+  ].map((id: any) => String(id || "").trim()).filter(Boolean)));
   return {
     ok: result.ok,
     status: String(data.status || "pending") as MomoChargeStatus,
     displayText: String(data.display_text || data.gateway_response || result.json?.message || ""),
-    buyerId: (() => {
-      let meta: any = data?.metadata;
-      if (typeof meta === "string") { try { meta = JSON.parse(meta); } catch { meta = {}; } }
-      return String(meta?.buyerId || meta?.userId || "");
-    })(),
+    buyerId: String(metadata.buyerId || metadata.userId || ""),
+    orderIds,
   };
 }
 

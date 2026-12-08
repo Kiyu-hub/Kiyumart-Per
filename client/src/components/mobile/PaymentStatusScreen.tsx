@@ -75,6 +75,7 @@ type Props =
       state: "failed";
       isDark?: boolean;
       amountLabel: string;
+      failureMessage?: string;
       onRetry: () => void;
       onClose: () => void;
     };
@@ -103,7 +104,7 @@ export default function PaymentStatusScreen(props: Props) {
           <div style={{ width: 40, height: 4, borderRadius: 2, background: dark ? "#333" : "#DADADA", margin: "0 auto 18px" }} />
           <AlertCircle size={40} color="#B26A00" strokeWidth={1.75} style={{ margin: "0 auto" }} />
           <div id="pay-failed-title" style={{ fontSize: 20, fontWeight: 700, color: ink, marginTop: 12 }}>Payment not completed</div>
-          <div style={{ fontSize: 15, color: soft, marginTop: 6 }}>No money was taken. You can try again.</div>
+          <div style={{ fontSize: 15, color: soft, marginTop: 6 }}>{props.failureMessage || "No money was taken. You can try again."}</div>
           <button
             type="button"
             onClick={props.onRetry}

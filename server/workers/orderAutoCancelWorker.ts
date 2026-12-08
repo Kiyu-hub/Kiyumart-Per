@@ -1,6 +1,7 @@
 import { db } from "../../db";
 import { orders, platformSettings } from "../../shared/schema";
 import { sql, and, eq, lt, isNull, or } from "drizzle-orm";
+import { storage } from "../storage";
 
 const POLL_INTERVAL = 5 * 60 * 1000; // check every 5 minutes
 let intervalHandle: ReturnType<typeof setInterval> | null = null;
@@ -16,7 +17,7 @@ async function cancelStaleUnpaidOrders() {
     const cutoff = new Date(Date.now() - hours * 60 * 60 * 1000);
 
     const stale = await db
-      .select({ id: orders.id, orderNumber: orders.orderNumber })
+      .select({ id: orders.id, buyerId: orders.buyerId, orderNumber: orders.orderNumber })
       .from(orders)
       .where(
         and(
@@ -37,11 +38,13 @@ async function cancelStaleUnpaidOrders() {
 
     for (const order of stale) {
       try {
-        await db
-          .update(orders)
-          .set({ status: "cancelled", paymentStatus: "failed" } as any)
-          .where(eq(orders.id, order.id));
-        console.info(`[AUTO-CANCEL] Cancelled stale unpaid order ${order.orderNumber} (${order.id})`);
+        const restoredCount = await storage.resolveBuyerUnpaidOrders(order.buyerId, {
+          orderIds: [order.id],
+          force: true,
+        });
+        if (restoredCount > 0) {
+          console.info(`[AUTO-CANCEL] Cancelled unpaid order and restored stock ${order.orderNumber} (${order.id})`);
+        }
       } catch (err: any) {
         console.error(`[AUTO-CANCEL] Failed to cancel order ${order.id}:`, err?.message);
       }

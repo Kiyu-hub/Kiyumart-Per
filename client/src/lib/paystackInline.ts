@@ -32,7 +32,7 @@ import { savePendingPayment, clearPendingPayment } from "@/lib/pendingPayment";
 
 const LOAD_FAILED = "Could not load Paystack payment tools.";
 const LOAD_TIMEOUT_MS = 15_000;
-const SESSION_TIMEOUT_MS = 20 * 60 * 1000;
+const SESSION_TIMEOUT_MS = 30 * 60 * 1000;
 
 let paystackPaymentInProgress = false;
 let libraryPromise: Promise<any> | null = null;

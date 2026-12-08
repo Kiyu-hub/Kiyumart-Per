@@ -20006,9 +20006,16 @@ export async function registerRoutes(app: Express): Promise<Server> {
         });
         if (!charge.ok || ["failed"].includes(charge.status)) {
           console.error("[payments/momo] Paystack refused the charge:", charge.message);
-          return res.status(502).json({
+          const insufficientFunds = /insufficient[\s_-]*(?:funds?|balance|money)|not enough (?:funds?|money|balance)|low balance/i.test(charge.message);
+          await storage.resolveBuyerUnpaidOrders(req.user!.id, {
+            orderIds: orders.map((order: any) => String(order.id)),
+            force: true,
+          });
+          return res.status(400).json({
             error: charge.message || "Mobile Money charge failed",
-            userMessage: "We couldn't send the payment request. Check the number and try again.",
+            userMessage: insufficientFunds
+              ? "Insufficient funds. Your order was cancelled and items restored."
+              : "The payment request failed. Your order was cancelled and items restored.",
           });
         }
         const momoSplitIds = new Set<string>(
@@ -20422,6 +20429,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Mobile Money on KiyuMart's own screens: the phone screen polls this while the
   // buyer approves on their phone. On success the payment is processed exactly
   // as the Paystack window / webhook would (idempotent).
+  const momoOtpGraceUntil = new Map<string, number>();
   app.get("/api/payments/momo/:reference", requireAuth, async (req: AuthRequest, res) => {
     try {
       const reference = String(req.params.reference || "");
@@ -20432,10 +20440,32 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const check = await checkMobileMoneyCharge(secretKey, reference);
       if (check.buyerId && check.buyerId !== req.user!.id) return res.status(403).json({ error: "Not your payment" });
       if (check.status === "success") {
+        momoOtpGraceUntil.delete(reference);
         const result: any = await verifyReferenceAndProcess(reference, req.user!.id);
         return res.json({ status: "success", orderId: result?.orderId || result?.orderIds?.[0] || null, orderIds: result?.orderIds || [] });
       }
       const failed = ["failed", "abandoned", "reversed", "cancelled"].includes(check.status);
+      if (check.status === "send_otp" && !momoOtpGraceUntil.has(reference)) {
+        momoOtpGraceUntil.set(reference, Date.now() + 3 * 60 * 1000);
+      }
+      if (failed) {
+        const otpGraceUntil = momoOtpGraceUntil.get(reference);
+        const insufficientFunds = /insufficient[\s_-]*(?:funds?|balance|money)|not enough (?:funds?|money|balance)|low balance/i.test(check.displayText);
+        if (otpGraceUntil && Date.now() < otpGraceUntil && !insufficientFunds) {
+          return res.json({ status: "send_otp", displayText: check.displayText });
+        }
+        momoOtpGraceUntil.delete(reference);
+      }
+      if (failed && check.orderIds.length > 0) {
+        try {
+          await storage.resolveBuyerUnpaidOrders(req.user!.id, { orderIds: check.orderIds, force: true });
+        } catch (restoreError: any) {
+          console.error("[payments/momo] failed payment stock restoration failed:", restoreError?.message || restoreError);
+          return res.status(500).json({ error: "Could not release inventory for the failed payment. Please retry shortly." });
+        }
+      } else if (failed) {
+        console.error("[payments/momo] failed payment response did not include order metadata:", reference);
+      }
       return res.json({ status: failed ? "failed" : check.status, displayText: check.displayText });
     } catch (error: any) {
       console.error("[payments/momo] status check failed:", error?.message || error);
@@ -20455,6 +20485,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const owner = await checkMobileMoneyCharge(secretKey, reference);
       if (owner.buyerId && owner.buyerId !== req.user!.id) return res.status(403).json({ error: "Not your payment" });
       const submitted = await submitMobileMoneyOtp(secretKey, reference, otp);
+      if (submitted.status !== "send_otp") momoOtpGraceUntil.delete(reference);
       if (!submitted.ok) return res.status(400).json({ userMessage: "That code didn't work. Check it and try again." });
       return res.json({ status: submitted.status });
     } catch (error: any) {
@@ -20787,7 +20818,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           orderIds: orders.map((o: any) => o.id),
           isMultiVendor,
           orderCount: orders.length,
-          message: "Payment not completed yet",
+          message: String(data.data.gateway_response || data.data.message || "Payment not completed yet"),
         };
       }
 

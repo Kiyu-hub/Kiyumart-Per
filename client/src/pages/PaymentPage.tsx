@@ -11,6 +11,7 @@ import { PageLoadingState } from "@/components/ui/loading-state";
 import { useToast } from "@/hooks/use-toast";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { loadPaystackInlineScript, PaystackInlineService, resetPaystackGuard } from "@/lib/paystackInline";
+import { getPaymentFailureMessage, isInsufficientFundsReason } from "@/lib/paymentFailure";
 
 interface Order {
   id: string;
@@ -137,7 +138,7 @@ export default function PaymentPage() {
           ) && data.authorization_url;
         if (canFallbackToHostedCheckout) {
           window.location.assign(data.authorization_url!);
-          return { verified: false, message: "Redirecting to secure payment...", orderId };
+          return { verified: false, message: "Redirecting to secure payment...", orderId, reference: inline.reference };
         }
         throw inlineError;
       }
@@ -151,7 +152,7 @@ export default function PaymentPage() {
         if (!verification.verified || !resolvedOrderId) {
           throw new Error(verification.message || "Payment could not be confirmed.");
         }
-        return { ...verification, orderId: resolvedOrderId };
+        return { ...verification, orderId: resolvedOrderId, reference };
       } catch (verifyError: any) {
         const verifyMessage = String(verifyError?.message || "");
         if (!verifyMessage.startsWith("401:")) {
@@ -166,7 +167,7 @@ export default function PaymentPage() {
         if (!verification.verified || !resolvedOrderId) {
           throw new Error(verification.message || "Payment could not be confirmed.");
         }
-        return { ...verification, orderId: resolvedOrderId };
+        return { ...verification, orderId: resolvedOrderId, reference };
       }
     },
     onSuccess: (data) => {
@@ -175,7 +176,7 @@ export default function PaymentPage() {
         queryClient.setQueryData(["/api/cart"], []);
         void queryClient.invalidateQueries({ queryKey: ["/api/cart"] });
         void queryClient.invalidateQueries({ queryKey: ["/api/orders"] });
-        navigate(`/payment/success?orderId=${encodeURIComponent(data.orderId)}&reference=${encodeURIComponent(reference)}`);
+        navigate(`/payment/success?orderId=${encodeURIComponent(data.orderId)}&reference=${encodeURIComponent(data.reference)}`);
       }
     },
     onError: (error: any) => {
@@ -192,9 +193,11 @@ export default function PaymentPage() {
           ? "Payment was cancelled. You can try again whenever you are ready."
           : isPaystackLoadIssue
             ? "Secure payment is taking longer than expected to open. Please try again in a moment."
-            : normalizedMessage || "Failed to initialize payment. Please check your connection and try again.";
+            : isInsufficientFundsReason(normalizedMessage)
+              ? getPaymentFailureMessage(normalizedMessage)
+              : normalizedMessage || "Failed to initialize payment. Please check your connection and try again.";
       toast({
-        title: wasCancelled ? "Payment Cancelled" : "Payment Initialization Failed",
+        title: wasCancelled ? "Payment Cancelled" : isInsufficientFundsReason(normalizedMessage) ? "Insufficient funds" : "Payment Initialization Failed",
         description: errorMessage,
         variant: wasCancelled ? "default" : "destructive",
       });

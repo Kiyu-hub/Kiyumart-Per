@@ -62,9 +62,14 @@ async function main() {
   }
   // status check reads string metadata for the owner check
   {
-    const f = fakeFetch([() => ({ json: { status: true, data: { status: "success", metadata: JSON.stringify({ buyerId: "u1" }) } } })]);
+    const f = fakeFetch([() => ({ json: { status: true, data: { status: "success", metadata: JSON.stringify({ buyerId: "u1", orderId: "o1", orderIds: ["o1", "o2"] }) } } })]);
     const c = await checkMobileMoneyCharge("sk_test", "km_ref", f.impl);
-    assert.equal(c.status, "success"); assert.equal(c.buyerId, "u1");
+    assert.equal(c.status, "success"); assert.equal(c.buyerId, "u1"); assert.deepEqual(c.orderIds, ["o1", "o2"]);
+  }
+  {
+    const f = fakeFetch([() => ({ json: { status: true, data: { status: "failed", metadata: { orderIds: '["o1","o2"]' } } })]);
+    const c = await checkMobileMoneyCharge("sk_test", "km_ref", f.impl);
+    assert.deepEqual(c.orderIds, ["o1", "o2"]);
   }
   console.log("momo-charge.test passed");
 }
