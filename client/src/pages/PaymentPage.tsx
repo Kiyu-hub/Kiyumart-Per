@@ -175,7 +175,7 @@ export default function PaymentPage() {
         queryClient.setQueryData(["/api/cart"], []);
         void queryClient.invalidateQueries({ queryKey: ["/api/cart"] });
         void queryClient.invalidateQueries({ queryKey: ["/api/orders"] });
-        navigate(`/payment/success?orderId=${data.orderId}`);
+        navigate(`/payment/success?orderId=${encodeURIComponent(data.orderId)}&reference=${encodeURIComponent(reference)}`);
       }
     },
     onError: (error: any) => {

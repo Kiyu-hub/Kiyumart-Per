@@ -56,14 +56,17 @@ export default function PaymentSuccess() {
   const { data: order, isLoading, isError } = useQuery<Order>({
     queryKey: [`/api/orders/${orderId}`, isAuthenticated, reference],
     queryFn: async () => {
-      if (!isAuthenticated && reference) {
-        const result = await fetchSameOriginJson<{ verified: boolean; order?: Order }>(
-          `/api/payments/verify-public/${encodeURIComponent(reference)}`,
-        );
-        if (!result.verified || !result.order) {
-          throw new Error("Payment confirmation is not available yet");
+      if (!isAuthenticated) {
+        if (reference) {
+          const result = await fetchSameOriginJson<{ verified: boolean; order?: Order }>(
+            `/api/payments/verify-public/${encodeURIComponent(reference)}`,
+          );
+          if (!result.verified || !result.order) {
+            throw new Error("Payment confirmation is not available yet");
+          }
+          return result.order;
         }
-        return result.order;
+        return fetchSameOriginJson<Order>(`/api/orders/${encodeURIComponent(orderId!)}/payment-confirmation`);
       }
       return fetchSameOriginJson<Order>(`/api/orders/${orderId}`);
     },

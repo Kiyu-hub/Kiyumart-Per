@@ -20477,6 +20477,33 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // Public verification endpoint used when the user is redirected from Paystack and may not be authenticated
+  app.get("/api/orders/:id/payment-confirmation", async (req, res) => {
+    try {
+      const order = await storage.getOrder(req.params.id);
+      if (!order) return res.status(404).json({ error: "Order not found" });
+      const paidStatuses = ["completed", "paid", "success"];
+      if (!paidStatuses.includes(String(order.paymentStatus || "").toLowerCase().trim())) {
+        return res.status(409).json({ error: "Payment has not been confirmed" });
+      }
+      res.json({
+        id: order.id,
+        orderNumber: order.orderNumber,
+        total: order.total,
+        currency: order.currency,
+        status: "processing",
+        deliveryMethod: order.deliveryMethod,
+        deliveryAddress: order.deliveryAddress,
+        createdAt: order.createdAt,
+        checkoutSessionId: order.checkoutSessionId,
+        externalDeliveryType: order.externalDeliveryType,
+        externalDeliveryByBus: order.externalDeliveryByBus,
+      });
+    } catch (error: any) {
+      console.error("Public payment confirmation error:", error);
+      res.status(500).json({ error: "Could not load payment confirmation" });
+    }
+  });
+
   app.get("/api/payments/verify-public/:reference", async (req, res) => {
     try {
       const { reference } = req.params;

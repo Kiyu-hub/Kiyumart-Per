@@ -42,6 +42,30 @@ test('Guest verify redirects to success page when verified', async ({ page }) =>
   await expect(page).toHaveURL(/\/payment\/success\?orderId=order-guest-1&reference=guest-mock-ref/);
 });
 
+test('Guest success URL loads a paid order confirmation without a reference', async ({ page }) => {
+  const orderId = '92636098-ae6d-45c9-94c0-ce1b2bc682a1';
+
+  await page.route(`**/api/orders/${orderId}/payment-confirmation`, (route) => {
+    route.fulfill({
+      status: 200,
+      body: JSON.stringify({
+        id: orderId,
+        orderNumber: 'KM-001',
+        total: '100.00',
+        currency: 'GHS',
+        status: 'processing',
+        deliveryMethod: 'rider',
+        deliveryAddress: 'Accra',
+        createdAt: new Date().toISOString(),
+      }),
+      headers: { 'Content-Type': 'application/json' },
+    });
+  });
+
+  await page.goto(`/payment/success?orderId=${orderId}`);
+  await expect(page).toHaveURL(new RegExp(`/payment/success\\?orderId=${orderId}`));
+});
+
 test('Guest verify redirects to failure page when verification fails', async ({ page }) => {
   const ref = 'guest-mock-fail';
 

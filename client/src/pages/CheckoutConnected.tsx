@@ -672,7 +672,7 @@ export default function CheckoutConnected() {
 
   // Everything that happens once a payment is confirmed (Paystack window or
   // Mobile Money on our own screens): clear checkout state and go to success.
-  const finishPaidCheckout = (resolvedOrderId: string) => {
+  const finishPaidCheckout = (resolvedOrderId: string, reference?: string) => {
     // Clear the pending order ref on success
     pendingOrderRef.current = null;
     clearPersistedCheckoutCoupon(user?.id);
@@ -688,7 +688,7 @@ export default function CheckoutConnected() {
     const purchasedCartIds = new Set(cartItems.map((item) => item.id));
     queryClient.setQueryData(["/api/cart"], allCartItems.filter((item) => !purchasedCartIds.has(item.id)));
     clearExcludedCartIds(user?.id);
-    navigate(`/payment/success?orderId=${resolvedOrderId}`);
+    navigate(`/payment/success?orderId=${encodeURIComponent(resolvedOrderId)}${reference ? `&reference=${encodeURIComponent(reference)}` : ""}`);
     purchasedCartIds.forEach((cartId) => {
       void fetchSameOrigin(`/api/cart/${encodeURIComponent(cartId)}`, { method: "DELETE", credentials: "include" }).catch(() => {});
     });
@@ -795,7 +795,7 @@ export default function CheckoutConnected() {
         throw new Error(verification.message || "Payment could not be confirmed.");
       }
 
-      finishPaidCheckout(resolvedOrderId);
+      finishPaidCheckout(resolvedOrderId, reference);
     } catch (error: any) {
       const rawMessage = String(error?.message || "");
       const normalizedMessage = rawMessage.replace(/^\d+:\s*/, "").trim();
