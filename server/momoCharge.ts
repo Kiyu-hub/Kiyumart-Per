@@ -171,6 +171,11 @@ export async function checkMobileMoneyCharge(secretKey: string, reference: strin
     displayText: paymentDisplayText(data.display_text, data.gateway_response, data.message, result.json?.message),
     buyerId: String(metadata.buyerId || metadata.userId || ""),
     orderIds,
+    upgradeType: String(metadata.upgradeType || ""),
+    applicationId: String(metadata.applicationId || ""),
+    sellerId: String(metadata.sellerId || ""),
+    amount: Number(data.amount),
+    currency: String(data.currency || "").toUpperCase(),
   };
 }
 

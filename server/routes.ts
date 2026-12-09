@@ -4598,6 +4598,54 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const paystackSecretKey = keyPair.secretKey;
       if (!paystackSecretKey) return res.status(503).json({ error: "Payment gateway not configured" });
 
+      if (String(reference).startsWith("km_momo_")) {
+        const { checkMobileMoneyCharge } = await import("./momoCharge");
+        const charge = await checkMobileMoneyCharge(paystackSecretKey, String(reference));
+        const expectedAmount = Math.round(Number(application.totalPrice) * 100);
+        if (
+          charge.upgradeType !== "seller_promotion" ||
+          charge.applicationId !== application.id ||
+          charge.sellerId !== req.user!.id ||
+          charge.buyerId !== req.user!.id
+        ) {
+          return res.status(400).json({ error: "Payment details do not match this promotion application" });
+        }
+        if (charge.status !== "success") {
+          return res.json({ status: "pending_payment", verified: false });
+        }
+        if (charge.amount !== expectedAmount || charge.currency !== "GHS") {
+          return res.status(400).json({ error: "Payment amount does not match this promotion application" });
+        }
+
+        await db.update(promotionApplications).set({
+          status: "payment_confirmed",
+          paymentConfirmed: true,
+          paymentConfirmedAt: new Date(),
+          updatedAt: new Date(),
+        } as any).where(eq(promotionApplications.id, applicationId));
+
+        try {
+          const admins = await db.select({ id: users.id }).from(users)
+            .where(or(eq(sql`lower(cast(${users.role} as text))`, "admin"), eq(sql`lower(cast(${users.role} as text))`, "super_admin")));
+          for (const admin of admins) {
+            await storage.createNotification({
+              userId: admin.id,
+              type: "system",
+              title: "Promotion to review",
+              message: `A paid promotion for "${application.targetName}" is waiting for you to review and switch on.`,
+              metadata: { link: "/admin/promotions" } as any,
+            });
+            io.to(admin.id).emit("notification", {
+              title: "New Promotion Awaiting Approval",
+              message: `Paid promotion for "${application.targetName}" needs your approval.`,
+              type: "default",
+            });
+          }
+        } catch { /* non-critical */ }
+
+        return res.json({ status: "payment_confirmed", verified: true });
+      }
+
       const verifyRes = await fetch(`https://api.paystack.co/transaction/verify/${encodeURIComponent(reference)}`, {
         headers: { Authorization: `Bearer ${paystackSecretKey}` },
       });
@@ -19863,6 +19911,60 @@ export async function registerRoutes(app: Express): Promise<Server> {
           });
         }
 
+        const promotionMetadata = {
+          upgradeType: "seller_promotion",
+          sellerId: req.user!.id,
+          buyerId: req.user!.id,
+          sellerName: seller?.name || "",
+          applicationId: application.id,
+          promoType: application.type,
+          targetId: application.targetId,
+          targetName: application.targetName,
+          durationType: application.durationType,
+          duration: Number(application.duration),
+          totalPrice: amountGhs,
+        };
+
+        if (req.body?.momo && typeof req.body.momo === "object") {
+          const {
+            isValidGhanaMobileMoneyNumber: isValidPromotionMomoNumber,
+            normalizeGhanaMobileMoneyNumber: normalizePromotionMomoNumber,
+            normalizeGhanaMobileMoneyProvider: normalizePromotionMomoProvider,
+          } = await import("./paystack");
+          const momoProvider = normalizePromotionMomoProvider(req.body.momo.provider);
+          const momoPhone = normalizePromotionMomoNumber(req.body.momo.phone);
+          if (!momoProvider || !isValidPromotionMomoNumber(momoPhone, momoProvider)) {
+            return res.status(400).json({
+              error: "Invalid Mobile Money number",
+              userMessage: "Check the network and the Mobile Money number, then try again.",
+            });
+          }
+
+          const { startMobileMoneyCharge } = await import("./momoCharge");
+          const charge = await startMobileMoneyCharge({
+            secretKey: keyPair.secretKey,
+            payload: { email, amount: amountKobo, currency: "GHS", metadata: promotionMetadata },
+            provider: momoProvider,
+            phone: momoPhone,
+          });
+          if (!charge.ok || charge.status === "failed") {
+            const insufficientFunds = isInsufficientFundsReason(`${charge.message} ${charge.displayText}`);
+            return res.status(400).json({
+              error: charge.message || "Mobile Money charge failed",
+              userMessage: insufficientFunds
+                ? "Insufficient funds. Please add money and try again."
+                : "The payment request failed. Check the number and try again.",
+            });
+          }
+          return res.json({
+            momo: true,
+            reference: charge.reference,
+            status: charge.status,
+            applicationId: application.id,
+            amountGhs,
+          });
+        }
+
         const reference = `promo-${application.id}-${Date.now()}`;
         const controller = new AbortController();
         const timeout = setTimeout(() => controller.abort(), 15000);
@@ -19877,19 +19979,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
               currency: "GHS",
               reference,
               callback_url: buildPaymentCallbackUrl(await getValidFrontendUrl()),
-              channels: ["card", "bank_transfer", "mobile_money"],
-              metadata: {
-                upgradeType: "seller_promotion",
-                sellerId: req.user!.id,
-                sellerName: seller?.name || "",
-                applicationId: application.id,
-                promoType: application.type,
-                targetId: application.targetId,
-                targetName: application.targetName,
-                durationType: application.durationType,
-                duration: Number(application.duration),
-                totalPrice: amountGhs,
-              },
+              channels: req.body?.channel === "card" ? ["card"] : ["card", "bank_transfer", "mobile_money"],
+              metadata: promotionMetadata,
             }),
             signal: controller.signal,
           });
@@ -20691,11 +20782,18 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const { checkMobileMoneyCharge, getMomoStatusDuringOtpGrace } = await import("./momoCharge");
       const check = await checkMobileMoneyCharge(secretKey, reference);
       if (check.buyerId && check.buyerId !== req.user!.id) return res.status(403).json({ error: "Not your payment" });
+      const isPromotionCharge = check.upgradeType === "seller_promotion";
+      if (isPromotionCharge && (!check.applicationId || check.sellerId !== req.user!.id)) {
+        return res.status(403).json({ error: "Not your payment" });
+      }
       let orderIds = check.orderIds;
       const chargeStatus = String(check.status || "pending").toLowerCase().trim();
 
       if (chargeStatus === "success") {
         momoOtpGraceUntil.delete(reference);
+        if (isPromotionCharge) {
+          return res.json({ status: "success", orderId: check.applicationId });
+        }
         const result: any = await verifyReferenceAndProcess(reference, req.user!.id);
         return res.json({ status: "success", orderId: result?.orderId || result?.orderIds?.[0] || null, orderIds: result?.orderIds || [] });
       }
@@ -20712,6 +20810,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
           return res.json({ status: reportedStatus, displayText: check.displayText });
         }
         momoOtpGraceUntil.delete(reference);
+        if (isPromotionCharge) {
+          return res.json({ status: "failed", displayText: check.displayText });
+        }
         const referencedOrders = await storage.getOrdersByPaymentReference(reference);
         const candidateOrders = referencedOrders.length
           ? referencedOrders
@@ -20756,8 +20857,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const { checkMobileMoneyCharge, submitMobileMoneyOtp } = await import("./momoCharge");
       const owner = await checkMobileMoneyCharge(secretKey, reference);
       if (owner.buyerId && owner.buyerId !== req.user!.id) return res.status(403).json({ error: "Not your payment" });
+      const isPromotionCharge = owner.upgradeType === "seller_promotion";
+      if (isPromotionCharge && (!owner.applicationId || owner.sellerId !== req.user!.id)) {
+        return res.status(403).json({ error: "Not your payment" });
+      }
       let orderIds = owner.orderIds;
-      if (!owner.buyerId || orderIds.length === 0) {
+      if (!isPromotionCharge && (!owner.buyerId || orderIds.length === 0)) {
         const candidateOrders = orderIds.length
           ? await Promise.all(orderIds.map((id) => storage.getOrder(id)))
           : await storage.getOrdersByPaymentReference(reference);
@@ -20772,6 +20877,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (!submitted.ok) return res.status(400).json({ userMessage: "That code didn't work. Check it and try again." });
       const submittedStatus = String(submitted.status || "pending").toLowerCase().trim();
       if (submittedStatus === "failed" && isInsufficientFundsReason(submitted.displayText)) {
+        if (isPromotionCharge) {
+          momoOtpGraceUntil.delete(reference);
+          return res.json({ status: "failed", displayText: submitted.displayText });
+        }
         const referencedOrders = await storage.getOrdersByPaymentReference(reference);
         if (referencedOrders.some((order) => order.buyerId !== req.user!.id)) {
           return res.status(403).json({ error: "Not your payment" });

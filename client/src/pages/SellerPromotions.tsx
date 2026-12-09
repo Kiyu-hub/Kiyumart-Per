@@ -8,6 +8,9 @@ import DashboardLayout from "@/components/DashboardLayout";
 import { useAuth } from "@/lib/auth";
 import { queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
+import { useSubpageDark } from "@/components/mobile/MobileSubpage";
+import { PayMethodSheet, MomoNumberScreen, MomoApproveScreen, type MomoProvider } from "@/components/mobile/MobilePayScreens";
+import PaymentStatusScreen from "@/components/mobile/PaymentStatusScreen";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -26,6 +29,7 @@ import {
   Trash2, Receipt, CalendarCheck,
 } from "lucide-react";
 import { loadPaystackInlineScript, PaystackInlineService, resetPaystackGuard } from "@/lib/paystackInline";
+import { getPaymentFailureMessage, isInsufficientFundsReason } from "@/lib/paymentFailure";
 
 interface PromotionPricing {
   id: number;
@@ -72,6 +76,25 @@ interface PaymentReceipt {
   durationType: string;
   paidAt: Date;
 }
+
+type PromotionPaymentChoice =
+  | { method: "card" }
+  | { method: "momo"; provider: MomoProvider; phone: string };
+
+type MobilePromotionContext = {
+  applicationId: string;
+  amountGhs: number;
+  targetName: string;
+  promotionType: "store" | "product";
+  displaySection: string;
+  duration: number;
+  durationType: string;
+  isNewApplication: boolean;
+};
+
+type RegularPromotionPaymentInit =
+  | { applicationId: string; reference: string; amountGhs: number; momo: true; status: string }
+  | { applicationId: string; reference: string; accessCode?: string; authorizationUrl?: string; amountGhs: number; publicKey: string; email: string; momo: false };
 
 const formatMoney = (value: number) =>
   Number.isFinite(value) ? value.toFixed(2) : "0.00";
@@ -154,6 +177,15 @@ export default function SellerPromotions() {
   const [pendingConfirmationIds, setPendingConfirmationIds] = useState<Set<string>>(new Set());
   const [lastReceipt, setLastReceipt] = useState<PaymentReceipt | null>(null);
   const { isMobile } = useMobileDevice();
+  const isDarkPayment = useSubpageDark();
+  const [mobilePromotion, setMobilePromotion] = useState<MobilePromotionContext | null>(null);
+  const [mobilePayStep, setMobilePayStep] = useState<null | "choose" | "number">(null);
+  const [mobileMomoSession, setMobileMomoSession] = useState<{ reference: string; phone: string; provider: MomoProvider; status: string } | null>(null);
+  const [mobilePaymentMethod, setMobilePaymentMethod] = useState<"card" | "momo" | null>(null);
+  const [momoError, setMomoError] = useState("");
+  const [mobilePaymentNotCompleted, setMobilePaymentNotCompleted] = useState(false);
+  const [mobilePaymentFailureReason, setMobilePaymentFailureReason] = useState("");
+  const [paystackWindowStarted, setPaystackWindowStarted] = useState(false);
   const pollRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const autoVerifiedRef = useRef<Set<string>>(new Set());
 
@@ -350,12 +382,18 @@ export default function SellerPromotions() {
     [applications, selectedTargetId],
   );
 
-  const initializeRegularPayment = async (applicationId: string) => {
+  const initializeRegularPayment = async (applicationId: string, choice?: PromotionPaymentChoice): Promise<RegularPromotionPaymentInit> => {
     const res = await fetch("/api/payments/initialize", {
       method: "POST",
       credentials: "include",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ promotionApplicationId: applicationId, inline: true }),
+      body: JSON.stringify({
+        promotionApplicationId: applicationId,
+        inline: true,
+        ...(choice?.method === "momo"
+          ? { momo: { provider: choice.provider, phone: choice.phone } }
+          : choice?.method === "card" ? { channel: "card" } : {}),
+      }),
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
@@ -363,6 +401,15 @@ export default function SellerPromotions() {
     }
 
     const init = await res.json();
+    if (init?.momo === true && init?.reference) {
+      return {
+        applicationId,
+        reference: String(init.reference),
+        amountGhs: Number(init.amountGhs),
+        momo: true,
+        status: String(init.status || "pending"),
+      };
+    }
     const inline = init?.inline;
     if (!inline?.publicKey || !inline?.email || !inline?.reference || !inline?.amount) {
       throw new Error("Payment system returned invalid data. Please try again.");
@@ -375,7 +422,136 @@ export default function SellerPromotions() {
       amountGhs: Number(inline.amount) / 100,
       publicKey: inline.publicKey as string,
       email: inline.email as string,
+      momo: false,
     };
+  };
+
+  const recordPromotionPayment = (context: MobilePromotionContext, reference: string) => {
+    queryClient.setQueryData(["/api/seller/promotion-applications"], (old: any) => {
+      if (!Array.isArray(old)) return old;
+      return old.map((application: any) =>
+        application.id === context.applicationId
+          ? { ...application, status: "payment_confirmed", paymentConfirmed: true, paymentConfirmedAt: new Date().toISOString() }
+          : application,
+      );
+    });
+    setLastReceipt({
+      applicationId: context.applicationId,
+      reference,
+      amountGhs: context.amountGhs,
+      targetName: context.targetName,
+      promotionType: context.promotionType,
+      displaySection: context.displaySection,
+      duration: context.duration,
+      durationType: context.durationType,
+      paidAt: new Date(),
+    });
+    if (context.isNewApplication) setSellerNote("");
+    startConfirmationPolling(context.applicationId);
+    void queryClient.invalidateQueries({ queryKey: ["/api/seller/promotion-applications"] });
+    void queryClient.invalidateQueries({ queryKey: ["/api/homepage/promotional"] });
+  };
+
+  const processMobilePromotionPayment = async (choice: PromotionPaymentChoice) => {
+    const context = mobilePromotion;
+    if (!context) return;
+    setMobilePaymentNotCompleted(false);
+    setMobilePaymentFailureReason("");
+    setMomoError("");
+    setMobilePaymentMethod(choice.method);
+    setPaying(context.isNewApplication);
+    setRetryingId(context.isNewApplication ? null : context.applicationId);
+    try {
+      const init = await initializeRegularPayment(context.applicationId, choice);
+      localStorage.setItem(`promo-ref-${context.applicationId}`, init.reference);
+
+      if (choice.method === "momo") {
+        if (!init.momo) throw new Error("Mobile Money was not initialized. Please try again.");
+        setMobileMomoSession({
+          reference: init.reference,
+          phone: choice.phone,
+          provider: choice.provider,
+          status: init.status,
+        });
+        setMobilePayStep(null);
+        return;
+      }
+
+      if (init.momo) throw new Error("Card payment could not be initialized. Please try again.");
+      resetPaystackGuard();
+      await PaystackInlineService.pay({
+        publicKey: init.publicKey,
+        email: init.email,
+        amount: Math.round(init.amountGhs * 100),
+        currency: "GHS",
+        reference: init.reference,
+        accessCode: init.accessCode,
+        onStart: () => setPaystackWindowStarted(true),
+      });
+      try {
+        const verifyResponse = await fetch(`/api/seller/promotions/${context.applicationId}/verify-payment`, {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ reference: init.reference }),
+        });
+        if (verifyResponse.ok) localStorage.removeItem(`promo-ref-${context.applicationId}`);
+      } catch {
+        // The existing reference is retained for the page's auto-verification fallback.
+      }
+      recordPromotionPayment(context, init.reference);
+      setMobilePromotion(null);
+      setMobilePayStep(null);
+    } catch (error: any) {
+      const message = String(error?.userMessage || error?.message || "");
+      if (choice.method === "momo") {
+        setMomoError(isInsufficientFundsReason(message)
+          ? getPaymentFailureMessage(message)
+          : message || "We couldn't send the payment request. Check the number and try again.");
+        setMobilePayStep("number");
+      } else {
+        setMobilePaymentFailureReason(message);
+        setMobilePaymentNotCompleted(true);
+      }
+    } finally {
+      setPaying(false);
+      setRetryingId(null);
+      setMobilePaymentMethod(null);
+      setPaystackWindowStarted(false);
+    }
+  };
+
+  const confirmMobilePromotionPayment = async (applicationId: string) => {
+    const context = mobilePromotion;
+    if (!context || context.applicationId !== applicationId || !mobileMomoSession) return false;
+    try {
+      const response = await fetch(`/api/seller/promotions/${applicationId}/verify-payment`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reference: mobileMomoSession.reference }),
+      });
+      if (!response.ok) {
+        if (response.status >= 400 && response.status < 500) {
+          const error = await response.json().catch(() => ({}));
+          localStorage.removeItem(`promo-ref-${applicationId}`);
+          setMobileMomoSession(null);
+          setMobilePaymentFailureReason(error?.error || "We couldn't verify this payment. Please contact our support team.");
+          setMobilePaymentNotCompleted(true);
+        }
+        return false;
+      }
+      const result = await response.json();
+      if (result.status === "pending_payment") return false;
+      localStorage.removeItem(`promo-ref-${applicationId}`);
+      recordPromotionPayment(context, mobileMomoSession.reference);
+      setMobileMomoSession(null);
+      setMobilePromotion(null);
+      setMobilePayStep(null);
+      return true;
+    } catch {
+      return false;
+    }
   };
 
   const handlePromote = async () => {
@@ -400,7 +576,22 @@ export default function SellerPromotions() {
       const application = await res.json();
       if (!application?.applicationId) throw new Error("Promotion application could not be created");
       queryClient.invalidateQueries({ queryKey: ["/api/seller/promotion-applications"] });
+      if (isMobile) {
+        setMobilePromotion({
+          applicationId: application.applicationId,
+          amountGhs: totalPrice,
+          targetName: type === "store" ? (myStore?.name || "your store") : (myProducts.find((p) => String(p.id) === selectedProductId)?.name || "your product"),
+          promotionType: type,
+          displaySection,
+          duration: Number(selectedDuration.duration),
+          durationType: selectedDuration.durationType,
+          isNewApplication: true,
+        });
+        setMobilePayStep("choose");
+        return;
+      }
       const init = await initializeRegularPayment(application.applicationId);
+      if (init.momo) throw new Error("Mobile Money is only available through the mobile payment screen.");
 
       // Store reference so we can auto-verify after page reload or popup-close edge cases
       localStorage.setItem(`promo-ref-${application.applicationId}`, init.reference);
@@ -498,9 +689,29 @@ export default function SellerPromotions() {
 
   const handleRetryPayment = async (applicationId: string) => {
     if (!user?.email) return;
+    if (isMobile) {
+      const app = applications.find((application) => application.id === applicationId);
+      if (!app) {
+        toast({ title: "Promotion not found", description: "Refresh the page and try again.", variant: "destructive" });
+        return;
+      }
+      setMobilePromotion({
+        applicationId,
+        amountGhs: Number(app.totalPrice),
+        targetName: app.targetName || "your promotion",
+        promotionType: app.type,
+        displaySection: app.displaySection || "homepage",
+        duration: Number(app.duration),
+        durationType: app.durationType,
+        isNewApplication: false,
+      });
+      setMobilePayStep("choose");
+      return;
+    }
     setRetryingId(applicationId);
     try {
       const init = await initializeRegularPayment(applicationId);
+      if (init.momo) throw new Error("Mobile Money is only available through the mobile payment screen.");
 
       localStorage.setItem(`promo-ref-${applicationId}`, init.reference);
       resetPaystackGuard();
@@ -603,6 +814,8 @@ export default function SellerPromotions() {
   // ── Phone layout (approved design, 6 Dec 2026): durations and prices come from the super admin ──
   if (isMobile) {
     const p = sellerPalette();
+    const mobileAmountLabel = `GH₵${formatMoney(mobilePromotion?.amountGhs || 0)}`;
+    const mobilePaymentBusy = paying || retryingId !== null;
     const unitWord = (d: PromotionPricing["durationType"], n: number) => `${formatDurationUnit(d)}${n === 1 ? "" : "s"}`;
     const statusTone = (st: SellerPromotionApplication["status"]): BadgeTone =>
       st === "active" || st === "approved" ? "ok" : st === "rejected" ? "no" : st === "pending_payment" ? "act" : st === "payment_confirmed" ? "info" : "wait";
@@ -620,6 +833,80 @@ export default function SellerPromotions() {
     const fieldLabel = (t: string, extra?: string) => <div style={{ fontSize: 14, fontWeight: 600, marginTop: 16 }}>{t}{extra && <span style={{ fontWeight: 400, color: p.soft }}> {extra}</span>}</div>;
     const sorted = [...applications].sort((a, b) => new Date((b as any).createdAt || 0).getTime() - new Date((a as any).createdAt || 0).getTime());
     return (
+      <>
+      {mobilePaymentBusy && mobilePaymentMethod === "card" && !paystackWindowStarted && (
+        <PaymentStatusScreen state="opening" isDark={isDarkPayment} />
+      )}
+      {mobilePaymentNotCompleted && (
+        <PaymentStatusScreen
+          state="failed"
+          isDark={isDarkPayment}
+          amountLabel={mobileAmountLabel}
+          failureMessage={getPaymentFailureMessage(mobilePaymentFailureReason)}
+          onRetry={() => {
+            setMobilePaymentNotCompleted(false);
+            setMobilePaymentFailureReason("");
+            setMobilePayStep("choose");
+          }}
+          onClose={() => {
+            setMobilePaymentNotCompleted(false);
+            setMobilePromotion(null);
+          }}
+        />
+      )}
+      {mobilePromotion && mobilePayStep === "choose" && !mobilePaymentNotCompleted && (
+        <PayMethodSheet
+          isDark={isDarkPayment}
+          amountLabel={mobileAmountLabel}
+          onClose={() => {
+            setMobilePayStep(null);
+            setMobilePromotion(null);
+          }}
+          onMobileMoney={() => {
+            setMomoError("");
+            setMobilePayStep("number");
+          }}
+          onCard={() => {
+            setMobilePayStep(null);
+            void processMobilePromotionPayment({ method: "card" });
+          }}
+        />
+      )}
+      {mobilePromotion && mobilePayStep === "number" && !mobileMomoSession && !mobilePaymentNotCompleted && (
+        <MomoNumberScreen
+          isDark={isDarkPayment}
+          amountLabel={mobileAmountLabel}
+          initialNumber=""
+          initialNetwork=""
+          busy={mobilePaymentBusy}
+          error={momoError}
+          onBack={() => setMobilePayStep("choose")}
+          onPay={(provider, phone) => {
+            void processMobilePromotionPayment({ method: "momo", provider, phone });
+          }}
+        />
+      )}
+      {mobilePromotion && mobileMomoSession && (
+        <MomoApproveScreen
+          isDark={isDarkPayment}
+          reference={mobileMomoSession.reference}
+          phone={mobileMomoSession.phone}
+          provider={mobileMomoSession.provider}
+          initialStatus={mobileMomoSession.status}
+          amountLabel={mobileAmountLabel}
+          onPaid={confirmMobilePromotionPayment}
+          onFailed={(reason) => {
+            localStorage.removeItem(`promo-ref-${mobilePromotion.applicationId}`);
+            setMobileMomoSession(null);
+            setMobilePaymentFailureReason(reason || "");
+            setMobilePaymentNotCompleted(true);
+          }}
+          onChangeNumber={() => {
+            setMobileMomoSession(null);
+            setMobilePayStep("number");
+          }}
+        />
+      )}
       <MobileSellerShell title="Promotions" testId="m-seller-promotions">
         <div style={{ padding: "4px 24px 0", fontSize: 14, color: p.soft, lineHeight: 1.5 }}>Pay once to boost your shop or a product. Our team reviews and switches it on.</div>
 
@@ -722,6 +1009,7 @@ export default function SellerPromotions() {
         </div>
         {applicationsLoading && <Spinner />}
       </MobileSellerShell>
+      </>
     );
   }
 

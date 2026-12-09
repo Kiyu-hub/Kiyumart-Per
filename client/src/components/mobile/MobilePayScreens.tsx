@@ -177,7 +177,7 @@ const MOMO_OTP_GRACE_MS = 3 * 60 * 1000;
 /* B3 + B4 — Check your phone (polls), and the code screen when the network asks */
 export function MomoApproveScreen({ isDark, reference, phone, amountLabel, initialStatus, provider, onPaid, onFailed, onChangeNumber }: {
   isDark?: boolean; reference: string; phone: string; amountLabel: string; initialStatus?: string; provider?: string;
-  onPaid: (orderId: string) => void; onFailed: (reason?: string) => void; onChangeNumber: () => void;
+  onPaid: (orderId: string) => void | boolean | Promise<void | boolean>; onFailed: (reason?: string) => void; onChangeNumber: () => void;
 }) {
   const c = colors(Boolean(isDark));
   const WINDOW = 1800;
@@ -216,7 +216,17 @@ export function MomoApproveScreen({ isDark, reference, phone, amountLabel, initi
           `/api/payments/momo/${encodeURIComponent(reference)}`, { cache: "no-store" },
         );
         if (stopped || done.current) return;
-        if (r.status === "success" && (r.orderId || r.orderIds?.[0])) { done.current = true; onPaidRef.current(String(r.orderId || r.orderIds![0])); return; }
+        if (r.status === "success" && (r.orderId || r.orderIds?.[0])) {
+          const confirmed = await onPaidRef.current(String(r.orderId || r.orderIds![0]));
+          if (stopped) return;
+          if (confirmed === false) {
+            setStatus("processing");
+            timer = setTimeout(poll, 5000);
+            return;
+          }
+          done.current = true;
+          return;
+        }
         if (r.status === "failed") {
           const waitingForOtp = otpRequestedAtRef.current !== null && Date.now() - otpRequestedAtRef.current < MOMO_OTP_GRACE_MS;
           if (!waitingForOtp || isInsufficientFundsReason(r.displayText)) {
