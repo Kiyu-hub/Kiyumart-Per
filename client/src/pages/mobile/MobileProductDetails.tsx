@@ -785,8 +785,8 @@ export default function MobileProductDetails() {
             <strong style={{ fontSize: 23, letterSpacing: -0.7, color: ink }}>{formatPrice(sellingPrice)}</strong>
             {originalPrice != null && originalPrice > sellingPrice && <span style={{ textDecoration: "line-through", color: subtle, fontSize: 14 }}>{formatPrice(originalPrice)}</span>}
             {originalPrice != null && originalPrice > sellingPrice
-              ? <span style={{ color: brand, fontSize: 12, fontWeight: 700 }}>−{Math.round((1 - sellingPrice / originalPrice) * 100)}%</span>
-              : product.discount != null && product.discount > 0 && <span style={{ color: brand, fontSize: 12, fontWeight: 700 }}>−{product.discount}%</span>}
+              ? <span style={{ background: "#EF4444", color: "#fff", borderRadius: 6, padding: "3px 7px", fontSize: 11, fontWeight: 800 }}>−{Math.round((1 - sellingPrice / originalPrice) * 100)}%</span>
+              : product.discount != null && product.discount > 0 && <span style={{ background: "#EF4444", color: "#fff", borderRadius: 6, padding: "3px 7px", fontSize: 11, fontWeight: 800 }}>−{product.discount}%</span>}
           </div>
           {isPreOrder && (
             <div data-testid="pdp-preorder-estimate" style={{ border: `1px solid ${edge}`, borderLeft: `3px solid ${brand}`, borderRadius: 12, padding: 12, marginBottom: 14, background: isDark ? "#202522" : "#eef7f5" }}>
