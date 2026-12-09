@@ -433,7 +433,7 @@ export default function AdminOrderActionPage() {
                     <div className="flex flex-wrap items-center gap-2">
                       <Badge className="bg-primary/15 text-primary hover:bg-primary/15">Action Center</Badge>
                       <Badge variant="secondary">{status || "pending"}</Badge>
-                      <Badge className={paymentStatus === "paid" ? "bg-green-600/90" : "bg-amber-500/90"}>{paymentStatus}</Badge>
+                      <Badge variant="outline" className={paymentStatus === "paid" ? "border-transparent bg-transparent text-green-700 dark:text-green-400" : "border-transparent bg-transparent text-amber-700 dark:text-amber-400"}>{paymentStatus}</Badge>
                     </div>
                     <div>
                       <h1 className="text-3xl font-semibold tracking-tight">Order #{displayOrderNumber(orderDetails)}</h1>

@@ -287,10 +287,10 @@ const EMPTY_SELLER_SUMMARY: SellerDashboardData["summary"] = {
 
 const statusTone = (status?: string | null) => {
   const normalized = String(status || "").toLowerCase();
-  if (["completed", "approved", "active", "paid", "success"].includes(normalized)) return "default";
-  if (["pending", "processing", "interview_scheduled"].includes(normalized)) return "secondary";
-  if (["cancelled", "rejected", "failed", "inactive"].includes(normalized)) return "destructive";
-  return "outline";
+  if (["completed", "approved", "active", "paid", "success"].includes(normalized)) return "text-green-700 dark:text-green-400";
+  if (["pending", "processing", "interview_scheduled"].includes(normalized)) return "text-amber-700 dark:text-amber-400";
+  if (["cancelled", "rejected", "failed", "inactive"].includes(normalized)) return "text-red-700 dark:text-red-400";
+  return "text-muted-foreground";
 };
 
 async function fetchSellerDashboardData<T>(url: string, timeoutMs: number): Promise<T> {
@@ -846,7 +846,7 @@ export default function SellerDetailsPage() {
                         <div className="min-w-0">
                           <div className="flex flex-wrap items-center gap-2">
                             <p className="font-medium">{item.title}</p>
-                            <Badge variant={statusTone(item.status) as any}>{item.status}</Badge>
+                            <Badge variant="outline" className={`border-transparent bg-transparent ${statusTone(item.status)}`}>{item.status}</Badge>
                           </div>
                           <p className="mt-1 text-sm text-muted-foreground">{item.description}</p>
                           <p className="mt-2 text-xs text-muted-foreground">{formatDateTime(item.at)}</p>
@@ -928,8 +928,8 @@ export default function SellerDetailsPage() {
                       <p className="text-sm text-muted-foreground">{order.buyer?.name || "Buyer"} • {order.buyer?.email || "No email"}</p>
                     </div>
                     <div className="flex flex-wrap gap-2">
-                      <Badge variant={statusTone(order.status) as any}>{order.status}</Badge>
-                      <Badge variant={statusTone(order.paymentStatus) as any}>{order.paymentStatus || "payment unknown"}</Badge>
+                      <Badge variant="outline" className={`border-transparent bg-transparent ${statusTone(order.status)}`}>{order.status}</Badge>
+                      <Badge variant="outline" className={`border-transparent bg-transparent ${statusTone(order.paymentStatus)}`}>{order.paymentStatus || "payment unknown"}</Badge>
                     </div>
                   </div>
                   <div className="grid grid-cols-1 gap-3 md:grid-cols-5 text-sm">
@@ -1022,7 +1022,7 @@ export default function SellerDetailsPage() {
                       <div key={payout.id} className="rounded-xl border p-4">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <p className="font-medium">{payout.reference || payout.id}</p>
-                          <Badge variant={statusTone(payout.status) as any}>{payout.status}</Badge>
+                          <Badge variant="outline" className={`border-transparent bg-transparent ${statusTone(payout.status)}`}>{payout.status}</Badge>
                         </div>
                         <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-3 text-sm">
                           <div><p className="text-muted-foreground">Amount</p><p className="font-medium">{formatPrice(moneyValue(payout.amount))}</p></div>
@@ -1042,7 +1042,7 @@ export default function SellerDetailsPage() {
                       <div key={commission.id} className="rounded-xl border p-4">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <p className="font-medium">Order {String(commission.orderId || "").slice(0, 8)}</p>
-                          <Badge variant={statusTone(commission.status) as any}>{commission.status}</Badge>
+                          <Badge variant="outline" className={`border-transparent bg-transparent ${statusTone(commission.status)}`}>{commission.status}</Badge>
                         </div>
                         <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-4 text-sm">
                           <div><p className="text-muted-foreground">Gross</p><p className="font-medium">{formatPrice(moneyValue(commission.orderAmount))}</p></div>

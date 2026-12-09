@@ -196,36 +196,36 @@ export default function Orders() {
   const getStatusColor = (status: string) => {
     switch (status.toLowerCase()) {
       case "pending":
-        return "bg-yellow-500 text-white";
+        return "text-yellow-700 dark:text-yellow-400";
       case "processing":
-        return "bg-blue-500 text-white";
+        return "text-blue-700 dark:text-blue-400";
       case "en_route":
-        return "bg-purple-500 text-white";
+        return "text-purple-700 dark:text-purple-400";
       case "delivered":
-        return "bg-green-500 text-white";
+        return "text-green-700 dark:text-green-400";
       case "completed":
-        return "bg-green-600 text-white";
+        return "text-green-700 dark:text-green-400";
       case "cancelled":
-        return "bg-red-500 text-white";
+        return "text-red-700 dark:text-red-400";
       default:
-        return "bg-gray-500 text-white";
+        return "text-gray-700 dark:text-gray-300";
     }
   };
 
   const getPaymentStatusColor = (paymentStatus: string) => {
     switch (normalizePaymentStatus(paymentStatus)) {
       case "pending":
-        return "bg-yellow-100 text-yellow-800";
+        return "text-yellow-700 dark:text-yellow-400";
       case "processing":
-        return "bg-blue-100 text-blue-800";
+        return "text-blue-700 dark:text-blue-400";
       case "paid":
-        return "bg-green-100 text-green-800";
+        return "text-green-700 dark:text-green-400";
       case "failed":
-        return "bg-red-100 text-red-800";
+        return "text-red-700 dark:text-red-400";
       case "refunded":
-        return "bg-purple-100 text-purple-800";
+        return "text-purple-700 dark:text-purple-400";
       default:
-        return "bg-gray-100 text-gray-800";
+        return "text-gray-700 dark:text-gray-300";
     }
   };
 
@@ -428,7 +428,7 @@ export default function Orders() {
                 </p>
               </div>
             </div>
-            <Badge className={`${getStatusColor(orderStatus)} shrink-0 whitespace-nowrap`} data-testid={`badge-status-${order.id}`}>
+            <Badge variant="outline" className={`border-transparent bg-transparent ${getStatusColor(orderStatus)} shrink-0 whitespace-nowrap`} data-testid={`badge-status-${order.id}`}>
               {getStatusLabel(orderStatus, order.deliveryMethod)}
             </Badge>
           </div>
@@ -482,8 +482,8 @@ export default function Orders() {
             <div className="flex justify-between text-sm">
               <span className="text-muted-foreground">Payment:</span>
               <Badge 
-                variant="secondary"
-                className={`h-5 gap-1 ${getPaymentStatusColor(paymentStatus)}`}
+                variant="outline"
+                className={`h-5 gap-1 border-transparent bg-transparent ${getPaymentStatusColor(paymentStatus)}`}
                 data-testid={`badge-payment-status-${order.id}`}
               >
                 {getPaymentStatusIcon(paymentStatus)}

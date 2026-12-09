@@ -381,13 +381,13 @@ export default function AdminPlatformEarnings() {
   const getStatusBadge = (status?: string | null) => {
     const normalizedStatus = String(status || "").toLowerCase();
     if (["completed", "success", "paid"].includes(normalizedStatus)) {
-      return <Badge className="border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-400/30 dark:bg-emerald-500/15 dark:text-emerald-200">Success</Badge>;
+      return <Badge variant="outline" className="border-transparent bg-transparent text-emerald-700 dark:text-emerald-300">Success</Badge>;
     }
     if (normalizedStatus === "pending") {
-      return <Badge className="border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-400/30 dark:bg-amber-500/15 dark:text-amber-200">Pending</Badge>;
+      return <Badge variant="outline" className="border-transparent bg-transparent text-amber-700 dark:text-amber-300">Pending</Badge>;
     }
     if (normalizedStatus === "failed") {
-      return <Badge className="border-red-200 bg-red-50 text-red-700 dark:border-red-400/30 dark:bg-red-500/15 dark:text-red-200">Failed</Badge>;
+      return <Badge variant="outline" className="border-transparent bg-transparent text-red-700 dark:text-red-300">Failed</Badge>;
     }
     return <Badge variant="outline">{status || "Unknown"}</Badge>;
   };

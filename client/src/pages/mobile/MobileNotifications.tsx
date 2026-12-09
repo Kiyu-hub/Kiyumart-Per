@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useLocation } from "wouter";
 import { useHaptic } from "@/hooks/useHaptic";
 import { useAuth } from "@/lib/auth";
@@ -9,6 +9,28 @@ const F      = '-apple-system,"SF Pro Text","SF Pro",system-ui,sans-serif';
 const TEAL   = '#009688';
 const DELETE_CLR = '#EF4444';
 const READ_CLR   = '#3B82F6';
+const IMPORTANT_NOTIFICATION_TERMS = /(?:\b\d+(?:\.\d+)?%\s*(?:off|discount)\b|\b\d+\s+(?:friends?|days?|hours?|minutes?|items?|orders?)\b|\b(?:approved|accepted|confirmed|completed|delivered|received|ready|available|paid|success|successful|reward|referral|discount|pending|awaiting|action required|required|failed|cancelled|canceled|rejected|declined|unavailable|expired|overdue|error)\b)/gi;
+
+function highlightNotificationMessage(message: string, isDark: boolean): ReactNode {
+  const pattern = new RegExp(IMPORTANT_NOTIFICATION_TERMS.source, 'gi');
+  const parts: ReactNode[] = [];
+  let cursor = 0;
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(message)) !== null) {
+    if (match.index > cursor) parts.push(message.slice(cursor, match.index));
+    const term = match[0];
+    const normalized = term.toLowerCase();
+    const color = /\b(failed|cancelled|canceled|rejected|declined|unavailable|expired|overdue|error)\b/.test(normalized)
+      ? (isDark ? '#FF8A80' : '#B42318')
+      : /\b(pending|awaiting|required|action required)\b/.test(normalized)
+        ? (isDark ? '#FFD166' : '#946200')
+        : (isDark ? '#4DB6AC' : TEAL);
+    parts.push(<strong key={`${match.index}-${term}`} style={{ color, fontWeight: 700 }}>{term}</strong>);
+    cursor = match.index + term.length;
+  }
+  if (cursor < message.length) parts.push(message.slice(cursor));
+  return parts;
+}
 
 function useTheme() {
   const [isDark, setIsDark] = useState(() => {
@@ -216,23 +238,23 @@ function NotifDetailModal({ notif, isDark, userRole, onClose, onMarkRead, onDele
     <div onClick={onClose} style={{
       position: 'fixed', inset: 0, zIndex: 999,
       background: 'rgba(0,0,0,0.62)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)',
-      display: 'flex', alignItems: 'flex-end', justifyContent: 'center',
-      padding: '0 12px env(safe-area-inset-bottom, 0px)', fontFamily: F,
+      display: 'flex', alignItems: 'center', justifyContent: 'center',
+      padding: 'calc(16px + env(safe-area-inset-top, 0px)) 12px calc(16px + env(safe-area-inset-bottom, 0px))', fontFamily: F,
     }}>
-      <div onClick={e => e.stopPropagation()} style={{
+      <div role="dialog" aria-modal="true" aria-labelledby="notification-detail-title" onClick={e => e.stopPropagation()} style={{
         width: '100%', maxWidth: 560, maxHeight: '85dvh', overflowY: 'auto', background: card,
-        borderRadius: '24px 24px 0 0', padding: '20px 20px calc(20px + env(safe-area-inset-bottom, 0px))', boxShadow: '0 24px 64px rgba(0,0,0,0.45)',
+        borderRadius: 24, padding: 20, boxShadow: '0 24px 64px rgba(0,0,0,0.45)',
       }}>
         <div style={{ width: 40, height: 4, borderRadius: 4, background: muted, opacity: 0.45, margin: '0 auto 18px' }} />
         <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 12 }}>
-          <span style={{ fontSize: 18, fontWeight: 700, color: TEAL, flex: 1, minWidth: 0, marginRight: 10, lineHeight: 1.35, overflowWrap: 'anywhere' }}>{notif.title}</span>
+          <span id="notification-detail-title" style={{ fontSize: 18, fontWeight: 700, color: TEAL, flex: 1, minWidth: 0, marginRight: 10, lineHeight: 1.35, overflowWrap: 'anywhere' }}>{notif.title}</span>
           <button onClick={onClose} style={{
             width: 36, height: 36, border: 'none', background: 'none', cursor: 'pointer',
             color: muted, display: 'flex', alignItems: 'center', justifyContent: 'center',
             flexShrink: 0, fontSize: 20, lineHeight: 1, WebkitTapHighlightColor: 'transparent',
-          }}>×</button>
+          }} aria-label="Close notification">×</button>
         </div>
-        <p style={{ fontSize: 15, color: txt, lineHeight: 1.65, margin: '0 0 12px', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{notif.message}</p>
+        <p style={{ fontSize: 15, color: txt, lineHeight: 1.65, margin: '0 0 12px', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{highlightNotificationMessage(notif.message, isDark)}</p>
         <div style={{ fontSize: 12, color: muted, marginBottom: 18 }}>{formatTimestamp(notif.createdAt)}</div>
         <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
           <div style={{ display: 'flex', gap: 8, flex: '1 1 180px' }}>
@@ -591,7 +613,7 @@ export function MobileNotifications({
                       : <span style={{ width: 42, height: 42, display: 'grid', placeItems: 'center', flexShrink: 0, color: n.isRead ? c.soft : SUB_TEAL }}><I size={22} strokeWidth={1.75} aria-hidden="true" /></span>}
                     <span style={{ flex: 1, minWidth: 0 }}>
                       <span style={{ display: 'block', fontSize: 15, fontWeight: n.isRead ? 600 : 700, lineHeight: 1.4, overflowWrap: 'anywhere' }}>{n.title}</span>
-                      {n.message && <span style={{ display: '-webkit-box', fontSize: 14, color: n.isRead ? c.soft : c.ink, marginTop: 6, lineHeight: 1.5, WebkitLineClamp: 4, WebkitBoxOrient: 'vertical', overflow: 'hidden', overflowWrap: 'anywhere' }}>{n.message}</span>}
+                      {n.message && <span style={{ display: '-webkit-box', fontSize: 14, color: n.isRead ? c.soft : c.ink, marginTop: 6, lineHeight: 1.5, WebkitLineClamp: 4, WebkitBoxOrient: 'vertical', overflow: 'hidden', overflowWrap: 'anywhere' }}>{highlightNotificationMessage(n.message, isDark)}</span>}
                       <span style={{ display: 'block', fontSize: 12, color: n.isRead ? c.faint : SUB_TEAL, fontWeight: n.isRead ? 500 : 700, marginTop: 8 }}>{timeAgo(n.createdAt)}</span>
                     </span>
                     {!n.isRead && <span aria-label="Unread" style={{ width: 8, height: 8, borderRadius: 5, background: SUB_TEAL, flexShrink: 0, marginTop: 5 }} />}

@@ -24658,7 +24658,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.post("/api/support/conversations/:id/messages", requireAuth, requireRoleFeature("support.manage"), async (req: AuthRequest, res) => {
+  app.post("/api/support/conversations/:id/messages", requireAuth, requireRoleFeature("support.view"), requireRoleFeatureIfRole(["agent", "admin"], "support.manage"), async (req: AuthRequest, res) => {
     try {
       const { id } = req.params;
       const { message } = req.body;

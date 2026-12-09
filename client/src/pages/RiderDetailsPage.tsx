@@ -168,10 +168,10 @@ const moneyValue = (value: unknown) => Number.parseFloat(String(value ?? "0")) |
 
 const statusTone = (status?: string | null) => {
   const normalized = String(status || "").toLowerCase();
-  if (["completed", "approved", "active", "delivered", "online"].includes(normalized)) return "default";
-  if (["pending", "processing", "pending_approval", "approved"].includes(normalized)) return "secondary";
-  if (["cancelled", "rejected", "failed", "inactive", "offline"].includes(normalized)) return "destructive";
-  return "outline";
+  if (["completed", "approved", "active", "delivered", "online"].includes(normalized)) return "text-green-700 dark:text-green-400";
+  if (["pending", "processing", "pending_approval"].includes(normalized)) return "text-amber-700 dark:text-amber-400";
+  if (["cancelled", "rejected", "failed", "inactive", "offline"].includes(normalized)) return "text-red-700 dark:text-red-400";
+  return "text-muted-foreground";
 };
 
 export default function RiderDetailsPage() {
@@ -333,7 +333,7 @@ export default function RiderDetailsPage() {
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
                           <p className="font-medium">{item.title}</p>
-                          <Badge variant={statusTone(item.status) as any}>{item.status}</Badge>
+                          <Badge variant="outline" className={`border-transparent bg-transparent ${statusTone(item.status)}`}>{item.status}</Badge>
                         </div>
                         <p className="mt-1 text-sm text-muted-foreground">{item.description}</p>
                         <p className="mt-2 text-xs text-muted-foreground">{formatDateTime(item.at)}</p>
@@ -355,7 +355,7 @@ export default function RiderDetailsPage() {
                       <p className="text-sm text-muted-foreground">{delivery.seller?.name || "Seller"} to {delivery.buyer?.name || "Buyer"}</p>
                     </div>
                     <div className="flex flex-wrap gap-2">
-                      <Badge variant={statusTone(delivery.status) as any}>{delivery.status}</Badge>
+                      <Badge variant="outline" className={`border-transparent bg-transparent ${statusTone(delivery.status)}`}>{delivery.status}</Badge>
                       <Badge variant="outline">{delivery.deliveryMethod || "delivery"}</Badge>
                     </div>
                   </div>
@@ -421,7 +421,7 @@ export default function RiderDetailsPage() {
                   <div key={payout.id} className="rounded-xl border p-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <p className="font-medium">{payout.id}</p>
-                      <Badge variant={statusTone(payout.status) as any}>{payout.status}</Badge>
+                      <Badge variant="outline" className={`border-transparent bg-transparent ${statusTone(payout.status)}`}>{payout.status}</Badge>
                     </div>
                     <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-4 text-sm">
                       <div><p className="text-muted-foreground">Amount</p><p className="font-medium">{formatPrice(moneyValue(payout.amount))}</p></div>

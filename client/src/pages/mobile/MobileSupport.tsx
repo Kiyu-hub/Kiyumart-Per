@@ -93,23 +93,8 @@ export function MobileSupport({ conversations, isLoading, hasOpenTicket, isCreat
   return (
     <SubpageShell title="Support" isDark={isDark} testId="mobile-support">
       <main style={{ width: "100%", maxWidth: 600, margin: "0 auto" }}>
-        <div style={{ padding: "18px 20px 0" }}>
-          <div style={{ padding: 20, border: `1px solid ${c.line}`, borderRadius: 20, background: c.fieldRO }}>
-            <div style={{ display: "flex", alignItems: "flex-start", gap: 14 }}>
-              <MessageSquare size={24} strokeWidth={1.8} color={c.link} aria-hidden="true" style={{ flexShrink: 0, marginTop: 2 }} />
-              <div style={{ minWidth: 0 }}>
-                <div style={{ fontSize: 20, fontWeight: 750 }}>How can we help?</div>
-                <div style={{ fontSize: 14, color: c.soft, marginTop: 5, lineHeight: 1.55 }}>Get help with an order, delivery or account. Keep every reply together in one secure conversation.</div>
-              </div>
-            </div>
-            <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 16, paddingTop: 13, borderTop: `1px solid ${c.line}`, fontSize: 13, color: c.soft, lineHeight: 1.4 }}>
-              <span style={{ width: 7, height: 7, borderRadius: 4, background: c.link, flexShrink: 0 }} />
-              Secure support, available right here
-            </div>
-          </div>
-        </div>
         <div style={{ maxWidth: 552, margin: "0 auto" }}>
-          <div style={{ padding: "22px 20px 10px", display: "flex", alignItems: "baseline", justifyContent: "space-between" }}>
+          <div style={{ padding: "16px 20px 10px", display: "flex", alignItems: "baseline", justifyContent: "space-between" }}>
             <div style={{ fontSize: 17, fontWeight: 700 }}>Your tickets</div>
             <div style={{ fontSize: 12, color: c.faint }}>{conversations.length} {conversations.length === 1 ? "ticket" : "tickets"}</div>
           </div>

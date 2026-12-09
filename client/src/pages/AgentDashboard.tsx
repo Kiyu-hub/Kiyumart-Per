@@ -47,9 +47,9 @@ function badgeVariant(status: Conversation["status"]): "default" | "secondary" |
 }
 
 function statusColor(status: Conversation["status"]) {
-  if (status === "resolved") return "bg-emerald-500/15 text-emerald-700 border-emerald-200 dark:text-emerald-300 dark:border-emerald-500/30";
-  if (status === "assigned") return "bg-blue-500/15 text-blue-700 border-blue-200 dark:text-blue-300 dark:border-blue-500/30";
-  return "bg-amber-500/15 text-amber-700 border-amber-200 dark:text-amber-300 dark:border-amber-500/30";
+  if (status === "resolved") return "border-transparent bg-transparent text-emerald-700 dark:text-emerald-300";
+  if (status === "assigned") return "border-transparent bg-transparent text-blue-700 dark:text-blue-300";
+  return "border-transparent bg-transparent text-amber-700 dark:text-amber-300";
 }
 
 function isUrgent(conv: Conversation): boolean {
@@ -458,7 +458,7 @@ export default function AgentDashboard() {
                       </div>
 
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <Badge className={`text-xs border ${statusColor(ticket.status)}`} variant="outline">
+                        <Badge className={`text-xs ${statusColor(ticket.status)}`} variant="outline">
                           {ticket.status}
                         </Badge>
                         {ticket.agentId === user?.id && (

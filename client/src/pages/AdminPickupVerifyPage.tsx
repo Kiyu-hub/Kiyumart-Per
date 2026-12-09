@@ -28,9 +28,9 @@ type OrderLookup = {
 };
 
 const statusColor = (s: string) => {
-  if (s === "ready") return "bg-green-100 text-green-700 border-green-200";
-  if (s === "completed") return "bg-blue-100 text-blue-700 border-blue-200";
-  return "bg-yellow-100 text-yellow-700 border-yellow-200";
+  if (s === "ready") return "text-green-700 dark:text-green-400";
+  if (s === "completed") return "text-blue-700 dark:text-blue-400";
+  return "text-amber-700 dark:text-amber-400";
 };
 
 export default function AdminPickupVerifyPage() {
@@ -237,7 +237,7 @@ export default function AdminPickupVerifyPage() {
                       {order.storeName && <p className="text-muted-foreground">{order.storeName}</p>}
                     </div>
                     <div className="text-right shrink-0 space-y-1">
-                      <Badge className={`text-xs ${statusColor(order.status)}`}>
+                      <Badge variant="outline" className={`border-transparent bg-transparent text-xs ${statusColor(order.status)}`}>
                         {order.status === "completed" ? "Already Verified" : order.status.replace(/_/g, " ")}
                       </Badge>
                       <p className="font-bold">GHS {Number(order.total || 0).toFixed(2)}</p>
@@ -277,7 +277,7 @@ export default function AdminPickupVerifyPage() {
                     {foundOrder.zoneName && <p className="text-muted-foreground">Station: {foundOrder.zoneName}</p>}
                   </div>
                   <div className="text-right">
-                    <Badge className={`mb-1 text-xs ${statusColor(foundOrder.status)}`}>
+                    <Badge variant="outline" className={`mb-1 border-transparent bg-transparent text-xs ${statusColor(foundOrder.status)}`}>
                       {foundOrder.status === "completed" ? "Already Verified" : foundOrder.status.replace(/_/g, " ")}
                     </Badge>
                     <p className="font-bold">GHS {Number(foundOrder.total || 0).toFixed(2)}</p>

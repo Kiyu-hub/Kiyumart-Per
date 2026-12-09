@@ -901,23 +901,23 @@ export default function CustomerSupport() {
 
   const getStatusColor = (status: string) => {
     switch (status) {
-      case "open": return "bg-yellow-500";
-      case "assigned": return "bg-blue-500";
-      case "resolved": return "bg-green-500";
-      default: return "bg-gray-500";
+      case "open": return "text-yellow-700 dark:text-yellow-400";
+      case "assigned": return "text-blue-700 dark:text-blue-400";
+      case "resolved": return "text-green-700 dark:text-green-400";
+      default: return "text-gray-700 dark:text-gray-300";
     }
   };
 
   const getStatusBadgeClass = (status: string) => {
     switch (status) {
       case "open":
-        return "inline-flex min-w-[96px] justify-center rounded-full border border-yellow-500/30 bg-yellow-500 px-3 py-1 text-xs font-semibold text-white shadow-sm";
+        return "inline-flex min-w-[96px] justify-center rounded-full border border-transparent bg-transparent px-3 py-1 text-xs font-semibold text-yellow-700 dark:text-yellow-400";
       case "assigned":
-        return "inline-flex min-w-[96px] justify-center rounded-full border border-blue-500/30 bg-blue-600 px-3 py-1 text-xs font-semibold text-white shadow-sm";
+        return "inline-flex min-w-[96px] justify-center rounded-full border border-transparent bg-transparent px-3 py-1 text-xs font-semibold text-blue-700 dark:text-blue-400";
       case "resolved":
-        return "inline-flex min-w-[96px] justify-center rounded-full border border-emerald-500/30 bg-emerald-600 px-3 py-1 text-xs font-semibold text-white shadow-sm";
+        return "inline-flex min-w-[96px] justify-center rounded-full border border-transparent bg-transparent px-3 py-1 text-xs font-semibold text-green-700 dark:text-green-400";
       default:
-        return "inline-flex min-w-[96px] justify-center rounded-full border border-gray-500/30 bg-gray-500 px-3 py-1 text-xs font-semibold text-white shadow-sm";
+        return "inline-flex min-w-[96px] justify-center rounded-full border border-transparent bg-transparent px-3 py-1 text-xs font-semibold text-gray-700 dark:text-gray-300";
     }
   };
 
@@ -1007,7 +1007,7 @@ export default function CustomerSupport() {
                     <div className="space-y-2">
                       <div className="flex flex-wrap items-center gap-2">
                         <Badge className="bg-emerald-600 text-white">Appeal Submitted</Badge>
-                        <Badge className={`${getStatusColor(appealConversation?.status || "open")} text-white`}>
+                        <Badge variant="outline" className={`border-transparent bg-transparent ${getStatusColor(appealConversation?.status || "open")}`}>
                           {getStatusLabel(appealConversation?.status || "open")}
                         </Badge>
                       </div>
@@ -1028,7 +1028,7 @@ export default function CustomerSupport() {
                     <div className="space-y-2">
                       <div className="flex flex-wrap items-center gap-2">
                         <Badge className="bg-green-600 text-white">Appeal Response</Badge>
-                        <Badge className={`${getStatusColor(appealConversation?.status || "resolved")} text-white`}>
+                        <Badge variant="outline" className={`border-transparent bg-transparent ${getStatusColor(appealConversation?.status || "resolved")}`}>
                           {getStatusLabel(appealConversation?.status || "resolved")}
                         </Badge>
                       </div>
@@ -1332,7 +1332,12 @@ export default function CustomerSupport() {
                   <Ico d={MI.paperclip} size={21} color={sellerPalette().soft} />
                 </button>
               }
-              whenEmpty={<VoiceRecorderControls onSendAudio={handleSendAudio} disabled={uploadingAttachment || sendMessageMutation.isPending} />}
+              whenEmpty={
+                <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                  <span style={{ fontSize: 12, color: sellerPalette().soft, whiteSpace: "nowrap" }}>Voice note</span>
+                  <VoiceRecorderControls onSendAudio={handleSendAudio} disabled={uploadingAttachment || sendMessageMutation.isPending} />
+                </div>
+              }
             />
           </>
         ) : (

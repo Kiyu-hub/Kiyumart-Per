@@ -38,9 +38,9 @@ const statusLabel = (s: string) => {
 };
 
 const statusColor = (s: string) => {
-  if (s === "ready") return "bg-green-100 text-green-700 border-green-200";
-  if (s === "completed") return "bg-blue-100 text-blue-700 border-blue-200";
-  return "bg-yellow-100 text-yellow-700 border-yellow-200";
+  if (s === "ready") return "text-green-700 dark:text-green-400";
+  if (s === "completed") return "text-blue-700 dark:text-blue-400";
+  return "text-amber-700 dark:text-amber-400";
 };
 
 export default function PickupAgentVerifyPage() {
@@ -195,7 +195,7 @@ export default function PickupAgentVerifyPage() {
                           </p>
                         </div>
                         <div className="flex-shrink-0 text-right">
-                          <Badge className={`text-xs ${statusColor(order.status)}`}>{statusLabel(order.status)}</Badge>
+                          <Badge variant="outline" className={`border-transparent bg-transparent text-xs ${statusColor(order.status)}`}>{statusLabel(order.status)}</Badge>
                           <p className="mt-1 text-xs font-semibold">GHS {Number(order.total || 0).toFixed(2)}</p>
                         </div>
                       </div>

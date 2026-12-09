@@ -93,12 +93,12 @@ interface RiderPayout {
 type FilterTab = "all" | "pending" | "completed" | "failed";
 
 const statusColors: Record<string, string> = {
-  pending_approval: "bg-yellow-100 text-yellow-800 border-yellow-200",
-  approved: "bg-blue-100 text-blue-800 border-blue-200",
-  processing: "bg-blue-100 text-blue-800 border-blue-200",
-  completed: "bg-green-100 text-green-800 border-green-200",
-  failed: "bg-red-100 text-red-800 border-red-200",
-  rejected: "bg-red-100 text-red-800 border-red-200",
+  pending_approval: "text-yellow-700 dark:text-yellow-400",
+  approved: "text-blue-700 dark:text-blue-400",
+  processing: "text-blue-700 dark:text-blue-400",
+  completed: "text-green-700 dark:text-green-400",
+  failed: "text-red-700 dark:text-red-400",
+  rejected: "text-red-700 dark:text-red-400",
 };
 
 const statusIcons: Record<string, React.ReactNode> = {
@@ -342,8 +342,8 @@ export default function AdminRiderPayouts() {
                 <Badge 
                   variant="outline"
                   className={selectedRider.isActive 
-                    ? "bg-green-50 text-green-700 border-green-200" 
-                    : "bg-gray-50 text-gray-700 border-gray-200"
+                    ? "border-transparent bg-transparent text-green-700 dark:text-green-400"
+                    : "border-transparent bg-transparent text-gray-700 dark:text-gray-300"
                   }
                 >
                   {selectedRider.isActive ? "Active" : "Inactive"}
@@ -436,7 +436,7 @@ export default function AdminRiderPayouts() {
                         <TableCell>
                           <Badge 
                             variant="outline" 
-                            className={`${statusColors[payout.status]} gap-1`}
+                            className={`border-transparent bg-transparent ${statusColors[payout.status]} gap-1`}
                           >
                             {statusIcons[payout.status]}
                             <span className="capitalize">{payout.status.replace('_', ' ')}</span>
@@ -753,8 +753,8 @@ export default function AdminRiderPayouts() {
                         <Badge 
                           variant="outline"
                           className={rider.isActive 
-                            ? "bg-green-50 text-green-700 border-green-200" 
-                            : "bg-gray-50 text-gray-700 border-gray-200"
+                            ? "border-transparent bg-transparent text-green-700 dark:text-green-400"
+                            : "border-transparent bg-transparent text-gray-700 dark:text-gray-300"
                           }
                         >
                           {rider.isActive ? "Active" : "Inactive"}

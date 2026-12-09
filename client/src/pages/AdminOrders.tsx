@@ -290,6 +290,25 @@ const getStatusOptionLabel = (status?: string) => {
   }
 };
 
+const getStatusTextColor = (status: string) => {
+  switch(status.toLowerCase()) {
+    case "pending": return "text-yellow-700 dark:text-yellow-400";
+    case "confirmed":
+    case "processing": return "text-blue-700 dark:text-blue-400";
+    case "packaged":
+    case "ready": return "text-indigo-700 dark:text-indigo-400";
+    case "external_dispatch_arranged": return "text-cyan-700 dark:text-cyan-400";
+    case "assigned": return "text-violet-700 dark:text-violet-400";
+    case "picked_up": return "text-purple-700 dark:text-purple-400";
+    case "in_transit": return "text-amber-700 dark:text-amber-400";
+    case "en_route": return "text-orange-700 dark:text-orange-400";
+    case "delivered":
+    case "completed": return "text-green-700 dark:text-green-400";
+    case "cancelled": return "text-red-700 dark:text-red-400";
+    default: return "text-gray-700 dark:text-gray-300";
+  }
+};
+
 function ViewOrderDialog({ 
   orderId, 
   open, 
@@ -580,7 +599,7 @@ function ViewOrderDialog({
                 {(() => {
                   const paymentStatusLabel = normalizePaymentStatus(orderDetails.paymentStatus);
                   return (
-                    <Badge className={paymentStatusLabel === "paid" ? "bg-green-500" : "bg-yellow-500"}>
+                    <Badge variant="outline" className={paymentStatusLabel === "paid" ? "border-transparent bg-transparent text-green-700 dark:text-green-400" : "border-transparent bg-transparent text-amber-700 dark:text-amber-400"}>
                       {paymentStatusLabel}
                     </Badge>
                   );
@@ -1732,15 +1751,15 @@ function OrdersList({
               )}
             </div>
             <div className="flex items-center gap-2 flex-wrap">
-                <Badge className={getStatusColor(cardStatus)} data-testid={`badge-status-${order.id}`} variant="secondary">
+                <Badge variant="outline" className={`border-transparent bg-transparent ${getStatusTextColor(cardStatus)}`} data-testid={`badge-status-${order.id}`}>
                  {displayStatusLabel(cardStatus, order.deliveryMethod)}
                 </Badge>
               {(() => {
                 const paymentStatusLabel = getPaymentLabel(order.paymentStatus);
                 return (
                   <Badge
-                    variant={paymentStatusLabel === "paid" ? "default" : "outline"}
-                    className={paymentStatusLabel === "paid" ? "bg-green-600 text-white" : ""}
+                    variant="outline"
+                    className={paymentStatusLabel === "paid" ? "border-transparent bg-transparent text-green-700 dark:text-green-400" : "border-transparent bg-transparent text-amber-700 dark:text-amber-400"}
                   >
                     {paymentStatusLabel}
                   </Badge>

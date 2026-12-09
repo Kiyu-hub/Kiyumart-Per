@@ -83,30 +83,30 @@ function getStatusColor(status: string) {
   switch (status) {
     case "pending":
     case "created":
-      return "bg-yellow-500 text-white";
+      return "text-yellow-700 dark:text-yellow-400";
     case "processing":
     case "packaged":
     case "ready":
     case "searching_rider":
-      return "bg-blue-500 text-white";
+      return "text-blue-700 dark:text-blue-400";
     case "assigned":
     case "rider_arrived":
-      return "bg-indigo-500 text-white";
+      return "text-indigo-700 dark:text-indigo-400";
     case "picked_up":
     case "in_transit":
     case "en_route":
-      return "bg-purple-500 text-white";
+      return "text-purple-700 dark:text-purple-400";
     case "external_dispatch_arranged":
-      return "bg-orange-500 text-white";
+      return "text-orange-700 dark:text-orange-400";
     case "delivered":
     case "completed":
-      return "bg-green-600 text-white";
+      return "text-green-700 dark:text-green-400";
     case "cancelled":
-      return "bg-red-500 text-white";
+      return "text-red-700 dark:text-red-400";
     case "disputed":
-      return "bg-rose-500 text-white";
+      return "text-rose-700 dark:text-rose-400";
     default:
-      return "bg-gray-500 text-white";
+      return "text-gray-700 dark:text-gray-300";
   }
 }
 
@@ -276,7 +276,8 @@ export default function BuyerOrders() {
               </div>
             </div>
             <Badge
-              className={`${getStatusColor(rawStatus)} shrink-0 text-xs`}
+              variant="outline"
+              className={`border-transparent bg-transparent ${getStatusColor(rawStatus)} shrink-0 text-xs`}
               data-testid={`badge-status-${order.id}`}
             >
               {getStatusLabel(rawStatus, order.deliveryMethod, isExternal)}

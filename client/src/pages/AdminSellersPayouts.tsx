@@ -111,11 +111,11 @@ function CollapsibleDashboardNote({
 }
 
 const statusTone: Record<Payout["status"] | "audit_required", string> = {
-  pending: "border-amber-400/30 bg-amber-500/15 text-amber-200",
-  processing: "border-sky-400/30 bg-sky-500/15 text-sky-200",
-  completed: "border-emerald-400/30 bg-emerald-500/15 text-emerald-200",
-  failed: "border-red-400/30 bg-red-500/15 text-red-200",
-  audit_required: "border-red-400/30 bg-red-500/15 text-red-200",
+  pending: "text-amber-700 dark:text-amber-300",
+  processing: "text-sky-700 dark:text-sky-300",
+  completed: "text-emerald-700 dark:text-emerald-300",
+  failed: "text-red-700 dark:text-red-300",
+  audit_required: "text-red-700 dark:text-red-300",
 };
 
 export default function AdminSellersPayouts() {
@@ -597,7 +597,7 @@ export default function AdminSellersPayouts() {
                         <ShieldCheck className="mr-1 h-3.5 w-3.5" />
                         Seller Finance Profile
                       </Badge>
-                      <Badge className={selectedSeller.isApproved ? "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-300/40 dark:bg-emerald-500/15 dark:text-emerald-50" : "border-slate-200 bg-slate-100 text-slate-700 dark:border-slate-300/40 dark:bg-slate-500/20 dark:text-slate-50"}>
+                      <Badge variant="outline" className={selectedSeller.isApproved ? "border-transparent bg-transparent text-emerald-700 dark:text-emerald-300" : "border-transparent bg-transparent text-slate-700 dark:text-slate-300"}>
                         {selectedSeller.isApproved ? "Approved Seller" : "Pending Approval"}
                       </Badge>
                     </div>
@@ -679,7 +679,7 @@ export default function AdminSellersPayouts() {
                             <p className="text-sm text-muted-foreground">Payout ID</p>
                             <p className="font-medium">{payout.id}</p>
                           </div>
-                          <Badge className={statusTone[getPayoutDisplayStatus(payout)]}>
+                          <Badge variant="outline" className={`border-transparent bg-transparent ${statusTone[getPayoutDisplayStatus(payout)]}`}>
                             {getPayoutDisplayStatus(payout) === "processing" ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : getPayoutDisplayStatus(payout) === "completed" ? <CheckCircle className="mr-1 h-3.5 w-3.5" /> : getPayoutDisplayStatus(payout) === "failed" || getPayoutDisplayStatus(payout) === "audit_required" ? <XCircle className="mr-1 h-3.5 w-3.5" /> : <Clock className="mr-1 h-3.5 w-3.5" />}
                             {getPayoutDisplayStatus(payout) === "audit_required" ? "Needs Audit" : payout.status}
                           </Badge>
@@ -981,12 +981,12 @@ export default function AdminSellersPayouts() {
                         </div>
 
                         <div className="flex flex-wrap gap-2">
-                          <Badge className={
+                          <Badge variant="outline" className={
                             seller.isApproved
                               ? seller.hasPayoutSetup === false
-                                ? "border-amber-400/30 bg-amber-500/15 text-amber-700 dark:text-amber-200"
-                                : "border-emerald-400/30 bg-emerald-500/15 text-emerald-700 dark:text-emerald-200"
-                              : "border-slate-300/30 bg-slate-500/10 text-slate-600 dark:text-slate-200"
+                                ? "border-transparent bg-transparent text-amber-700 dark:text-amber-300"
+                                : "border-transparent bg-transparent text-emerald-700 dark:text-emerald-300"
+                              : "border-transparent bg-transparent text-slate-600 dark:text-slate-300"
                           }>
                             {seller.isApproved ? (seller.hasPayoutSetup === false ? "Awaiting Setup" : "Approved") : "Pending"}
                           </Badge>
@@ -1070,12 +1070,12 @@ export default function AdminSellersPayouts() {
                           </div>
                         </TableCell>
                         <TableCell>
-                          <Badge className={
+                          <Badge variant="outline" className={
                             seller.isApproved
                               ? seller.hasPayoutSetup === false
-                                ? "border-amber-400/30 bg-amber-500/15 text-amber-700 dark:text-amber-200"
-                                : "border-emerald-400/30 bg-emerald-500/15 text-emerald-700 dark:text-emerald-200"
-                              : "border-slate-300/30 bg-slate-500/10 text-slate-600 dark:text-slate-200"
+                                ? "border-transparent bg-transparent text-amber-700 dark:text-amber-300"
+                                : "border-transparent bg-transparent text-emerald-700 dark:text-emerald-300"
+                              : "border-transparent bg-transparent text-slate-600 dark:text-slate-300"
                           }>
                             {seller.isApproved ? (seller.hasPayoutSetup === false ? "Awaiting Setup" : "Approved") : "Pending"}
                           </Badge>

@@ -1,17 +1,16 @@
 import { createPortal } from "react-dom";
 import * as React from "react";
 import { Loader2, RefreshCw } from "lucide-react";
-import { hardRefresh } from "@/lib/staleChunkReload";
+import { applyAvailableServiceWorkerUpdate } from "@/serviceWorkerRegistration";
 
 /**
- * "Update available" pop-up. Update now does a real hard refresh (new service
- * worker takes over, old caches cleared, page reloaded), so the app is always
- * current after tapping it. Sized for phones (above the bottom tab bar, safe
- * area aware) and centred on larger screens.
+ * The waiting service worker contains the latest release, so applying it once
+ * replaces any number of releases missed while this device was offline.
  */
 export default function PWAUpdateNotifier() {
   const [visible, setVisible] = React.useState(false);
   const [updating, setUpdating] = React.useState(false);
+  const [updateError, setUpdateError] = React.useState("");
   const shownRef = React.useRef(false);
 
   React.useEffect(() => {
@@ -51,10 +50,17 @@ export default function PWAUpdateNotifier() {
 
   if (!visible) return null;
 
-  const onUpdate = () => {
+  const onUpdate = async () => {
     if (updating) return;
     setUpdating(true);
-    hardRefresh();
+    setUpdateError("");
+    try {
+      await applyAvailableServiceWorkerUpdate();
+    } catch (error) {
+      console.error("Failed to apply the app update:", error);
+      setUpdateError("Update failed. Check your connection and try again.");
+      setUpdating(false);
+    }
   };
 
   return createPortal(
@@ -72,9 +78,10 @@ export default function PWAUpdateNotifier() {
           <RefreshCw className="mt-0.5 h-5 w-5 shrink-0 text-primary" strokeWidth={1.75} aria-hidden />
           <div className="min-w-0 flex-1">
             <p id="app-update-title" className="text-[15px] font-semibold text-foreground">Update available</p>
-            <p className="mt-0.5 text-sm text-muted-foreground">A new version of KiyuMart is ready.</p>
+            <p className="mt-0.5 text-sm text-muted-foreground">Install the latest version, including updates released since your last visit.</p>
           </div>
         </div>
+        {updateError && <p role="alert" className="mt-2 text-sm text-destructive">{updateError}</p>}
         <div className="mt-3 flex gap-2">
           <button
             type="button"

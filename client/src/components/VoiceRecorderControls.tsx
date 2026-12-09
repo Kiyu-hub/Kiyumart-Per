@@ -27,6 +27,7 @@ export default function VoiceRecorderControls({ onSendAudio, disabled = false }:
           variant="outline"
           onClick={recorder.start}
           disabled={disabled || recorder.isProcessing}
+          aria-label="Record a voice note"
           title="Record voice note"
         >
           <Mic className="h-4 w-4" />
@@ -52,6 +53,7 @@ export default function VoiceRecorderControls({ onSendAudio, disabled = false }:
         variant="ghost"
         onClick={recorder.cancel}
         disabled={disabled || recorder.isProcessing}
+        aria-label="Discard voice note"
         title="Delete recording"
       >
         <Trash2 className="h-4 w-4 text-destructive" />
@@ -62,6 +64,7 @@ export default function VoiceRecorderControls({ onSendAudio, disabled = false }:
         variant="ghost"
         onClick={recorder.isPaused ? recorder.resume : recorder.pause}
         disabled={disabled || recorder.isProcessing}
+        aria-label={recorder.isPaused ? "Resume voice note" : "Pause voice note"}
         title={recorder.isPaused ? "Resume recording" : "Pause recording"}
       >
         {recorder.isPaused ? <Play className="h-4 w-4" /> : <Pause className="h-4 w-4" />}
@@ -72,6 +75,7 @@ export default function VoiceRecorderControls({ onSendAudio, disabled = false }:
         size="icon"
         onClick={recorder.stop}
         disabled={disabled || recorder.isProcessing}
+        aria-label="Send voice note"
         title="Send voice note"
       >
         <Send className="h-4 w-4" />

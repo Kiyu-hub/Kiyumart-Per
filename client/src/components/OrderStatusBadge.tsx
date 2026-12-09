@@ -45,56 +45,47 @@ const statusConfig = {
   pending: {
     label: "Order placed",
     icon: Clock,
-    variant: "secondary" as const,
-    className: "bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300",
+    className: "text-gray-700 dark:text-gray-300",
   },
   processing: {
     label: "Preparing Delivery",
     icon: Package,
-    variant: "secondary" as const,
-    className: "bg-blue-100 text-blue-700 dark:bg-blue-900 dark:text-blue-300",
+    className: "text-blue-700 dark:text-blue-300",
   },
   packaged: {
     label: "Packaged",
     icon: Package,
-    variant: "secondary" as const,
-    className: "bg-amber-100 text-amber-700 dark:bg-amber-900 dark:text-amber-300",
+    className: "text-amber-700 dark:text-amber-300",
   },
   en_route: {
     label: "On the Way",
     icon: Truck,
-    variant: "secondary" as const,
-    className: "bg-purple-100 text-purple-700 dark:bg-purple-900 dark:text-purple-300",
+    className: "text-purple-700 dark:text-purple-300",
   },
   delivered: {
     label: "Delivered",
     icon: CheckCircle2,
-    variant: "secondary" as const,
-    className: "bg-green-100 text-green-700 dark:bg-green-900 dark:text-green-300",
+    className: "text-green-700 dark:text-green-300",
   },
   completed: {
     label: "Completed",
     icon: CheckCircle2,
-    variant: "secondary" as const,
-    className: "bg-green-100 text-green-700 dark:bg-green-900 dark:text-green-300",
+    className: "text-green-700 dark:text-green-300",
   },
   cancelled: {
     label: "Cancelled",
     icon: XCircle,
-    variant: "destructive" as const,
-    className: "bg-red-100 text-red-700 dark:bg-red-900 dark:text-red-300",
+    className: "text-red-700 dark:text-red-300",
   },
   disputed: {
     label: "Disputed",
     icon: AlertTriangle,
-    variant: "secondary" as const,
-    className: "bg-yellow-100 text-yellow-700 dark:bg-yellow-900 dark:text-yellow-300",
+    className: "text-yellow-700 dark:text-yellow-300",
   },
   ready_for_pickup: {
     label: "Ready for Pickup",
     icon: MapPin,
-    variant: "secondary" as const,
-    className: "bg-emerald-100 text-emerald-700 dark:bg-emerald-900 dark:text-emerald-300",
+    className: "text-emerald-700 dark:text-emerald-300",
   },
 };
 
@@ -119,10 +110,10 @@ export default function OrderStatusBadge({ status, deliveryMethod, className, la
 
   return (
     <Badge
-      variant={config.variant}
+      variant="outline"
       className={cn(
-        "gap-1.5 px-3 py-1",
-        isPaymentStatus ? "border-transparent bg-transparent" : config.className,
+        "gap-1.5 border-transparent bg-transparent px-3 py-1",
+        config.className,
         isPaymentStatus && paymentTextColor,
         className,
       )}

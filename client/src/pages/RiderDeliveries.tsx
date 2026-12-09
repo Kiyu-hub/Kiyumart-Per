@@ -158,15 +158,15 @@ export default function RiderDeliveries() {
 
   const getStatusColor = (status: string) => {
     switch (normalizeStatus(status)) {
-      case "pending": return "bg-yellow-500";
-      case "searching_rider": return "bg-indigo-500";
-      case "assigned": return "bg-blue-500";
-      case "rider_arrived": return "bg-cyan-500";
-      case "picked_up": return "bg-purple-500";
-      case "in_transit": return "bg-orange-500";
-      case "delivered": return "bg-green-500";
-      case "completed": return "bg-emerald-600";
-      default: return "bg-gray-500";
+      case "pending": return "text-yellow-700 dark:text-yellow-400";
+      case "searching_rider": return "text-indigo-700 dark:text-indigo-400";
+      case "assigned": return "text-blue-700 dark:text-blue-400";
+      case "rider_arrived": return "text-cyan-700 dark:text-cyan-400";
+      case "picked_up": return "text-purple-700 dark:text-purple-400";
+      case "in_transit": return "text-orange-700 dark:text-orange-400";
+      case "delivered": return "text-green-700 dark:text-green-400";
+      case "completed": return "text-emerald-700 dark:text-emerald-400";
+      default: return "text-gray-700 dark:text-gray-300";
     }
   };
 
@@ -305,7 +305,7 @@ export default function RiderDeliveries() {
                         Referenced
                       </Badge>
                     )}
-                    <Badge className={`${getStatusColor(delivery.status)} text-white`}>
+                    <Badge variant="outline" className={`border-transparent bg-transparent ${getStatusColor(delivery.status)}`}>
                       {normalizeStatus(delivery.status).replace("_", " ")}
                     </Badge>
                   </div>

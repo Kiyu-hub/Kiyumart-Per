@@ -275,11 +275,11 @@ export default function SellerOrders() {
   const getSellerActionState = (order: Order): { label: string; hint: string; className: string; tone: BadgeTone; action: boolean } => {
     // One set of plain-word steps for seller, buyer and admin (shared/orderSteps.ts).
     const C: Record<BadgeTone, string> = {
-      act: "bg-orange-100 text-orange-900 dark:bg-orange-900/30 dark:text-orange-200",
-      wait: "bg-yellow-100 text-yellow-900 dark:bg-yellow-900/30 dark:text-yellow-200",
-      info: "bg-blue-100 text-blue-900 dark:bg-blue-900/30 dark:text-blue-200",
-      ok: "bg-green-100 text-green-900 dark:bg-green-900/30 dark:text-green-200",
-      no: "bg-red-100 text-red-900 dark:bg-red-900/30 dark:text-red-200",
+      act: "text-orange-700 dark:text-orange-300",
+      wait: "text-yellow-700 dark:text-yellow-300",
+      info: "text-blue-700 dark:text-blue-300",
+      ok: "text-green-700 dark:text-green-300",
+      no: "text-red-700 dark:text-red-300",
     };
     const step = sellerStep(order as any, showInternalRiderFeatures);
     return { ...step, className: C[step.tone] };
@@ -1129,12 +1129,12 @@ export default function SellerOrders() {
 
               <div className="flex flex-wrap items-center gap-2">
                 <Badge
-                  variant={normalizePaymentStatus(orderDetails.paymentStatus) === "paid" ? "default" : "outline"}
-                  className="text-xs"
+                  variant="outline"
+                  className={`border-transparent bg-transparent text-xs ${normalizePaymentStatus(orderDetails.paymentStatus) === "paid" ? "text-green-700 dark:text-green-400" : "text-amber-700 dark:text-amber-400"}`}
                 >
                   {normalizePaymentStatus(orderDetails.paymentStatus) === "paid" ? "Paid" : "Not paid"}
                 </Badge>
-                <Badge className={`text-xs border-0 ${getSellerActionState(orderDetails).className}`}>
+                <Badge variant="outline" className={`border-transparent bg-transparent text-xs ${getSellerActionState(orderDetails).className}`}>
                   {getSellerActionState(orderDetails).label}
                 </Badge>
               </div>
@@ -1530,10 +1530,10 @@ export default function SellerOrders() {
                   )}
                 </div>
                 <div className="flex items-center gap-2 mb-3 flex-wrap">
-                  <Badge variant={paymentStatusLabel === "paid" ? "default" : "outline"} className="text-xs">
+                  <Badge variant="outline" className={`border-transparent bg-transparent text-xs ${paymentStatusLabel === "paid" ? "text-green-700 dark:text-green-400" : "text-amber-700 dark:text-amber-400"}`}>
                     {paymentStatusLabel === "paid" ? "Paid" : "Not paid"}
                   </Badge>
-                  <Badge className={`text-xs border-0 ${sellerState.className}`}>
+                  <Badge variant="outline" className={`border-transparent bg-transparent text-xs ${sellerState.className}`}>
                     {sellerState.label}
                   </Badge>
                 </div>

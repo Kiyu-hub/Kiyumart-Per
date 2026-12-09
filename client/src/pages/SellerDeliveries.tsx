@@ -60,25 +60,25 @@ export default function SellerDeliveries() {
       case "pending":
       case "created":
       case "confirmed":
-        return "bg-yellow-500";
+        return "text-yellow-700 dark:text-yellow-400";
       case "processing":
       case "ready":
       case "searching_rider":
-        return "bg-indigo-500";
+        return "text-indigo-700 dark:text-indigo-400";
       case "assigned":
-        return "bg-blue-500";
+        return "text-blue-700 dark:text-blue-400";
       case "rider_arrived":
-        return "bg-cyan-500";
+        return "text-cyan-700 dark:text-cyan-400";
       case "picked_up":
-        return "bg-purple-500";
+        return "text-purple-700 dark:text-purple-400";
       case "in_transit":
       case "en_route":
-        return "bg-orange-500";
+        return "text-orange-700 dark:text-orange-400";
       case "delivered":
       case "completed":
-        return "bg-green-500";
+        return "text-green-700 dark:text-green-400";
       default:
-        return "bg-gray-500";
+        return "text-gray-700 dark:text-gray-300";
     }
   };
 
@@ -151,7 +151,7 @@ export default function SellerDeliveries() {
                     <div className="flex items-center gap-3 mb-2">
                       <Package className="h-5 w-5 text-muted-foreground" />
                       <p className="font-semibold">Order #{displayOrderNumber(delivery)}</p>
-                      <Badge className={`${getStatusColor(delivery.status)} text-white`}>
+                      <Badge variant="outline" className={`border-transparent bg-transparent ${getStatusColor(delivery.status)}`}>
                         {delivery.status.replace("_", " ")}
                       </Badge>
                     </div>

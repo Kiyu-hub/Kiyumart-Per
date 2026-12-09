@@ -816,10 +816,10 @@ export default function AdminApplications() {
       : "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-200";
     const statusTone =
       status === "pending"
-        ? "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-200"
+        ? "border-transparent bg-transparent text-amber-700 dark:text-amber-300"
         : status === "interview_scheduled"
-          ? "border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-500/20 dark:bg-blue-500/10 dark:text-blue-200"
-          : "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-500/20 dark:bg-rose-500/10 dark:text-rose-200";
+          ? "border-transparent bg-transparent text-blue-700 dark:text-blue-300"
+          : "border-transparent bg-transparent text-rose-700 dark:text-rose-300";
     return (
       <Card className="overflow-hidden border-border/70 bg-card/95 shadow-sm transition-all hover:border-primary/30 hover:shadow-md" data-testid={`card-${type}-${application.id}`}>
         <div className={`h-1 w-full ${effectiveRole === "seller" ? "bg-gradient-to-r from-sky-500/80 to-cyan-400/70" : "bg-gradient-to-r from-amber-500/80 to-orange-400/70"}`} />

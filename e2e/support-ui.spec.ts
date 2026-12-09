@@ -81,6 +81,38 @@ test('Customer can create support ticket via UI', async ({ page, request }) => {
     const convs = await convRes.json();
     expect(Array.isArray(convs) && convs.length).toBeGreaterThanOrEqual(1);
   }
+
+  const buyerToken = await getTestToken(request, 'buyer@kiyumart.com');
+  const createRes = await request.post('http://localhost:5000/api/support/conversations', {
+    data: { subject: 'Customer reply permission test', message: 'Initial customer support request' },
+    headers: { Authorization: `Bearer ${buyerToken}` },
+  });
+  expect(createRes.ok()).toBeTruthy();
+  const conversation = await createRes.json();
+  const reply = await request.post(`http://localhost:5000/api/support/conversations/${conversation.id}/messages`, {
+    data: { message: 'Customer follow-up reply' },
+    headers: { Authorization: `Bearer ${buyerToken}` },
+  });
+  expect(reply.ok()).toBeTruthy();
+  expect((await reply.json()).message).toBe('Customer follow-up reply');
+});
+
+test('Customer mobile support chat exposes voice notes', async ({ page, request }) => {
+  const buyerToken = await getTestToken(request, 'buyer@kiyumart.com');
+  const subject = 'Mobile voice note test';
+  const createRes = await request.post('http://localhost:5000/api/support/conversations', {
+    data: { subject, message: 'Test mobile audio support' },
+    headers: { Authorization: `Bearer ${buyerToken}` },
+  });
+  expect(createRes.ok()).toBeTruthy();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await setAuthCookie(page, request, 'buyer@kiyumart.com');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('http://localhost:5000/support');
+  await page.getByTestId('support-ticket').filter({ hasText: subject }).click();
+  await expect(page.getByTestId('m-customer-support-chat')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Record a voice note' })).toBeVisible();
 });
 
 test('Agent can view and respond to ticket via UI (assign & resolve)', async ({ page, request }) => {
