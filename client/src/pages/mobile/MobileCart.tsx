@@ -19,6 +19,7 @@ import {
 } from "@/lib/cartSelection";
 import { couponDiscountFor, resolveProcessingFeePercent, summarizeCart } from "@/lib/cartTotals";
 import { isSoldOut as productSoldOut } from "@/lib/listing";
+import { MobileFeaturedPicks } from "@/components/mobile/MobileFeaturedPicks";
 
 /*
  * Phone cart — design "A" (approved 28 Nov 2026, docs/design/cart-redesign-20261128).
@@ -377,7 +378,7 @@ export function MobileCart({ cartItems, isLoading, onQuantityChange, onRemoveIte
   /* ── Empty cart ── */
   if (cartItems.length === 0) {
     return (
-      <div data-testid="cart-empty" style={{ minHeight: "100dvh", background: t.bg, fontFamily: F, color: t.txt, paddingBottom: "max(28px, env(safe-area-inset-bottom))" }}>
+      <div data-testid="cart-empty" style={{ minHeight: "100dvh", background: t.bg, fontFamily: F, color: t.txt, paddingBottom: "max(96px, calc(80px + env(safe-area-inset-bottom)))" }}>
         <div style={headerStyle}>
           {BackButton}
           <div style={{ flex: 1, fontSize: 20, fontWeight: 800 }}>My cart</div>
@@ -396,7 +397,7 @@ export function MobileCart({ cartItems, isLoading, onQuantityChange, onRemoveIte
             View wishlist
           </button>
         </section>
-
+        <MobileFeaturedPicks />
       </div>
     );
   }

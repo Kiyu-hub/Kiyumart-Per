@@ -7,6 +7,7 @@ import { fetchSameOriginJson, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { priceOf, discountOf, isSoldOut, sizesOf, coloursOf } from "@/lib/listing";
 import { isPreOrderProduct } from "@shared/productAvailability";
+import { MobileFeaturedPicks } from "@/components/mobile/MobileFeaturedPicks";
 
 /*
  * Phone wishlist — approved design (28 Nov 2026, docs/design/wishlist-profile-20261128).
@@ -170,6 +171,7 @@ export function MobileWishlist({ wishlistProducts, isLoading, isAuthenticated, a
           <div style={{ fontSize: 14, color: t.muted, lineHeight: 1.5, marginBottom: 20 }}>Tap the heart on any product to save it here.</div>
           <button data-testid="button-start-shopping" onClick={() => navigate("/")} style={{ height: 52, width: "100%", border: 0, borderRadius: 26, background: t.teal, color: "#fff", fontSize: 16, fontWeight: 800, cursor: "pointer", fontFamily: F }}>Start shopping</button>
         </section>
+        <MobileFeaturedPicks />
       </div>
     );
   }
