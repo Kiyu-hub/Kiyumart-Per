@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { useLocation, useParams } from "wouter";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, CheckCircle, ChevronDown, Download } from "lucide-react";
+import { ArrowLeft, CheckCircle, Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
@@ -20,6 +20,14 @@ import { useMobileDevice } from "@/hooks/useMobileDevice";
 import { SubpageShell, useSubpageDark } from "@/components/mobile/MobileSubpage";
 import { goBack } from "@/lib/navigation";
 import { stepLabel, stepTone } from "@shared/orderSteps";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 
 const PAYMENT_WORDS: Record<string, string> = { paid: "Paid", success: "Paid", pending: "Not paid yet", failed: "Payment failed", refunded: "Refunded" };
 const TONE_COLOUR: Record<string, string> = { ok: "text-green-600 dark:text-green-400", act: "text-primary", wait: "text-amber-600 dark:text-amber-400", no: "text-red-600 dark:text-red-400" };
@@ -94,7 +102,6 @@ export default function EReceipt() {
   const platform = usePlatformSettings();
   const { isMobile } = useMobileDevice();
   const isDark = useSubpageDark();
-  const [showExportOptions, setShowExportOptions] = useState(false);
   const [exporting, setExporting] = useState<"none" | "csv" | "excel" | "pdf">("none");
   const isReceiptAdmin = ["admin", "super_admin"].includes(
     String(user?.role || "").toLowerCase().trim().replace(/[\s-]+/g, "_"),
@@ -277,6 +284,42 @@ export default function EReceipt() {
     }
   };
 
+  const exportMenu = (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          variant="outline"
+          size="icon"
+          aria-label="Download receipt"
+          data-testid="button-receipt-download-menu"
+          disabled={exporting !== "none"}
+        >
+          <Download className="h-4 w-4" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuLabel>Download receipt</DropdownMenuLabel>
+        <DropdownMenuItem disabled={exporting !== "none"} onSelect={() => void exportPdf()}>
+          <Download className="h-4 w-4" />
+          {exporting === "pdf" ? "Preparing PDF..." : "PDF"}
+        </DropdownMenuItem>
+        {isReceiptAdmin && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem disabled={exporting !== "none"} onSelect={() => void exportCsv()}>
+              <Download className="h-4 w-4" />
+              {exporting === "csv" ? "Preparing CSV..." : "CSV"}
+            </DropdownMenuItem>
+            <DropdownMenuItem disabled={exporting !== "none"} onSelect={() => void exportExcel()}>
+              <Download className="h-4 w-4" />
+              {exporting === "excel" ? "Preparing Excel..." : "Excel (.xls)"}
+            </DropdownMenuItem>
+          </>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+
   const internalRiders = !platform.isExternalRiderSystemEnabled;
   const statusOrder = { status: data.order.status, deliveryMethod: data.order.deliveryMethod } as any;
   const orderStatusText = stepLabel(statusOrder, internalRiders);
@@ -351,41 +394,11 @@ export default function EReceipt() {
             <div className="flex justify-between gap-3 text-sm"><span className="text-muted-foreground">Order status</span><span className={`font-medium text-right ${orderStatusTone}`}>{orderStatusText}</span></div>
           </Card>
 
-          <Card className="p-4 space-y-3">
-            <div>
-              <h3 className="font-semibold">Your payment receipt</h3>
-              <p className="mt-1 text-sm text-muted-foreground">
-                Individual PDF for order #{displayOrderNumber(data.order)}.
-              </p>
-            </div>
-            <Button className="w-full" data-testid="button-export-pdf" onClick={() => void exportPdf()} disabled={exporting !== "none"}>
-              <Download className="h-4 w-4 mr-2" />
-              {exporting === "pdf" ? "Preparing PDF..." : "Download PDF receipt"}
-            </Button>
-            {isReceiptAdmin && (
-              <>
-                <button onClick={() => setShowExportOptions(!showExportOptions)} className="w-full flex items-center justify-between border-t pt-3 text-left text-sm" data-testid="button-export-options">
-                  <span className="font-medium">Admin export options</span>
-                  <ChevronDown className={`h-5 w-5 transition-transform ${showExportOptions ? "rotate-180" : ""}`} />
-                </button>
-                {showExportOptions && (
-                  <div className="space-y-2">
-                    <Button variant="outline" className="w-full" data-testid="button-export-csv" onClick={() => void exportCsv()} disabled={exporting !== "none"}>
-                      <Download className="h-4 w-4 mr-2" />
-                      {exporting === "csv" ? "Preparing CSV..." : "Download CSV"}
-                    </Button>
-                    <Button variant="outline" className="w-full" data-testid="button-export-excel" onClick={() => void exportExcel()} disabled={exporting !== "none"}>
-                      <Download className="h-4 w-4 mr-2" />
-                      {exporting === "excel" ? "Preparing Excel..." : "Download Excel (.xls)"}
-                    </Button>
-                  </div>
-                )}
-              </>
-            )}
-            <Button variant="secondary" className="w-full" onClick={() => navigate(`/orders/${id}`)}>
+          <div className="text-center">
+            <Button variant="ghost" className="text-primary underline-offset-4 hover:underline" onClick={() => navigate(`/orders/${id}`)}>
               View Order Details
             </Button>
-          </Card>
+          </div>
 
           <p className="text-xs text-muted-foreground text-center">
             This receipt updates as your order moves along.
@@ -395,7 +408,7 @@ export default function EReceipt() {
 
   if (isMobile) {
     return (
-      <SubpageShell title="Receipt" isDark={isDark} onBack={() => goBack(`/orders/${id}`)} testId="mobile-receipt">
+      <SubpageShell title="Receipt" isDark={isDark} right={exportMenu} onBack={() => goBack(`/orders/${id}`)} testId="mobile-receipt">
         <div className="px-4 pb-10 pt-1">{body}</div>
       </SubpageShell>
     );
@@ -406,12 +419,15 @@ export default function EReceipt() {
       <Header />
 
       <main className="flex-1 container mx-auto px-4 py-8 max-w-3xl">
-        <div className="mb-6">
-          <Button variant="ghost" onClick={() => navigate(`/orders/${id}`)} className="mb-4" data-testid="button-back">
-            <ArrowLeft className="h-4 w-4 mr-2" />
-            Back to Order
-          </Button>
-          <h1 className="text-3xl font-bold">Receipt</h1>
+        <div className="mb-6 flex items-center justify-between gap-4">
+          <div>
+            <Button variant="ghost" onClick={() => navigate(`/orders/${id}`)} className="mb-4" data-testid="button-back">
+              <ArrowLeft className="h-4 w-4 mr-2" />
+              Back to Order
+            </Button>
+            <h1 className="text-3xl font-bold">Receipt</h1>
+          </div>
+          {exportMenu}
         </div>
         {body}
       </main>
