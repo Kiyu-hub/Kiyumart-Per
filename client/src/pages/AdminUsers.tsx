@@ -22,6 +22,7 @@ import { useJitsiCall } from "@/hooks/useJitsiCall";
 import UserAvatar from "@/components/UserAvatar";
 import { usePlatformSettings } from "@/hooks/usePlatformSettings";
 import { getRoleDisplayName } from "@/lib/roleLabels";
+import { DataExportButtons } from "@/components/DataExportButtons";
 
 interface UserData {
   id: string;
@@ -287,6 +288,29 @@ export default function AdminUsers() {
     ),
     searchQuery
   );
+  const userExportColumns = [
+    { key: "id", label: "User ID" },
+    { key: "name", label: "Name" },
+    { key: "username", label: "Username" },
+    { key: "email", label: "Email" },
+    { key: "phone", label: "Phone" },
+    { key: "role", label: "Role" },
+    { key: "status", label: "Status" },
+    { key: "approved", label: "Approved" },
+    { key: "createdAt", label: "Joined" },
+  ];
+  const userExportRows = filteredUsers.map((entry) => ({
+    id: entry.id,
+    name: entry.name,
+    username: entry.username,
+    email: entry.email,
+    phone: entry.phone || "",
+    role: getRoleDisplayName(entry.role),
+    status: entry.isActive ? "Active" : "Inactive",
+    approved: entry.isApproved ? "Yes" : "No",
+    createdAt: entry.createdAt,
+  }));
+  const userExportName = `users-${new Date().toISOString().slice(0, 10)}`;
 
   useEffect(() => {
     if (!showInternalRiderFeatures && selectedRole === "rider") {
@@ -759,6 +783,9 @@ export default function AdminUsers() {
         <PhoneSearch value={searchQuery} onChange={setSearchQuery} placeholder="Search name, email or username" />
         <Pills items={roleTabs} value={selectedRole} onChange={setSelectedRole} />
         <Pills items={[{ value: "all", label: "Any status" }, { value: "active", label: "Active" }, { value: "inactive", label: "Off" }]} value={selectedStatus} onChange={setSelectedStatus} />
+        <div style={{ padding: "8px 24px" }}>
+          <DataExportButtons title="Users" fileName={userExportName} reportType="users" columns={userExportColumns} rows={userExportRows} disabled={isLoading} />
+        </div>
         {isLoading ? <Spinner /> : filteredUsers.length === 0 ? <EmptyState icon={MI.store} title="No users found" text="Try another search or filter." /> : (
           <div style={{ padding: "4px 24px 0" }}>
             {filteredUsers.map((u, i) => (
@@ -809,7 +836,8 @@ export default function AdminUsers() {
                 {showInternalRiderFeatures ? "Manage platform users and roles" : "Manage platform users and non-rider roles"}
               </p>
             </div>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
+              <DataExportButtons title="Users" fileName={userExportName} reportType="users" columns={userExportColumns} rows={userExportRows} disabled={isLoading} />
               {user?.role === "super_admin" && (
                 <Button
                   onClick={() => navigate("/admin/users/create")}

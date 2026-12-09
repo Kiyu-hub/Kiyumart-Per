@@ -24,6 +24,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Di
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { PageLoadingState, SectionLoadingState } from "@/components/ui/loading-state";
+import { DataExportButtons } from "@/components/DataExportButtons";
 import { apiRequest, fetchSameOriginJson, queryClient } from "@/lib/queryClient";
 import { formatDistanceToNow } from "date-fns";
 import { usePlatformSettings } from "@/hooks/usePlatformSettings";
@@ -38,6 +39,8 @@ interface Order {
   subtotal: string;
   deliveryFee: string;
   processingFee: string;
+  couponDiscount?: string | number | null;
+  paymentReference?: string | null;
   status: string;
   paymentStatus: string;
   createdAt: string;
@@ -1248,6 +1251,22 @@ export default function AdminOrders() {
       new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
     );
   }, [allOrders, myOrders, activeTab, queueFilter, statusFilter, actionFilter, searchQuery, showInternalRiderFeatures, receiptFollowUpIds]);
+  const orderExportRows = filteredOrders.map((order) => ({
+    order_number: displayOrderNumber(order),
+    order_id: order.id,
+    created_at: order.createdAt,
+    seller: order.seller?.storeName || order.seller?.name || "",
+    buyer: order.buyer?.name || order.customerInfo?.name || "",
+    status: order.status,
+    payment_status: order.paymentStatus,
+    delivery_method: order.deliveryMethod,
+    subtotal: Number(order.subtotal || 0),
+    coupon_discount: Number(order.couponDiscount || 0),
+    delivery_fee: Number(order.deliveryFee || 0),
+    processing_fee: Number(order.processingFee || 0),
+    total: Number(order.total || 0),
+    payment_reference: order.paymentReference || "",
+  }));
   
   // Sync openOrderId with URL params
   useEffect(() => {
@@ -1584,6 +1603,23 @@ export default function AdminOrders() {
                 </SelectContent>
               </Select>
             </div>
+
+            <DataExportButtons
+              title="Admin orders"
+              fileName={`admin-orders-${new Date().toISOString().slice(0, 10)}`}
+              reportType="admin_orders"
+              columns={[
+                { key: "order_number", label: "Order" }, { key: "order_id", label: "Order ID" },
+                { key: "created_at", label: "Created" }, { key: "seller", label: "Seller" },
+                { key: "buyer", label: "Buyer" }, { key: "status", label: "Status" },
+                { key: "payment_status", label: "Payment status" }, { key: "delivery_method", label: "Delivery method" },
+                { key: "subtotal", label: "Subtotal", alignRight: true }, { key: "coupon_discount", label: "Discount", alignRight: true },
+                { key: "delivery_fee", label: "Delivery fee", alignRight: true }, { key: "processing_fee", label: "Processing fee", alignRight: true },
+                { key: "total", label: "Total", alignRight: true }, { key: "payment_reference", label: "Payment reference" },
+              ]}
+              rows={orderExportRows}
+              disabled={isLoading}
+            />
 
             {/* Recent Orders Widget */}
             {activeTab === "all-orders" && recentOrders.length > 0 && (

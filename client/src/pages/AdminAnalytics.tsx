@@ -14,6 +14,7 @@ import {
   logReportActivity,
   triggerDownload,
 } from "@/lib/reporting";
+import { buildExcelXml, downloadTextFile } from "@/lib/dataExport";
 import { usePlatformSettings } from "@/hooks/usePlatformSettings";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -316,7 +317,7 @@ export default function AdminAnalytics() {
   const [toDate, setToDate] = useState(defaultTo);
   const [methodFilter, setMethodFilter] = useState<"all" | Method>("all");
   const [zoneFilter, setZoneFilter] = useState("all");
-  const [exporting, setExporting] = useState<"none" | "csv" | "pdf">("none");
+  const [exporting, setExporting] = useState<"none" | "csv" | "excel" | "pdf">("none");
   const [isRefreshing, setIsRefreshing] = useState(false);
   const { isMobile } = useMobileDevice();
 
@@ -873,6 +874,33 @@ export default function AdminAnalytics() {
     }
   };
 
+  const exportExcel = async () => {
+    const scope = buildReportScope();
+    try {
+      await logReportActivity({ action: "request", reportType: currentReportType, format: "excel", scope, status: "success" });
+      setExporting("excel");
+      const rows = await toExportRows();
+      const columns = Object.keys(rows[0] || {}).map((key) => ({ key, label: key.replace(/_/g, " ") }));
+      downloadTextFile(
+        buildExcelXml(isSuperAdmin ? "Platform analytics" : `${locationEntityLabel} analytics`, columns, rows),
+        `analytics-ledger-${new Date().toISOString().slice(0, 10)}.xls`,
+        "application/vnd.ms-excel;charset=utf-8",
+      );
+      await logReportActivity({ action: "generate", reportType: currentReportType, format: "excel", scope, status: "success" });
+      await logReportActivity({ action: "download", reportType: currentReportType, format: "excel", scope, status: "success" });
+      void refetchReportActivity();
+    } catch (error) {
+      toast({
+        title: "Excel export failed",
+        description: error instanceof Error ? error.message : "Please try again.",
+        variant: "destructive",
+      });
+      await logReportActivity({ action: "generate", reportType: currentReportType, format: "excel", scope, status: "failed" });
+    } finally {
+      setExporting("none");
+    }
+  };
+
   if (authLoading || !isAuthenticated || !canView) {
     return <PageLoadingState title="Loading analytics" description="Gathering live platform metrics and reports." />;
   }
@@ -930,6 +958,7 @@ export default function AdminAnalytics() {
         <SectionLabel>Reports</SectionLabel>
         <div style={{ padding: "0 24px" }}>
           <ListRow title={exporting === "csv" ? "Preparing CSV…" : "Download CSV"} onClick={exporting === "none" ? () => void exportCsv() : undefined} />
+          <ListRow title={exporting === "excel" ? "Preparing Excel…" : "Download Excel"} onClick={exporting === "none" ? () => void exportExcel() : undefined} />
           <ListRow title={exporting === "pdf" ? "Preparing PDF…" : "Download PDF"} onClick={exporting === "none" ? () => void exportPdf() : undefined} />
           <ListRow last title="Tracking & Analytics" sub="Website visits and heatmaps" onClick={() => navigate("/admin/platform-analytics")} right={<span style={{ color: "#8A8A8A" }}>›</span>} />
         </div>
@@ -982,6 +1011,10 @@ export default function AdminAnalytics() {
                 <Button variant="outline" size="sm" className="border-border bg-background/90 text-foreground hover:bg-muted dark:border-white/35 dark:bg-transparent dark:text-white dark:hover:bg-white/10" onClick={() => void exportCsv()} disabled={exporting !== "none"}>
                   <Download className="h-4 w-4 mr-2" />
                   {exporting === "csv" ? "Preparing..." : "CSV"}
+                </Button>
+                <Button variant="outline" size="sm" className="border-border bg-background/90 text-foreground hover:bg-muted dark:border-white/35 dark:bg-transparent dark:text-white dark:hover:bg-white/10" onClick={() => void exportExcel()} disabled={exporting !== "none"}>
+                  <Download className="h-4 w-4 mr-2" />
+                  {exporting === "excel" ? "Preparing..." : "Excel"}
                 </Button>
                 <Button variant="outline" size="sm" className="border-border bg-background/90 text-foreground hover:bg-muted dark:border-white/35 dark:bg-transparent dark:text-white dark:hover:bg-white/10" onClick={() => void exportPdf()} disabled={exporting !== "none"}>
                   <Download className="h-4 w-4 mr-2" />

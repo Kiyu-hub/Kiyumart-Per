@@ -5,7 +5,9 @@ import DashboardLayout from "@/components/DashboardLayout";
 import { useAuth } from "@/lib/auth";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { buildCsv, createSimplePdf, logReportActivity, triggerDownload } from "@/lib/reporting";
+import { buildExcelXml, downloadTextFile } from "@/lib/dataExport";
 import { Button } from "@/components/ui/button";
+import { useToast } from "@/hooks/use-toast";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ChartContainer, ChartTooltip, ChartTooltipContent } from "@/components/ui/chart";
@@ -42,7 +44,8 @@ function haversineKm(lat1: number, lon1: number, lat2: number, lon2: number) {
 export default function RiderEarnings() {
   const { user } = useAuth();
   const { formatPrice } = useLanguage();
-  const [exporting, setExporting] = useState<"none" | "csv" | "pdf">("none");
+  const { toast } = useToast();
+  const [exporting, setExporting] = useState<"none" | "csv" | "excel" | "pdf">("none");
 
   const { data: earnings, isLoading: earningsLoading } = useQuery<EarningsPayload>({
     queryKey: ["/api/rider/earnings"],
@@ -198,6 +201,36 @@ export default function RiderEarnings() {
     }
   };
 
+  const handleExportExcel = async () => {
+    try {
+      await logReportActivity({ action: "request", reportType, format: "excel", scope: reportScope, status: "success" });
+      setExporting("excel");
+      const columns = [
+        { key: "order_id", label: "Order ID" },
+        { key: "status", label: "Status" },
+        { key: "delivery_method", label: "Delivery method" },
+        { key: "created_at", label: "Created" },
+        { key: "delivered_at", label: "Delivered" },
+      ];
+      downloadTextFile(
+        buildExcelXml("Rider performance analytics", columns, exportRows),
+        `rider-analytics-${new Date().toISOString().slice(0, 10)}.xls`,
+        "application/vnd.ms-excel;charset=utf-8",
+      );
+      await logReportActivity({ action: "generate", reportType, format: "excel", scope: reportScope, status: "success" });
+      await logReportActivity({ action: "download", reportType, format: "excel", scope: reportScope, status: "success" });
+    } catch (error) {
+      toast({
+        title: "Excel export failed",
+        description: error instanceof Error ? error.message : "Please try again.",
+        variant: "destructive",
+      });
+      await logReportActivity({ action: "generate", reportType, format: "excel", scope: reportScope, status: "failed" });
+    } finally {
+      setExporting("none");
+    }
+  };
+
   if (!user || user.role !== "rider") {
     return <div className="min-h-screen flex items-center justify-center"><Loader2 className="h-8 w-8 animate-spin text-primary" /></div>;
   }
@@ -216,6 +249,10 @@ export default function RiderEarnings() {
                 <Button variant="outline" size="sm" className="border-border bg-background/90 text-foreground hover:bg-muted dark:border-white/35 dark:bg-transparent dark:text-white dark:hover:bg-white/10" onClick={() => void handleExportCsv()} disabled={exporting !== "none"}>
                   <Download className="h-4 w-4 mr-2" />
                   {exporting === "csv" ? "Preparing..." : "CSV"}
+                </Button>
+                <Button variant="outline" size="sm" className="border-border bg-background/90 text-foreground hover:bg-muted dark:border-white/35 dark:bg-transparent dark:text-white dark:hover:bg-white/10" onClick={() => void handleExportExcel()} disabled={exporting !== "none"}>
+                  <Download className="h-4 w-4 mr-2" />
+                  {exporting === "excel" ? "Preparing..." : "Excel"}
                 </Button>
                 <Button variant="outline" size="sm" className="border-border bg-background/90 text-foreground hover:bg-muted dark:border-white/35 dark:bg-transparent dark:text-white dark:hover:bg-white/10" onClick={() => void handleExportPdf()} disabled={exporting !== "none"}>
                   <Download className="h-4 w-4 mr-2" />

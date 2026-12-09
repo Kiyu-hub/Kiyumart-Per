@@ -46,6 +46,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
 import UserAvatar from "@/components/UserAvatar";
+import { DataExportButtons } from "@/components/DataExportButtons";
 
 interface Rider {
   id: string;
@@ -269,6 +270,31 @@ export default function AdminRiderPayouts() {
     return riderPayouts.filter(p => p.status === activeTab);
   }, [riderPayouts, activeTab]);
 
+  const riderSummaryExportRows = filteredRiders.map((rider) => ({
+    rider_id: rider.id,
+    name: rider.name,
+    email: rider.email,
+    phone: rider.phone || "",
+    active: rider.isActive ? "yes" : "no",
+    total_paid: Number(rider.totalPaid || 0),
+    pending_amount: Number(rider.pendingAmount || 0),
+    payout_count: rider.payoutCount,
+    last_payout_at: rider.lastPayoutAt || "",
+  }));
+  const riderPayoutExportRows = filteredPayouts.map((payout) => ({
+    payout_id: payout.id,
+    order_id: payout.orderId || "",
+    amount: Number(payout.amount || 0),
+    currency: payout.currency,
+    method: payout.method,
+    status: payout.status,
+    reference: payout.reference || "",
+    created_at: payout.createdAt,
+    processed_at: payout.processedAt || "",
+    rejection_reason: payout.rejectionReason || "",
+    notes: payout.notes || "",
+  }));
+
   const formatCurrency = (amount: string | number) => {
     const num = typeof amount === "string" ? parseFloat(amount) : amount;
     return new Intl.NumberFormat("en-GH", {
@@ -393,6 +419,21 @@ export default function AdminRiderPayouts() {
                     <TabsTrigger value="failed">Failed</TabsTrigger>
                   </TabsList>
                 </Tabs>
+                <DataExportButtons
+                  title="Rider payout history"
+                  fileName={`rider-payout-history-${selectedRider.id}`}
+                  reportType="rider_payout_history"
+                  columns={[
+                    { key: "payout_id", label: "Payout ID" }, { key: "order_id", label: "Order ID" },
+                    { key: "amount", label: "Amount", alignRight: true }, { key: "currency", label: "Currency" },
+                    { key: "method", label: "Method" }, { key: "status", label: "Status" },
+                    { key: "reference", label: "Reference" }, { key: "created_at", label: "Created" },
+                    { key: "processed_at", label: "Processed" }, { key: "rejection_reason", label: "Rejection reason" },
+                    { key: "notes", label: "Notes" },
+                  ]}
+                  rows={riderPayoutExportRows}
+                  disabled={payoutsLoading}
+                />
               </div>
             </CardHeader>
             <CardContent>
@@ -576,18 +617,34 @@ export default function AdminRiderPayouts() {
               Manage and approve rider delivery payouts
             </p>
           </div>
-          <Button 
-            variant="outline" 
-            size="sm" 
-            onClick={() => {
-              refetchRiders();
-              refetchPending();
-            }}
-            className="gap-2"
-          >
-            <RefreshCw className="h-4 w-4" />
-            Refresh
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <DataExportButtons
+              title="Rider payout overview"
+              fileName="rider-payout-overview"
+              reportType="rider_payout_overview"
+              columns={[
+                { key: "rider_id", label: "Rider ID" }, { key: "name", label: "Name" },
+                { key: "email", label: "Email" }, { key: "phone", label: "Phone" },
+                { key: "active", label: "Active" }, { key: "total_paid", label: "Total paid", alignRight: true },
+                { key: "pending_amount", label: "Pending", alignRight: true }, { key: "payout_count", label: "Payout count" },
+                { key: "last_payout_at", label: "Last payout" },
+              ]}
+              rows={riderSummaryExportRows}
+              disabled={ridersLoading}
+            />
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                refetchRiders();
+                refetchPending();
+              }}
+              className="gap-2"
+            >
+              <RefreshCw className="h-4 w-4" />
+              Refresh
+            </Button>
+          </div>
         </div>
 
         {/* Pending Approvals Alert */}

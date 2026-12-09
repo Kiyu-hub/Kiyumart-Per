@@ -14,6 +14,7 @@ import {
   logReportActivity,
   triggerDownload,
 } from "@/lib/reporting";
+import { buildExcelXml, downloadTextFile } from "@/lib/dataExport";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -89,7 +90,7 @@ export default function SellerAnalytics() {
   const { isExternalRiderSystemEnabled } = usePlatformSettings();
   const showInternalRiderFeatures = !isExternalRiderSystemEnabled;
   const [range, setRange] = useState<"7d" | "30d" | "90d" | "all">("all");
-  const [exporting, setExporting] = useState<"none" | "csv" | "pdf">("none");
+  const [exporting, setExporting] = useState<"none" | "csv" | "excel" | "pdf">("none");
   const [, navigate] = useLocation();
   const { isMobile } = useMobileDevice();
 
@@ -242,6 +243,38 @@ export default function SellerAnalytics() {
     }
   };
 
+  const handleExportExcel = async () => {
+    try {
+      await logReportActivity({ action: "request", reportType, format: "excel", scope: reportScope, status: "success" });
+      setExporting("excel");
+      const columns = [
+        { key: "order_id", label: "Order ID" },
+        { key: "status", label: "Status" },
+        { key: "payment_status", label: "Payment status" },
+        { key: "delivery_method", label: "Delivery method" },
+        { key: "total", label: "Total", alignRight: true },
+        { key: "created_at", label: "Created" },
+        { key: "delivered_at", label: "Delivered" },
+      ];
+      downloadTextFile(
+        buildExcelXml("Store analytics", columns, exportRows),
+        `seller-analytics-${new Date().toISOString().slice(0, 10)}.xls`,
+        "application/vnd.ms-excel;charset=utf-8",
+      );
+      await logReportActivity({ action: "generate", reportType, format: "excel", scope: reportScope, status: "success" });
+      await logReportActivity({ action: "download", reportType, format: "excel", scope: reportScope, status: "success" });
+    } catch (error) {
+      toast({
+        title: "Excel export failed",
+        description: error instanceof Error ? error.message : "Please try again.",
+        variant: "destructive",
+      });
+      await logReportActivity({ action: "generate", reportType, format: "excel", scope: reportScope, status: "failed" });
+    } finally {
+      setExporting("none");
+    }
+  };
+
   const handleExportPdf = async () => {
     await logReportActivity({ action: "request", reportType, format: "pdf", scope: reportScope, status: "success" });
     try {
@@ -383,6 +416,10 @@ export default function SellerAnalytics() {
                 <Ico d={Download} size={18} color={MTEAL} /> {exporting === "csv" ? "Preparing…" : "Download CSV"}
               </PrimaryButton>
               <div style={{ height: 10 }} />
+              <PrimaryButton outline testId="m-analytics-download-excel" disabled={exporting !== "none"} onClick={() => void handleExportExcel()}>
+                <Ico d={Download} size={18} color={MTEAL} /> {exporting === "excel" ? "Preparing…" : "Download Excel"}
+              </PrimaryButton>
+              <div style={{ height: 10 }} />
               <PrimaryButton outline testId="m-analytics-download-pdf" disabled={exporting !== "none"} onClick={() => void handleExportPdf()}>
                 <Ico d={Download} size={18} color={MTEAL} /> {exporting === "pdf" ? "Preparing…" : "Download PDF"}
               </PrimaryButton>
@@ -415,6 +452,10 @@ export default function SellerAnalytics() {
                <Button variant="outline" size="sm" className="border-border bg-background/90 text-foreground hover:bg-muted dark:border-white/35 dark:bg-transparent dark:text-white dark:hover:bg-white/10" onClick={() => void handleExportCsv()} disabled={exporting !== "none"}>
                 <Download className="h-4 w-4 mr-2" />
                 {exporting === "csv" ? "Preparing..." : "CSV"}
+              </Button>
+              <Button variant="outline" size="sm" className="border-border bg-background/90 text-foreground hover:bg-muted dark:border-white/35 dark:bg-transparent dark:text-white dark:hover:bg-white/10" onClick={() => void handleExportExcel()} disabled={exporting !== "none"}>
+                <Download className="h-4 w-4 mr-2" />
+                {exporting === "excel" ? "Preparing..." : "Excel"}
               </Button>
               <Button variant="outline" size="sm" className="border-border bg-background/90 text-foreground hover:bg-muted dark:border-white/35 dark:bg-transparent dark:text-white dark:hover:bg-white/10" onClick={() => void handleExportPdf()} disabled={exporting !== "none"}>
                 <Download className="h-4 w-4 mr-2" />

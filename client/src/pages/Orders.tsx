@@ -27,6 +27,7 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { usePlatformSettings } from "@/hooks/usePlatformSettings";
+import { DataExportButtons } from "@/components/DataExportButtons";
 
 interface Order {
   id: string;
@@ -36,6 +37,10 @@ interface Order {
   paymentStatus: string;
   deliveryMethod: "pickup" | "bus" | "rider" | string;
   totalAmount: string;
+  subtotal?: string | number;
+  deliveryFee?: string | number;
+  processingFee?: string | number;
+  paymentReference?: string | null;
   createdAt: string;
   deliveryAddress: string;
   deliveryPhone?: string;
@@ -184,6 +189,19 @@ export default function Orders() {
     staleTime: 0,
     refetchInterval: 15000,
   });
+  const orderExportRows = orders.map((order) => ({
+    order_number: displayOrderNumber(order),
+    order_id: order.id,
+    created_at: order.createdAt,
+    status: order.status,
+    payment_status: order.paymentStatus,
+    delivery_method: order.deliveryMethod,
+    subtotal: Number(order.subtotal || 0),
+    delivery_fee: Number(order.deliveryFee || 0),
+    processing_fee: Number(order.processingFee || 0),
+    total: Number(order.totalAmount || 0),
+    payment_reference: order.paymentReference || "",
+  }));
 
   const formatItemSelection = (item?: { selectedColor?: string | null; selectedSize?: string | null }) => {
     const parts = [
@@ -761,6 +779,24 @@ export default function Orders() {
             <p className="text-muted-foreground">
               View and track all your orders in one place
             </p>
+          </div>
+
+          <div className="mb-6">
+            <DataExportButtons
+              title="My orders"
+              fileName={`my-orders-${new Date().toISOString().slice(0, 10)}`}
+              reportType="buyer_orders"
+              columns={[
+                { key: "order_number", label: "Order" }, { key: "order_id", label: "Order ID" },
+                { key: "created_at", label: "Created" }, { key: "status", label: "Status" },
+                { key: "payment_status", label: "Payment status" }, { key: "delivery_method", label: "Delivery method" },
+                { key: "subtotal", label: "Subtotal", alignRight: true }, { key: "delivery_fee", label: "Delivery fee", alignRight: true },
+                { key: "processing_fee", label: "Processing fee", alignRight: true }, { key: "total", label: "Total", alignRight: true },
+                { key: "payment_reference", label: "Payment reference" },
+              ]}
+              rows={orderExportRows}
+              disabled={isLoading}
+            />
           </div>
 
           <Tabs defaultValue="all" className="w-full">

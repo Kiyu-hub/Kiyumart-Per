@@ -16,6 +16,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { PageLoadingState } from "@/components/ui/loading-state";
+import { DataExportButtons } from "@/components/DataExportButtons";
 import {
   ArrowRightLeft,
   Calendar,
@@ -256,6 +257,15 @@ export default function AdminPlatformEarnings() {
   const earningsArray = Array.isArray(earnings) ? earnings : [];
 
   const filteredEarnings = useMemo(() => earningsArray, [earningsArray]);
+  const filteredTransactions = useMemo(() => {
+    const from = normalizedFromDate ? new Date(`${normalizedFromDate}T00:00:00`) : null;
+    const to = normalizedToDate ? new Date(`${normalizedToDate}T23:59:59.999`) : null;
+    return (Array.isArray(transactions) ? transactions : []).filter((transaction) => {
+      if (!transaction.createdAt) return !from && !to;
+      const createdAt = new Date(transaction.createdAt);
+      return !Number.isNaN(createdAt.getTime()) && (!from || createdAt >= from) && (!to || createdAt <= to);
+    });
+  }, [normalizedFromDate, normalizedToDate, transactions]);
 
   const stats = useMemo(() => {
     const byType = summary?.byType || {};
@@ -446,6 +456,29 @@ export default function AdminPlatformEarnings() {
     };
   }
 
+  const earningExportRows = filteredEarnings.map((earning) => ({
+    order: earning.orderNumber || earning.orderId || "",
+    store: getDisplayStoreName(earning),
+    seller: earning.sellerName || earning.sellerId || "",
+    type: earning.type,
+    description: earning.description || "",
+    amount: num(earning.amount),
+    createdAt: earning.createdAt,
+  }));
+  const transactionExportRows = filteredTransactions.map((transaction) => ({
+    reference: transaction.paymentReference || "",
+    provider: transaction.paymentProvider || "",
+    orderId: transaction.orderId || "",
+    amount: num(transaction.amount),
+    status: transaction.status || "",
+    createdAt: transaction.createdAt || "",
+  }));
+  const filterSummary: Array<[string, string]> = [
+    ["From", normalizedFromDate || "All time"],
+    ["To", normalizedToDate || "Current day"],
+    ["Store", storeId === "all" ? "All stores" : stores.find((store) => store.id === storeId)?.name || storeId],
+  ];
+
   if (authLoading || !isAuthenticated || (user?.role !== "admin" && user?.role !== "super_admin")) {
     return <PageLoadingState title="Loading finance access" description="Preparing the platform earnings workspace." />;
   }
@@ -466,6 +499,17 @@ export default function AdminPlatformEarnings() {
           { label: "Promotions", value: formatCurrency(stats.promotion), sub: "Paid by sellers", icon: Sparkles },
         ]} />
         <Muted>Top shop: {stats.topStoreName}{stats.topStoreValue ? ` · ${formatCurrency(stats.topStoreValue)}` : ""}</Muted>
+        <SectionLabel>Downloads</SectionLabel>
+        <div style={{ padding: "0 24px", display: "grid", gap: 10 }}>
+          <DataExportButtons title="Platform earnings" fileName={`platform-earnings-${normalizedFromDate || "all"}-${normalizedToDate || "time"}`} reportType="platform_earnings" columns={[
+            { key: "order", label: "Order" }, { key: "store", label: "Store" }, { key: "seller", label: "Seller" },
+            { key: "type", label: "Type" }, { key: "description", label: "Description" }, { key: "amount", label: "Amount", alignRight: true }, { key: "createdAt", label: "Date" },
+          ]} rows={earningExportRows} summary={filterSummary} disabled={earningsLoading} />
+          <DataExportButtons title="Payment transactions" fileName={`payment-transactions-${normalizedFromDate || "all"}-${normalizedToDate || "time"}`} reportType="payment_transactions" columns={[
+            { key: "reference", label: "Reference" }, { key: "provider", label: "Provider" }, { key: "orderId", label: "Order" },
+            { key: "amount", label: "Amount", alignRight: true }, { key: "status", label: "Status" }, { key: "createdAt", label: "Date" },
+          ]} rows={transactionExportRows.slice(0, 20)} summary={filterSummary} disabled={transactionsLoading} />
+        </div>
         <SectionLabel>Earnings ledger · {earningsArray.length}</SectionLabel>
         <div style={{ padding: "0 24px" }}>
           {earningsLoading ? <Spinner /> : earningsArray.length === 0 ? <div style={{ fontSize: 14, color: "#6B6B6B" }}>No earnings for this filter.</div> :
@@ -476,7 +520,7 @@ export default function AdminPlatformEarnings() {
         </div>
         <SectionLabel>Recent payments</SectionLabel>
         <div style={{ padding: "0 24px" }}>
-          {(Array.isArray(transactions) ? transactions : []).slice(0, 20).map((t, i, arr) => (
+          {filteredTransactions.slice(0, 20).map((t, i, arr) => (
             <ListRow key={t.id} last={i === arr.length - 1} title={formatCurrency(t.amount)} sub={`${t.paymentProvider || "Paystack"} · ${formatDate(t.createdAt)}`}
               right={<StatusBadge tone={String(t.status).toLowerCase() === "success" || String(t.status).toLowerCase() === "completed" ? "ok" : String(t.status).toLowerCase() === "failed" ? "no" : "wait"}>{String(t.status || "pending").replace(/_/g, " ")}</StatusBadge>} />
           ))}
@@ -811,6 +855,12 @@ export default function AdminPlatformEarnings() {
                 </Tabs>
               </div>
             </div>
+            <div className="mt-4">
+              <DataExportButtons title="Platform earnings" fileName={`platform-earnings-${normalizedFromDate || "all"}-${normalizedToDate || "time"}`} reportType="platform_earnings" columns={[
+                { key: "order", label: "Order" }, { key: "store", label: "Store" }, { key: "seller", label: "Seller" },
+                { key: "type", label: "Type" }, { key: "description", label: "Description" }, { key: "amount", label: "Amount", alignRight: true }, { key: "createdAt", label: "Date" },
+              ]} rows={earningExportRows} summary={filterSummary} disabled={earningsLoading} />
+            </div>
           </CardHeader>
 
           <CardContent>
@@ -883,6 +933,12 @@ export default function AdminPlatformEarnings() {
               Recent Transactions
             </CardTitle>
             <CardDescription>Recent payment attempts and completed payment records linked to the platform flow.</CardDescription>
+            <div className="pt-3">
+              <DataExportButtons title="Payment transactions" fileName={`payment-transactions-${normalizedFromDate || "all"}-${normalizedToDate || "time"}`} reportType="payment_transactions" columns={[
+                { key: "reference", label: "Reference" }, { key: "provider", label: "Provider" }, { key: "orderId", label: "Order" },
+                { key: "amount", label: "Amount", alignRight: true }, { key: "status", label: "Status" }, { key: "createdAt", label: "Date" },
+              ]} rows={transactionExportRows.slice(0, 20)} summary={filterSummary} disabled={transactionsLoading} />
+            </div>
           </CardHeader>
           <CardContent>
             {transactionsLoading ? (
@@ -910,7 +966,7 @@ export default function AdminPlatformEarnings() {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {transactions.slice(0, 20).map((transaction) => (
+                    {filteredTransactions.slice(0, 20).map((transaction) => (
                       <TableRow key={transaction.id} className="hover:bg-muted/20">
                         <TableCell className="font-mono text-xs">
                           {transaction.paymentReference ? `${transaction.paymentReference.slice(0, 18)}...` : "N/A"}

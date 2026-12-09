@@ -8,6 +8,7 @@ import { useLocation } from "wouter";
 import { ChevronRight, ShoppingBag } from "lucide-react";
 import { useHaptic } from "@/hooks/useHaptic";
 import { SubpageShell, SubpageTabs, subpageColors, useSubpageDark, SUB_TEAL } from "@/components/mobile/MobileSubpage";
+import { DataExportButtons } from "@/components/DataExportButtons";
 
 /*
  * Phone "My orders" (approved 28 Nov 2026). Plain list, All / Active / Completed /
@@ -22,6 +23,8 @@ interface OrderItem {
 interface Order {
   id: string; orderNumber?: string; status: string; paymentStatus: string;
   totalAmount: string; createdAt: string; items: OrderItem[];
+  subtotal?: string | number; deliveryFee?: string | number; processingFee?: string | number;
+  paymentReference?: string | null; deliveryMethod?: string;
   checkoutSessionId?: string | null;
   externalDeliveryType?: string | null;
   seller?: { storeName?: string | null } | null;
@@ -101,6 +104,19 @@ export function MobileOrders({ orders, isLoading, onDeleteOrder }: MobileOrdersP
   const list = groups.filter((group) =>
     tab === "all" ? true : tab === "active" ? isActiveGroup(group) : tab === "completed" ? isCompletedGroup(group) : isCancelledGroup(group),
   );
+  const exportRows = list.flatMap((group) => group.orders.map((order) => ({
+    order_number: displayOrderNumber(order),
+    order_id: order.id,
+    created_at: order.createdAt,
+    status: order.status,
+    payment_status: order.paymentStatus,
+    delivery_method: order.deliveryMethod || "",
+    subtotal: Number(order.subtotal || 0),
+    delivery_fee: Number(order.deliveryFee || 0),
+    processing_fee: Number(order.processingFee || 0),
+    total: Number(order.totalAmount || 0),
+    payment_reference: order.paymentReference || "",
+  })));
 
   return (
     <SubpageShell title="My orders" isDark={isDark} testId="mobile-orders">
@@ -115,6 +131,23 @@ export function MobileOrders({ orders, isLoading, onDeleteOrder }: MobileOrdersP
           { key: "cancelled", label: "Cancelled" },
         ]}
       />
+      <div style={{ padding: "8px 24px 0" }}>
+        <DataExportButtons
+          title="My orders"
+          fileName="my-orders"
+          reportType="buyer_orders"
+          columns={[
+            { key: "order_number", label: "Order" }, { key: "order_id", label: "Order ID" },
+            { key: "created_at", label: "Created" }, { key: "status", label: "Status" },
+            { key: "payment_status", label: "Payment status" }, { key: "delivery_method", label: "Delivery method" },
+            { key: "subtotal", label: "Subtotal", alignRight: true }, { key: "delivery_fee", label: "Delivery fee", alignRight: true },
+            { key: "processing_fee", label: "Processing fee", alignRight: true }, { key: "total", label: "Total", alignRight: true },
+            { key: "payment_reference", label: "Payment reference" },
+          ]}
+          rows={exportRows}
+          disabled={isLoading}
+        />
+      </div>
 
       {isLoading ? (
         <div style={{ padding: "0 24px" }}>

@@ -17,6 +17,7 @@ import { Loader2, Search, Eye, Package, ShoppingBag, Store, Clock3, Truck, Check
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useLocation } from "wouter";
 import { useToast } from "@/hooks/use-toast";
+import { DataExportButtons } from "@/components/DataExportButtons";
 import type { Socket } from "socket.io-client";
 import { connectRealtime } from "@/lib/realtimeSocket";
 import { usePlatformSettings } from "@/hooks/usePlatformSettings";
@@ -34,6 +35,7 @@ interface Order {
   externalDeliveryByBus?: boolean | null;
   riderId?: string | null;
   paymentStatus: string;
+  paymentReference?: string | null;
   subtotal?: string | number | null;
   deliveryFee?: string | number | null;
   couponDiscount?: string | number | null;
@@ -617,6 +619,20 @@ export default function SellerOrders() {
           })();
           return matchesSearch && matchesFlow;
         });
+  const orderExportRows = filteredOrders.map((order) => ({
+    order_number: displayOrderNumber(order),
+    order_id: order.id,
+    created_at: order.createdAt,
+    status: order.status,
+    payment_status: order.paymentStatus,
+    delivery_method: order.deliveryMethod || "",
+    subtotal: Number(order.subtotal || 0),
+    coupon_discount: Number(order.couponDiscount || 0),
+    delivery_fee: Number(order.deliveryFee || 0),
+    processing_fee: Number(order.processingFee || 0),
+    total: Number(order.total || 0),
+    payment_reference: order.paymentReference || "",
+  }));
 
   const focusedOrderId = referencedOrder?.id ?? null;
   const isOrderDetailsMode = Boolean(orderIdFromPath);
@@ -919,6 +935,23 @@ export default function SellerOrders() {
             style={{ flex: 1, minWidth: 0, border: "none", outline: "none", background: "transparent", fontSize: 16, color: p.ink, fontFamily: "inherit" }} />
         </label>
         {orderContext === "seller" && <Pills items={pillItems} value={orderFlowFilter} onChange={(v) => setOrderFlowFilter(v)} />}
+        <div style={{ padding: "8px 24px 0" }}>
+          <DataExportButtons
+            title={orderContext === "seller" ? "Seller orders" : "Personal orders"}
+            fileName={`${orderContext}-orders`}
+            reportType={orderContext === "seller" ? "seller_orders" : "buyer_orders"}
+            columns={[
+              { key: "order_number", label: "Order" }, { key: "order_id", label: "Order ID" },
+              { key: "created_at", label: "Created" }, { key: "status", label: "Status" },
+              { key: "payment_status", label: "Payment status" }, { key: "delivery_method", label: "Delivery method" },
+              { key: "subtotal", label: "Subtotal", alignRight: true }, { key: "coupon_discount", label: "Discount", alignRight: true },
+              { key: "delivery_fee", label: "Delivery fee", alignRight: true }, { key: "processing_fee", label: "Processing fee", alignRight: true },
+              { key: "total", label: "Total", alignRight: true }, { key: "payment_reference", label: "Payment reference" },
+            ]}
+            rows={orderExportRows}
+            disabled={isLoading}
+          />
+        </div>
         {isLoading ? <Spinner /> : filteredOrders.length === 0 ? (
           <EmptyState icon={MI.package} title={searchQuery ? "No orders match your search" : "No orders here yet"}
             text={orderContext === "buyer" ? "Orders you place as a shopper show here." : "Paid orders for your shop show here."} />
@@ -1053,6 +1086,24 @@ export default function SellerOrders() {
               </TabsList>
             </Tabs>
           </div>
+        )}
+
+        {!isOrderDetailsMode && (
+          <DataExportButtons
+            title={orderContext === "seller" ? "Seller orders" : "Personal orders"}
+            fileName={`${orderContext}-orders`}
+            reportType={orderContext === "seller" ? "seller_orders" : "buyer_orders"}
+            columns={[
+              { key: "order_number", label: "Order" }, { key: "order_id", label: "Order ID" },
+              { key: "created_at", label: "Created" }, { key: "status", label: "Status" },
+              { key: "payment_status", label: "Payment status" }, { key: "delivery_method", label: "Delivery method" },
+              { key: "subtotal", label: "Subtotal", alignRight: true }, { key: "coupon_discount", label: "Discount", alignRight: true },
+              { key: "delivery_fee", label: "Delivery fee", alignRight: true }, { key: "processing_fee", label: "Processing fee", alignRight: true },
+              { key: "total", label: "Total", alignRight: true }, { key: "payment_reference", label: "Payment reference" },
+            ]}
+            rows={orderExportRows}
+            disabled={isLoading}
+          />
         )}
 
         {isOrderDetailsMode ? (

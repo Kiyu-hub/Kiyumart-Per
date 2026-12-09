@@ -8,6 +8,7 @@ import { MobileSellerShell, Pills, StatusBadge, Spinner, EmptyState, MI, Ico, se
 import { displayOrderNumber } from "@/lib/orderNumber";
 import { staffOrderStatus, isPickupOrder, isVipBusOrder } from "@/lib/orderStatusText";
 import { isPaymentSettled, sellerStep } from "@shared/orderSteps";
+import { DataExportButtons } from "@/components/DataExportButtons";
 
 type Filter = "all" | "shop" | "in_progress" | "admin" | "completed" | "cancelled";
 const ghs = (n?: number) => `GH₵${(Number(n) || 0).toLocaleString("en-GH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -60,8 +61,23 @@ export default function MobileAdminOrders({ orders, isLoading, internalRiders, r
     const hay = [displayOrderNumber(o), o.orderNumber, o.seller?.storeName, o.sellerInfo?.storeName, o.seller?.name, o.buyer?.name, o.customerInfo?.name, o.buyer?.email].join(" ").toLowerCase();
     return hay.includes(needle);
   });
-
   const method = (o: any) => isPickupOrder(o) ? (String(o.deliveryZoneId || "").trim() ? "Pickup station" : "Pick up at shop") : (!internalRiders ? (isVipBusOrder(o) ? "VIP bus" : "Yango / Bolt") : "Delivery");
+  const exportRows = shown.map(({ o, s }) => ({
+    order_number: displayOrderNumber(o),
+    order_id: o.id,
+    created_at: o.createdAt || "",
+    seller: o.seller?.storeName || o.sellerInfo?.storeName || o.seller?.name || "",
+    buyer: o.buyer?.name || o.customerInfo?.name || "",
+    status: s.label,
+    payment_status: o.paymentStatus || "",
+    delivery_method: method(o),
+    subtotal: Number(o.subtotal || 0),
+    delivery_fee: Number(o.deliveryFee || 0),
+    processing_fee: Number(o.processingFee || 0),
+    total: Number(o.total || 0),
+    payment_reference: o.paymentReference || "",
+  }));
+
   const stat = (v: string, l: string) => (
     <div style={{ padding: 12, border: `1px solid ${p.line}`, borderRadius: 14, minWidth: 0 }}>
       <div style={{ fontSize: v.length > 7 ? 15 : 18, fontWeight: 700, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", lineHeight: "22px" }}>{v}</div>
@@ -89,6 +105,24 @@ export default function MobileAdminOrders({ orders, isLoading, internalRiders, r
         { value: "completed", label: "Completed", count: counts.completed },
         { value: "cancelled", label: "Cancelled", count: counts.cancelled },
       ]} value={filter} onChange={(v) => setFilter(v as Filter)} />
+      <div style={{ padding: "8px 24px 0" }}>
+        <DataExportButtons
+          title="Admin orders"
+          fileName="admin-orders"
+          reportType="admin_orders"
+          columns={[
+            { key: "order_number", label: "Order" }, { key: "order_id", label: "Order ID" },
+            { key: "created_at", label: "Created" }, { key: "seller", label: "Seller" },
+            { key: "buyer", label: "Buyer" }, { key: "status", label: "Status" },
+            { key: "payment_status", label: "Payment status" }, { key: "delivery_method", label: "Delivery method" },
+            { key: "subtotal", label: "Subtotal", alignRight: true }, { key: "delivery_fee", label: "Delivery fee", alignRight: true },
+            { key: "processing_fee", label: "Processing fee", alignRight: true }, { key: "total", label: "Total", alignRight: true },
+            { key: "payment_reference", label: "Payment reference" },
+          ]}
+          rows={exportRows}
+          disabled={isLoading}
+        />
+      </div>
       {followUpLoadError && (
         <div role="alert" style={{ margin: "8px 24px", color: p.ink, fontSize: 13 }}>
           Receipt follow-ups could not be loaded. Refresh the orders page to try again.
