@@ -23,7 +23,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { getProductCategoryLabel, productMatchesCategory } from "@/lib/categoryUtils";
-import { groupCategoriesByStoreType } from "@/lib/categoryGrouping";
+import { buildMarketplaceCategoryCollections } from "@/lib/marketplaceCategoryGroups";
 import {
   excludeFoodVendorProducts,
   getFoodStoreIdSet,
@@ -182,7 +182,10 @@ export default function MultiVendorHome() {
       !isFoodScoped(category) &&
       (getCategoryProductCount(category) > 0 || Boolean(category.requestedBySeller)),
   );
-  const homepageCategoryGroups = groupCategoriesByStoreType(categoriesWithProducts);
+  const homepageCategoryCollections = buildMarketplaceCategoryCollections(
+    categoriesWithProducts,
+    getCategoryProductCount,
+  );
   
   const isAdmin = user?.role === "admin";
   const shopDisplayMode = (settings as any)?.shopDisplayMode || "by-store";
@@ -264,9 +267,6 @@ export default function MultiVendorHome() {
     searchQuery ? (newArrivalProducts || []).filter(matchesProductSearch) : (newArrivalProducts || [])
   ).slice(0, 12);
 
-  const [showAllCategories, setShowAllCategories] = useState(false);
-  const CATEGORY_VISIBLE_THRESHOLD = 6;
-
   const { isMobile, isTablet } = useMobileDevice();
   if (isMobile || isTablet) {
     // Mobile shows every active category, even with zero products (it applies
@@ -277,6 +277,7 @@ export default function MultiVendorHome() {
           featuredProducts={mobileFeatured}
           newArrivalProducts={mobileNewArrivals}
           allProducts={mobileAllProducts}
+          categoryProducts={allProducts}
           categories={categories}
           stores={stores}
           wishlist={wishlist}
@@ -362,7 +363,7 @@ export default function MultiVendorHome() {
                   <Badge className="mv-badge text-sm" data-testid="badge-store-count">
                     {shopDisplayMode === "by-store" 
                       ? `${stores.length} ${stores.length === 1 ? "Store" : "Stores"}`
-                      : `${categoriesWithProducts.length} ${categoriesWithProducts.length === 1 ? "Category" : "Categories"}`
+                      : `${homepageCategoryCollections.length} ${homepageCategoryCollections.length === 1 ? "Category" : "Categories"}`
                     }
                   </Badge>
                 )}
@@ -391,26 +392,25 @@ export default function MultiVendorHome() {
                     <Skeleton key={i} className="aspect-[4/3] rounded-xl bg-gray-200 dark:bg-white/10" data-testid={`skeleton-category-${i}`} />
                   ))}
                 </div>
-              ) : categoriesWithProducts.length > 0 ? (
-                <div className="space-y-6" data-testid="grid-categories">
-                  {homepageCategoryGroups.map((group) => (
-                    <div key={group.key} data-testid={`category-group-${group.key}`}>
-                      <div className="mb-3 flex items-center justify-between border-b border-gray-200 pb-2 dark:border-white/10">
-                        <h3 className="text-sm font-semibold text-gray-700 dark:text-blue-100">{group.label}</h3>
-                        <span className="text-xs text-gray-500 dark:text-blue-200/70">{group.categories.length}</span>
-                      </div>
-                      <div className={showAllCategories ? "category-grid-expanded" : "category-grid"}>
-                        {group.categories.map((category) => (
-                          <CategoryCard
-                            key={category.id}
-                            category={category}
-                            name={category.name}
-                            image={category.image}
-                            slug={category.slug}
-                            productCount={getCategoryProductCount(category)}
-                          />
-                        ))}
-                      </div>
+              ) : homepageCategoryCollections.length > 0 ? (
+                <div
+                  className="flex gap-4 overflow-x-auto pb-2"
+                  data-testid="grid-categories"
+                  style={{ scrollbarWidth: "thin" }}
+                >
+                  {homepageCategoryCollections.map((collection) => (
+                    <div key={collection.key} className="w-[210px] shrink-0" data-testid={`category-group-${collection.key}`}>
+                      <CategoryCard
+                        id={collection.key}
+                        name={collection.name}
+                        image={collection.image}
+                        productCount={collection.productCount}
+                        onClick={() => navigate(
+                          collection.isMajor
+                            ? `/products?categoryGroup=${encodeURIComponent(collection.slug)}`
+                            : `/products?category=${encodeURIComponent(collection.categories[0].id)}`,
+                        )}
+                      />
                     </div>
                   ))}
                 </div>

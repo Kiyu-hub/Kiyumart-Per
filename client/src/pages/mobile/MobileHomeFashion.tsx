@@ -23,7 +23,8 @@ import { fetchSameOriginJson } from "@/lib/queryClient";
 import { usePlatformSettings } from "@/hooks/usePlatformSettings";
 import { useToast } from "@/hooks/use-toast";
 import { getMobileNavVariant } from "@/lib/homeVariant";
-import { groupCategoriesByStoreType } from "@/lib/categoryGrouping";
+import { buildMarketplaceCategoryCollections, type MarketplaceCategoryCollection } from "@/lib/marketplaceCategoryGroups";
+import { productMatchesCategory } from "@/lib/categoryUtils";
 import UserAvatar from "@/components/UserAvatar";
 import { Button } from "@/components/ui/button";
 import { ShoppingCart, Sun, Moon, Store, Truck } from "lucide-react";
@@ -48,6 +49,7 @@ export interface MobileHomeProps {
   featuredProducts: ProductWithMeta[];
   newArrivalProducts: ProductWithMeta[];
   allProducts?: ProductWithMeta[];
+  categoryProducts?: ProductWithMeta[];
   categories: Category[];
   stores: any[];
   wishlist: WishlistItem[];
@@ -203,6 +205,45 @@ function CategoryCircle({ cat, onClick }: { cat: any; onClick: () => void }) {
   );
 }
 
+function CategoryCollectionCard({
+  collection,
+  onClick,
+}: {
+  collection: MarketplaceCategoryCollection<Category>;
+  onClick: () => void;
+}) {
+  const detail = collection.productCount > 0
+    ? `${collection.productCount} ${collection.productCount === 1 ? "item" : "items"}`
+    : `${collection.categoryCount} ${collection.categoryCount === 1 ? "category" : "categories"}`;
+
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="kmf-press"
+      aria-label={`${collection.name}, ${detail}`}
+      style={{
+        flex: "none", width: 148, height: 116, position: "relative", overflow: "hidden",
+        border: `1px solid ${MO}`, borderRadius: 14, padding: 0, background: SHI,
+        textAlign: "left", cursor: "pointer", color: "#fff",
+      }}
+    >
+      <img
+        src={collection.image}
+        alt=""
+        loading="lazy"
+        onError={(event) => { event.currentTarget.style.display = "none"; }}
+        style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }}
+      />
+      <span aria-hidden="true" style={{ position: "absolute", inset: 0, background: "linear-gradient(180deg,rgba(0,0,0,.03) 24%,rgba(0,0,0,.76))" }} />
+      <span style={{ position: "absolute", left: 10, right: 10, bottom: 9 }}>
+        <span style={{ display: "block", fontSize: 13, fontWeight: 750, lineHeight: 1.15 }}>{collection.name}</span>
+        <span style={{ display: "block", fontSize: 10.5, marginTop: 4, opacity: 0.88 }}>{detail}</span>
+      </span>
+    </button>
+  );
+}
+
 // ── Banner slider: same data + renderer as MobileHome, dots instead of counter ──
 function FashionBannerSlider() {
   const [, navigate] = useLocation();
@@ -323,7 +364,7 @@ function FashionBannerSlider() {
 // Main component
 // ═════════════════════════════════════════════════════════════════════════════
 export function MobileHomeFashion({
-  featuredProducts = [], newArrivalProducts = [], allProducts = [],
+  featuredProducts = [], newArrivalProducts = [], allProducts = [], categoryProducts,
   categories = [], stores = [], wishlist = [], isLoading, onToggleWishlist,
 }: MobileHomeProps) {
   const { user }     = useAuth();
@@ -345,6 +386,7 @@ export function MobileHomeFashion({
   const safeFeatured    = Array.isArray(featuredProducts)  ? featuredProducts  : [];
   const safeNewArr      = Array.isArray(newArrivalProducts) ? newArrivalProducts : [];
   const safeAllProducts = Array.isArray(allProducts)       ? allProducts       : [];
+  const safeCategoryProducts = Array.isArray(categoryProducts) ? categoryProducts : safeAllProducts;
   const loading = isLoading;
 
   // Same food-separation rules as MobileHome.
@@ -352,6 +394,10 @@ export function MobileHomeFashion({
   const { foodVendorProducts: localVendorProducts, regularProducts: generalProducts } = useMemo(
     () => splitProductsByFoodStores(safeAllProducts, safeStores),
     [safeAllProducts, safeStores],
+  );
+  const categoryCountProducts = useMemo(
+    () => splitProductsByFoodStores(safeCategoryProducts, safeStores).regularProducts,
+    [safeCategoryProducts, safeStores],
   );
   const featuredNoFood = useMemo(
     () => safeFeatured.filter((p) => !foodStoreIds.has(String((p as any)?.storeId || ''))),
@@ -396,12 +442,20 @@ export function MobileHomeFashion({
       .map((x) => x.c);
   }, [safeCats]);
 
+  const visibleCategoryCollections = useMemo(
+    () => buildMarketplaceCategoryCollections(
+      visibleCats,
+      (category) => categoryCountProducts.filter((product) => productMatchesCategory(product, category)).length,
+    ),
+    [visibleCats, categoryCountProducts],
+  );
+
   // Admin-controlled discovery: Shop by Category OR Shop by Store — never both.
   // Same rule and fallback as MobileHome: single-store always browses by category;
   // multi-vendor follows shopDisplayMode (missing → 'by-store').
   const effectiveDisplayMode: string = !isMultiVendor ? 'by-category' : shopDisplayMode;
   const discoveryByStore = effectiveDisplayMode === 'by-store';
-  const showCategories = showShopBySection && !discoveryByStore && (loading || visibleCats.length > 0);
+  const showCategories = showShopBySection && !discoveryByStore && (loading || visibleCategoryCollections.length > 0);
   const showStores     = showShopBySection && discoveryByStore && (loading || visibleStores.length > 0);
   const showFeatured = showFeaturedSection && (loading || featuredNoFood.length > 0);
   const showNewArrivals = showNewArrivalsSection && (loading || newArrNoFood.length > 0);
@@ -699,16 +753,19 @@ export function MobileHomeFashion({
               ))}
             </div>
           ) : (
-            groupCategoriesByStoreType(visibleCats).map((group) => (
-              <div key={group.key} style={{ paddingTop: 4 }}>
-                <h3 style={{ margin: "8px 16px 10px", fontSize: 13, fontWeight: 700, color: MT }}>{group.label}</h3>
-                <div className="kmf-rail" style={{ gap: 14 }}>
-                  {group.categories.slice(0, 8).map((cat: any) => (
-                    <CategoryCircle key={cat.id} cat={cat} onClick={() => navigate(`/products?category=${cat.id}`)} />
-                  ))}
-                </div>
-              </div>
-            ))
+            <div className="kmf-rail" data-testid="mobile-category-collections">
+              {visibleCategoryCollections.map((collection) => (
+                <CategoryCollectionCard
+                  key={collection.key}
+                  collection={collection}
+                  onClick={() => navigate(
+                    collection.isMajor
+                      ? `/products?categoryGroup=${encodeURIComponent(collection.slug)}`
+                      : `/products?category=${encodeURIComponent(collection.categories[0].id)}`,
+                  )}
+                />
+              ))}
+            </div>
           )}
         </section>
       )}

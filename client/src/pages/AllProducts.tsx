@@ -16,6 +16,7 @@ import MarketplaceBannerCarousel from "@/components/MarketplaceBannerCarousel";
 import { useDebounce } from "@/hooks/useDebounce";
 import MobileListingView, { type ListingMode } from "@/components/mobile/MobileListingView";
 import { getProductCategoryLabel, productMatchesCategory } from "@/lib/categoryUtils";
+import { buildMarketplaceCategoryCollections } from "@/lib/marketplaceCategoryGroups";
 import { excludeFoodVendorProducts, getFoodStoreIdSet } from "@/lib/foodVendors";
 import { useMobileDevice } from "@/hooks/useMobileDevice";
 import { useLanguage } from "@/contexts/LanguageContext";
@@ -73,6 +74,7 @@ export default function AllProducts() {
   const sectionParam = new URLSearchParams(currentSearch).get("section");
   const section: "featured" | "new-arrivals" | null =
     sectionParam === "featured" || sectionParam === "new-arrivals" ? sectionParam : null;
+  const categoryGroupParam = new URLSearchParams(currentSearch).get("categoryGroup");
 
   // Initialize search query from URL parameters
   useEffect(() => {
@@ -121,7 +123,15 @@ export default function AllProducts() {
   // afterwards still works.
   const appliedCategoryLinkRef = useRef<string | null>(null);
   useEffect(() => {
-    const wanted = new URLSearchParams(currentSearch).get("category");
+    const params = new URLSearchParams(currentSearch);
+    if (params.get("categoryGroup")) {
+      if (appliedCategoryLinkRef.current !== currentSearch) {
+        setSelectedCategory(null);
+        appliedCategoryLinkRef.current = currentSearch;
+      }
+      return;
+    }
+    const wanted = params.get("category");
     if (!wanted || appliedCategoryLinkRef.current === currentSearch) return;
     const list = Array.isArray(categories) ? categories : [];
     if (list.length === 0) return;
@@ -169,6 +179,16 @@ export default function AllProducts() {
   const isFoodScopedCategory = (category: any) =>
     Array.isArray(category?.storeTypes) &&
     category.storeTypes.some((t: string) => t === "food_beverages" || t === "restaurant");
+  const categoryCollections = useMemo(
+    () => buildMarketplaceCategoryCollections(
+      (Array.isArray(categories) ? categories : []).filter((category: any) => !isFoodScopedCategory(category)),
+      (category) => nonFoodProducts.filter((product) => productMatchesCategory(product, category)).length,
+    ),
+    [categories, nonFoodProducts],
+  );
+  const categoryGroup = categoryCollections.find(
+    (collection) => collection.isMajor && collection.slug === categoryGroupParam,
+  ) || null;
 
   // Use debounced search query for filtering
   const filteredProducts = useMemo(() => {
@@ -184,27 +204,31 @@ export default function AllProducts() {
       const matchesCategory =
         !selectedCategory ||
         productMatchesCategory(product, (Array.isArray(categories) ? categories : []).find((c: any) => c.slug === selectedCategory) || { slug: selectedCategory });
-      return matchesSearch && matchesCategory;
+      const matchesCategoryGroup = !categoryGroupParam
+        ? true
+        : Boolean(categoryGroup?.categories.some((category) => productMatchesCategory(product, category)));
+      return matchesSearch && matchesCategory && matchesCategoryGroup;
     });
     if (section === "new-arrivals") {
       list.sort((a: any, b: any) => new Date(b?.createdAt || 0).getTime() - new Date(a?.createdAt || 0).getTime());
     }
     return list;
-  }, [nonFoodProducts, debouncedSearchQuery, selectedCategory, categories, section]);
+  }, [nonFoodProducts, debouncedSearchQuery, selectedCategory, categories, section, categoryGroupParam, categoryGroup]);
 
   const availableCategories = useMemo(() => {
     return categories.filter((category: any) =>
       !isFoodScopedCategory(category) &&
+      (!categoryGroup || categoryGroup.categories.some((groupCategory) => groupCategory.id === category.id)) &&
       nonFoodProducts.some((product) => productMatchesCategory(product, category)),
     );
-  }, [categories, nonFoodProducts]);
+  }, [categories, nonFoodProducts, categoryGroup]);
 
   // ── Parse URL for category/title context ─────────────────
   const urlParams = new URLSearchParams(currentSearch);
   const categoryParam = selectedCategory || urlParams.get("category");
   const titleParam = urlParams.get("title") || "";
   const sectionTitle = section === "featured" ? "Featured picks" : section === "new-arrivals" ? "New arrivals" : "";
-  const pageTitle = titleParam || sectionTitle || (categoryParam
+  const pageTitle = titleParam || sectionTitle || categoryGroup?.name || (categoryParam
     ? (Array.isArray(categories) ? categories : []).find((c: any) => c.slug === categoryParam || c.id === categoryParam)?.name || "Products"
     : "All products");
 
@@ -215,21 +239,24 @@ export default function AllProducts() {
 
   if (isMobile) {
     const isDarkVal = typeof document !== "undefined" && document.documentElement.classList.contains("dark");
-    const isFiltered = Boolean(section || selectedCategory || debouncedSearchQuery.trim());
+    const isFiltered = Boolean(section || selectedCategory || categoryGroupParam || debouncedSearchQuery.trim());
     const displayProducts = filteredProducts.length > 0 || isFiltered ? filteredProducts : nonFoodFeatured;
     const urlCategory = urlParams.get("category");
     const categoryObj = urlCategory
       ? (Array.isArray(categories) ? categories : []).find((c: any) => c.slug === urlCategory || c.id === urlCategory) || null
       : null;
-    const mode: ListingMode = section ?? (urlCategory ? "category" : "all");
+    const mode: ListingMode = section ?? (urlCategory || categoryGroupParam ? "category" : "all");
+    const categoryCover = categoryGroup
+      ? { name: categoryGroup.name, image: categoryGroup.image }
+      : categoryObj;
     return (
       <MobileListingView
-        key={`${mode}:${urlCategory || ""}`}
+        key={`${mode}:${urlCategory || categoryGroupParam || ""}`}
         mode={mode}
         title={pageTitle}
         products={displayProducts}
         isLoading={isLoading}
-        category={categoryObj}
+        category={categoryCover}
         chips={availableCategories}
         selectedChip={selectedCategory}
         onSelectChip={setSelectedCategory}
@@ -254,7 +281,7 @@ export default function AllProducts() {
               <div className="flex items-center gap-3">
                 <ShoppingBag className="w-6 h-6 text-primary" />
                 <h1 className="text-3xl font-bold text-foreground dark:text-white" data-testid="heading-all-products">
-                  All Products
+                  {pageTitle}
                 </h1>
               </div>
               <Badge variant="outline" className="text-sm" data-testid="badge-product-count">
