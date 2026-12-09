@@ -457,9 +457,16 @@ export function AdminDeliveryZonesPage({
             if (!open && (createZoneMutation.isPending || updateZoneMutation.isPending)) return;
             handleDialogOpenChange(open);
           }}>
-            <DialogContent className="sm:max-w-3xl max-h-[90vh] overflow-y-auto">
-              <form onSubmit={form.handleSubmit(handleSubmit)}>
-                <DialogHeader>
+            <DialogContent
+              className={isMobile && isPickupStationPage
+                ? "sm:max-w-3xl max-h-[92dvh] overflow-hidden p-0"
+                : "sm:max-w-3xl max-h-[90vh] overflow-y-auto"}
+              style={isMobile && isPickupStationPage
+                ? { display: "flex", flexDirection: "column", height: "92dvh", maxHeight: "92dvh", width: "100vw", maxWidth: "100vw", padding: 0, overflow: "hidden" }
+                : undefined}
+            >
+              <form onSubmit={form.handleSubmit(handleSubmit)} className={isMobile && isPickupStationPage ? "flex min-h-0 flex-1 flex-col" : undefined}>
+                <DialogHeader className={isMobile && isPickupStationPage ? "sticky top-0 z-10 shrink-0 border-b bg-background px-5 pb-4 pt-5 pr-12 text-left" : undefined}>
                   <DialogTitle>
                     {editingZone
                       ? isPickupStationPage ? "Edit Pickup Station" : "Edit Delivery Zone"
@@ -472,7 +479,9 @@ export function AdminDeliveryZonesPage({
                   </DialogDescription>
                 </DialogHeader>
 
-                <div className="space-y-4 py-4">
+                <div className={isMobile && isPickupStationPage
+                  ? "min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-5 py-5"
+                  : "space-y-4 py-4"}>
                   <div className="space-y-2">
                     <Label htmlFor="name">{isPickupStationPage ? "Pickup Station Name" : "Zone Name"}</Label>
                     <Input
@@ -682,7 +691,9 @@ export function AdminDeliveryZonesPage({
                   </div>
                 </div>
 
-                <DialogFooter>
+                <DialogFooter className={isMobile && isPickupStationPage
+                  ? "sticky bottom-0 z-10 flex-col gap-2 border-t bg-background px-5 py-4"
+                  : undefined}>
                   {isMobile && editingZone && (
                     <Button type="button" variant="ghost" className="text-destructive mr-auto" disabled={deleteZoneMutation.isPending}
                       onClick={() => { if (window.confirm(`Delete ${isPickupStationPage ? "pickup station" : "delivery zone"} "${editingZone.name}"?`)) { deleteZoneMutation.mutate(editingZone.id); handleDialogOpenChange(false); } }}>
@@ -692,6 +703,7 @@ export function AdminDeliveryZonesPage({
                   <Button
                     type="button"
                     variant="outline"
+                    className={isMobile && isPickupStationPage ? "w-full" : undefined}
                       onClick={() => handleDialogOpenChange(false)}
                   >
                     Cancel
@@ -699,6 +711,7 @@ export function AdminDeliveryZonesPage({
                   <Button
                     type="submit"
                     disabled={createZoneMutation.isPending || updateZoneMutation.isPending}
+                    className={isMobile && isPickupStationPage ? "w-full" : undefined}
                     data-testid="button-save-zone"
                   >
                     {createZoneMutation.isPending || updateZoneMutation.isPending ? (

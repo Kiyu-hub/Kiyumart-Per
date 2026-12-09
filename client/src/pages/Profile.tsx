@@ -676,14 +676,26 @@ export default function Profile() {
                               {order.createdAt}
                             </p>
                           </div>
-                          <Button 
-                            variant="outline" 
-                            size="sm"
-                            onClick={() => navigate(`/track/${encodeURIComponent(order.id)}`)}
-                            data-testid={`button-view-order-${order.id}`}
-                          >
-                            View Details
-                          </Button>
+                          <div className="flex flex-wrap justify-end gap-2">
+                            {order.buyerId === user?.id && ["paid", "completed", "success", "successful"].includes(String(order.paymentStatus || "").toLowerCase()) && (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => navigate(`/orders/${encodeURIComponent(order.id)}/receipt`)}
+                                data-testid={`button-profile-receipt-${order.id}`}
+                              >
+                                Download receipt
+                              </Button>
+                            )}
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => navigate(`/track/${encodeURIComponent(order.id)}`)}
+                              data-testid={`button-view-order-${order.id}`}
+                            >
+                              View Details
+                            </Button>
+                          </div>
                         </div>
                       ))}
                     </div>

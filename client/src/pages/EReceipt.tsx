@@ -8,6 +8,7 @@ import { Separator } from "@/components/ui/separator";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { useToast } from "@/hooks/use-toast";
 import { buildCsv, logReportActivity, triggerDownload } from "@/lib/reporting";
+import { buildExcelXml, downloadTextFile } from "@/lib/dataExport";
 import { generateBrandedReceiptPdf } from "@/lib/pdfReceipt";
 import { usePlatformSettings } from "@/hooks/usePlatformSettings";
 import QRCode from "react-qr-code";
@@ -91,7 +92,7 @@ export default function EReceipt() {
   const { isMobile } = useMobileDevice();
   const isDark = useSubpageDark();
   const [showExportOptions, setShowExportOptions] = useState(false);
-  const [exporting, setExporting] = useState<"none" | "csv" | "pdf">("none");
+  const [exporting, setExporting] = useState<"none" | "csv" | "excel" | "pdf">("none");
 
   const { data, isLoading } = useQuery<ReceiptPayload>({
     queryKey: ["/api/receipts", id],
@@ -154,6 +155,66 @@ export default function EReceipt() {
       await logReportActivity({ action: "download", reportType: "order_receipt", format: "csv", scope: reportScope, status: "success" });
     } catch {
       await logReportActivity({ action: "generate", reportType: "order_receipt", format: "csv", scope: reportScope, status: "failed" });
+    } finally {
+      setExporting("none");
+    }
+  };
+
+  const exportExcel = async () => {
+    try {
+      await logReportActivity({ action: "request", reportType: "order_receipt", format: "excel", scope: reportScope, status: "success" });
+      setExporting("excel");
+      const rows = data.items.map((item) => ({
+        receiptNumber: data.receipt.receiptNumber,
+        orderNumber: data.order.orderNumber,
+        orderId: data.order.id,
+        productName: item.productName,
+        quantity: item.quantity,
+        unitPrice: Number(item.price),
+        lineTotal: Number(item.lineTotal),
+        orderStatus: data.order.status,
+        paymentStatus: data.order.paymentStatus,
+        deliveryMethod: data.order.deliveryMethod,
+        transactionReference: data.transaction?.reference || "",
+        subtotal: Number(data.financial.subtotal || 0),
+        deliveryFee: Number(data.financial.deliveryFee || 0),
+        paystackProcessingFee: Number(data.financial.processingFee || 0),
+        couponDiscount: Number(data.financial.couponDiscount || 0),
+        totalPaid: Number(data.financial.total || 0),
+      }));
+      const columns = [
+        { key: "receiptNumber", label: "Receipt number" },
+        { key: "orderNumber", label: "Order number" },
+        { key: "orderId", label: "Order ID" },
+        { key: "productName", label: "Product" },
+        { key: "quantity", label: "Quantity", alignRight: true },
+        { key: "unitPrice", label: "Unit price", alignRight: true },
+        { key: "lineTotal", label: "Line total", alignRight: true },
+        { key: "orderStatus", label: "Order status" },
+        { key: "paymentStatus", label: "Payment status" },
+        { key: "deliveryMethod", label: "Delivery method" },
+        { key: "transactionReference", label: "Payment reference" },
+        { key: "subtotal", label: "Subtotal", alignRight: true },
+        { key: "deliveryFee", label: "Delivery fee", alignRight: true },
+        { key: "paystackProcessingFee", label: "Paystack processing fee", alignRight: true },
+        { key: "couponDiscount", label: "Coupon discount", alignRight: true },
+        { key: "totalPaid", label: "Total paid", alignRight: true },
+      ];
+      downloadTextFile(
+        buildExcelXml("Order receipt", columns, rows),
+        `${data.receipt.receiptNumber}.xls`,
+        "application/vnd.ms-excel;charset=utf-8",
+      );
+      await logReportActivity({ action: "generate", reportType: "order_receipt", format: "excel", scope: reportScope, status: "success" });
+      await logReportActivity({ action: "download", reportType: "order_receipt", format: "excel", scope: reportScope, status: "success" });
+      toast({ title: "Excel receipt downloaded" });
+    } catch (error) {
+      await logReportActivity({ action: "generate", reportType: "order_receipt", format: "excel", scope: reportScope, status: "failed" });
+      toast({
+        title: "Couldn't generate Excel receipt",
+        description: error instanceof Error ? error.message : "Please try again.",
+        variant: "destructive",
+      });
     } finally {
       setExporting("none");
     }
@@ -280,6 +341,10 @@ export default function EReceipt() {
                 <Button variant="outline" className="w-full" data-testid="button-export-csv" onClick={() => void exportCsv()} disabled={exporting !== "none"}>
                   <Download className="h-4 w-4 mr-2" />
                   {exporting === "csv" ? "Preparing CSV..." : "Download spreadsheet (CSV)"}
+                </Button>
+                <Button variant="outline" className="w-full" data-testid="button-export-excel" onClick={() => void exportExcel()} disabled={exporting !== "none"}>
+                  <Download className="h-4 w-4 mr-2" />
+                  {exporting === "excel" ? "Preparing Excel..." : "Download Excel (.xls)"}
                 </Button>
                 <Button variant="secondary" className="w-full" onClick={() => navigate(`/orders/${id}`)}>
                   View Order Details

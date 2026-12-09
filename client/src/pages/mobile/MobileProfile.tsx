@@ -10,7 +10,7 @@ import { useToast } from "@/hooks/use-toast";
 import UserAvatar from "@/components/UserAvatar";
 import { usePlatformSettings } from "@/hooks/usePlatformSettings";
 import { MobileSubpageHeader } from "@/components/mobile/MobileSubpage";
-import { User as UserIcon, Lock, Settings as SettingsIcon, ShoppingBag, Heart, Bell, Gift, Lightbulb, Headphones, LogOut, Camera, ChevronRight, Scissors, type LucideIcon } from "lucide-react";
+import { User as UserIcon, Lock, Settings as SettingsIcon, ShoppingBag, Heart, Bell, Gift, Lightbulb, Headphones, LogOut, Camera, ChevronRight, Scissors, Download, FileText, type LucideIcon } from "lucide-react";
 
 const F = '-apple-system,"SF Pro Text","SF Pro",system-ui,sans-serif';
 
@@ -209,6 +209,9 @@ export function MobileProfile() {
   const phone   = profile?.phone || '';
   const avatar  = profile?.profileImage || '';
   const activeOrders = (orders as any[]).filter(o => !['completed', 'cancelled', 'delivered'].includes(o.status)).length;
+  const paidOrders = (orders as any[])
+    .filter((order) => order.buyerId === user?.id && ["paid", "completed", "success", "successful"].includes(String(order.paymentStatus || "").toLowerCase()))
+    .sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
   const referralUrl = profile?.referralCode ? `${window.location.origin}/signup?ref=${profile.referralCode}` : null;
 
   // ── Edit state ───────────────────────────────────────────────────────────────
@@ -400,6 +403,44 @@ export function MobileProfile() {
         <PlainRow icon={Heart} label="Wishlist" onClick={() => navigate('/wishlist')} isDark={isDark} />
         <PlainRow icon={Bell} label="Notifications" right={notifCount > 99 ? '99+' : notifCount} onClick={() => navigate('/notifications')} isDark={isDark} last />
       </PlainGroup>
+
+      {isBuyer && (
+        <PlainGroup title="Paid order receipts" isDark={isDark}>
+          {paidOrders.length === 0 ? (
+            <p style={{ margin: 0, padding: '16px', fontSize: 14, color: soft }}>Receipts for paid orders will appear here.</p>
+          ) : (
+            <>
+              {paidOrders.slice(0, 5).map((order, index) => (
+                <button
+                  key={order.id}
+                  type="button"
+                  onClick={() => navigate(`/orders/${encodeURIComponent(order.id)}/receipt`)}
+                  data-testid={`button-mobile-profile-receipt-${order.id}`}
+                  style={{ width: '100%', minHeight: 62, padding: '10px 16px', display: 'flex', alignItems: 'center', gap: 12, border: 0, borderBottom: index === Math.min(paidOrders.length, 5) - 1 ? 'none' : `1px solid ${line}`, background: card, color: ink, textAlign: 'left', cursor: 'pointer', fontFamily: F }}
+                >
+                  <FileText size={20} strokeWidth={1.75} aria-hidden="true" />
+                  <span style={{ flex: 1, minWidth: 0 }}>
+                    <span style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 14, fontWeight: 600 }}>
+                      Order #{order.orderNumber || String(order.id).slice(0, 8).toUpperCase()}
+                    </span>
+                    <span style={{ display: 'block', marginTop: 3, fontSize: 12, color: soft }}>
+                      {order.createdAt ? new Date(order.createdAt).toLocaleDateString('en-GH') : 'Date unavailable'} · Paid
+                    </span>
+                  </span>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, flexShrink: 0, color: '#00796B', fontSize: 13, fontWeight: 700 }}>
+                    <Download size={15} aria-hidden="true" /> PDF
+                  </span>
+                </button>
+              ))}
+              {paidOrders.length > 5 && (
+                <button type="button" onClick={() => navigate('/orders')} style={{ width: '100%', height: 48, border: 0, background: card, color: '#00796B', fontSize: 14, fontWeight: 700, cursor: 'pointer', fontFamily: F }}>
+                  View all orders
+                </button>
+              )}
+            </>
+          )}
+        </PlainGroup>
+      )}
 
       <PlainGroup title="More" isDark={isDark}>
         <PlainRow icon={Gift} label="Referral" onClick={() => navigate('/referral')} isDark={isDark} />
