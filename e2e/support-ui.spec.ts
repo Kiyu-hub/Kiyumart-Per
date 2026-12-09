@@ -115,6 +115,65 @@ test('Customer mobile support chat exposes voice notes', async ({ page, request 
   await expect(page.getByRole('button', { name: 'Record a voice note' })).toBeVisible();
 });
 
+test('Customer support message appears before the send request finishes', async ({ page, request }) => {
+  const buyerToken = await getTestToken(request, 'buyer@kiyumart.com');
+  const subject = 'Instant support message test';
+  const createRes = await request.post('http://localhost:5000/api/support/conversations', {
+    data: { subject, message: 'Initial customer support request' },
+    headers: { Authorization: `Bearer ${buyerToken}` },
+  });
+  expect(createRes.ok()).toBeTruthy();
+  const conversation = await createRes.json();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await setAuthCookie(page, request, 'buyer@kiyumart.com');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('http://localhost:5000/support');
+  await page.getByTestId('support-ticket').filter({ hasText: subject }).click();
+  await expect(page.getByTestId('m-customer-support-chat')).toBeVisible();
+
+  let releasePost!: () => void;
+  let markPostStarted!: () => void;
+  const postStarted = new Promise<void>((resolve) => {
+    markPostStarted = resolve;
+  });
+  const responseGate = new Promise<void>((resolve) => {
+    releasePost = resolve;
+  });
+  const sentMessage = 'I can see this before the server replies';
+
+  await page.route(/\/api\/support\/conversations\/[^/]+\/messages$/, async (route) => {
+    if (route.request().method() !== 'POST') {
+      await route.continue();
+      return;
+    }
+
+    markPostStarted();
+    await responseGate;
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        id: 'optimistic-support-message-confirmed',
+        conversationId: conversation.id,
+        senderId: conversation.customerId,
+        message: sentMessage,
+        isRead: false,
+        createdAt: new Date().toISOString(),
+      }),
+    });
+  });
+
+  try {
+    await page.getByTestId('m-chat-input').fill(sentMessage);
+    await page.getByTestId('m-chat-send').click();
+    await postStarted;
+    await expect(page.getByText(sentMessage, { exact: true })).toBeVisible();
+  } finally {
+    releasePost();
+  }
+});
+
 test('Agent can view and respond to ticket via UI (assign & resolve)', async ({ page, request }) => {
   // Ensure there's at least one ticket created by the previous test
   await setAuthCookie(page, request, 'agent@kiyumart.com');

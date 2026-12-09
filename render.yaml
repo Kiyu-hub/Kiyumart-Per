@@ -1,12 +1,13 @@
-# Render deployment configuration — KiyuMart backend (API server).
+# Render deployment configuration — KiyuMart API server.
 # https://render.com/docs/yaml-spec
 #
 # Deploy: Render Dashboard → New + → Blueprint → connect this GitHub repo.
 # Render reads this file and creates the service, prompting you for every secret
 # marked `sync: false` (those are never stored in git).
 #
-# The frontend is hosted separately on Netlify (see netlify.toml). This service
-# is the API/backend only. Render injects PORT automatically; the server reads it.
+# Netlify is the canonical public frontend (see netlify.toml). The production
+# Express process also serves the built SPA as a fallback on the Render host.
+# Render injects PORT automatically; the server reads it.
 
 services:
   - type: web
@@ -30,6 +31,7 @@ services:
         value: production
       - key: KIYUMART_USE_EMBEDDED_VITE
         value: "false"
+        # This disables Vite's development middleware; production serves dist/public.
       - key: FRONTEND_URL
         value: https://kiyumart.com
 

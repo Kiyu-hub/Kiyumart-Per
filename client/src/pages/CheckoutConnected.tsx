@@ -2041,7 +2041,7 @@ export default function CheckoutConnected() {
                           <div className="text-sm font-medium line-clamp-2">{item.product!.name}</div>
                           <div className="text-sm text-muted-foreground">Qty: {item.quantity}</div>
                           {hasDiscount && (
-                            <Badge variant="secondary" className="bg-green-100 dark:bg-green-900 text-green-800 dark:text-green-100" data-testid={`badge-discount-${item.id}`}>
+                            <Badge variant="destructive" className="bg-red-600 text-white dark:bg-red-600 dark:text-white" data-testid={`badge-discount-${item.id}`}>
                               {discount}% OFF
                             </Badge>
                           )}

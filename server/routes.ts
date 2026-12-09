@@ -112,7 +112,12 @@ function isNonFashionSellerRequest(storeType: unknown, businessType?: unknown): 
   return typeof storeType === "string" && storeType !== "" && !isFashionStoreType(storeType);
 }
 import buildPaystackInitializePayload from './paystackUtils';
-import { getValidFrontendUrl, getFrontendUrlSync, clearFrontendUrlCache } from './frontendUrlResolver';
+import {
+  buildPaymentCallbackUrl,
+  getValidFrontendUrl,
+  clearFrontendUrlCache,
+  officialFrontendUrl,
+} from './frontendUrlResolver';
 import { runtimeConfig } from "./config/runtimeConfig";
 // WhatsApp-style messaging services
 import { presenceService } from "./services/presenceService";
@@ -1263,7 +1268,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           {
             key: "FRONTEND_URL",
             label: "Frontend URL",
-            note: "Your Netlify/Vercel URL (e.g. https://mystore.netlify.app). Used for Paystack callbacks and password-reset emails. Can also be set in Settings → Hosting.",
+            note: "Your public website URL (e.g. https://mystore.com). Used for Paystack callbacks and password-reset emails. Can also be set in Settings → Hosting.",
             isSet: bool(e.FRONTEND_URL),
             sensitive: false,
             value: e.FRONTEND_URL?.trim() || null,
@@ -18757,9 +18762,6 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // ============ Frontend URL Status (Admin) ============
   app.get("/api/admin/frontend-url-status", requireAuth, requireRole("admin", "super_admin"), requirePermission("manage_platform_settings"), async (req, res) => {
     try {
-      // Get synchronously first (uses cache)
-      const syncUrl = getFrontendUrlSync();
-      
       // Get async to perform fresh check if requested
       const forceRefresh = req.query.refresh === 'true';
       if (forceRefresh) {
@@ -18778,16 +18780,21 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
 
       const configuredUrl = dbUrl || envUrl;
-      const isHealthy = validUrl === (configuredUrl.replace(/\/$/, '') || 'http://localhost:5173');
+      const normalizedConfiguredUrl = configuredUrl ? officialFrontendUrl(configuredUrl) : validUrl;
+      const isHealthy = validUrl === normalizedConfiguredUrl;
+      const fallbackUrl = process.env.NODE_ENV === "production"
+        ? "https://kiyumart.com"
+        : "http://localhost:5173";
 
       res.json({
         dbConfiguredUrl: dbUrl || null,
         envConfiguredUrl: envUrl || null,
         configuredUrl,
         resolvedUrl: validUrl,
+        callbackUrl: buildPaymentCallbackUrl(validUrl),
         isHealthy,
-        isFallingBack: validUrl === 'http://localhost:5173' && Boolean(configuredUrl),
-        fallbackUrl: 'http://localhost:5173',
+        isFallingBack: Boolean(configuredUrl) && !isHealthy,
+        fallbackUrl,
         cacheInfo: {
           message: forceRefresh ? 'Cache cleared, fresh check performed' : 'Using cached result',
           ttl: '60 seconds'
@@ -19911,24 +19918,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(400).json({ error: "Invalid order amount", userMessage: "Order amount must be greater than zero." });
       }
       
-      // Initialize payment with Paystack with timeout
-      // Prefer FRONTEND_URL (deployed front-end) for Paystack redirect so users return to the client
-      // Fallback to request host for local/dev runs.
-      // Prefer DB-configured frontendUrl (if set) then resolver
-      const settingsForCallback = await storage.getPlatformSettings();
-      const dbFrontend = (settingsForCallback as any).frontendUrl || '';
-      const { getFrontendUrlSync, officialFrontendUrl } = await import('./frontendUrlResolver');
-      const resolverHost = getFrontendUrlSync(`${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
-      // Old saved Netlify addresses become https://kiyumart.com (official domain).
-      const frontendHost = officialFrontendUrl(dbFrontend || resolverHost);
-      const callbackBase = frontendHost || `${req.protocol}://${req.get('host')}`;
-      if (!callbackBase || callbackBase.startsWith('/')) {
-        return res.status(503).json({
-          error: "Frontend URL not configured",
-          userMessage: "Payment cannot be initialized: the platform redirect URL is not configured. Please contact support.",
-        });
-      }
-      const callbackUrl = `${callbackBase}/payment/verify`;
+      // Use the same validated public frontend resolution as admin diagnostics.
+      // Never derive a payment callback from the API request host.
+      const callbackUrl = buildPaymentCallbackUrl(await getValidFrontendUrl());
       const {
         isValidGhanaMobileMoneyNumber,
         normalizeGhanaMobileMoneyNumber,

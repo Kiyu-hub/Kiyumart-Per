@@ -59,6 +59,7 @@ interface FrontendUrlStatus {
   envConfiguredUrl?: string | null;
   configuredUrl: string;
   resolvedUrl: string;
+  callbackUrl?: string;
   isHealthy: boolean;
   isFallingBack: boolean;
   fallbackUrl: string;
@@ -2547,7 +2548,7 @@ export default function AdminSettings() {
                   </div>
 
                   <div className="space-y-2">
-                    <Label htmlFor="frontendUrl">Payment Callback URL</Label>
+                    <Label htmlFor="frontendUrl">Public frontend URL</Label>
                     <Input
                       id="frontendUrl"
                       type="url"
@@ -2556,7 +2557,7 @@ export default function AdminSettings() {
                       data-testid="input-frontend-url"
                     />
                     <p className="text-xs text-muted-foreground">
-                      Your store's frontend URL used for Paystack payment redirects (e.g., https://mystore.com). Leave empty to use environment variable FRONTEND_URL.
+                      Your public website URL. Paystack redirects to its /payment/verify route; leave empty to use FRONTEND_URL.
                     </p>
                     {form.formState.errors.frontendUrl && (
                       <p className="text-sm text-destructive">
@@ -4516,9 +4517,9 @@ export default function AdminSettings() {
                       <CardContent className="space-y-6">
                         {/* Frontend URL */}
                         <div className="space-y-2">
-                          <Label htmlFor="frontendUrl-hosting">Frontend URL (Netlify)</Label>
+                          <Label htmlFor="frontendUrl-hosting">Public frontend URL</Label>
                           <Input id="frontendUrl-hosting" {...form.register("frontendUrl")} placeholder="https://kiyumart.com" className="font-mono text-sm" />
-                          <p className="text-xs text-muted-foreground">Used for Paystack payment redirect callbacks and CORS. Must match your Netlify domain exactly.</p>
+                          <p className="text-xs text-muted-foreground">Used for Paystack callbacks and CORS. Must be the public website domain, not the API service URL.</p>
                         </div>
 
                         {/* Deploy Hook */}
@@ -4626,10 +4627,15 @@ export default function AdminSettings() {
                           </div>
                         </div>
 
+                        <div>
+                          <p className="text-xs font-medium text-muted-foreground uppercase">Paystack callback URL</p>
+                          <p className="text-sm font-mono break-all">{frontendUrlQuery.data.callbackUrl || "Unknown"}</p>
+                        </div>
+
                         {frontendUrlQuery.data.isFallingBack && (
                           <div className="p-3 rounded-lg bg-yellow-500/10 border border-yellow-500/20">
                             <p className="text-xs text-yellow-700 dark:text-yellow-400">
-                              <strong>Fallback Active:</strong> The configured Netlify URL appears to be unreachable. Payment redirects are using localhost instead. Check your deployment status.
+                              <strong>Fallback Active:</strong> The configured public frontend URL could not be used. The resolved URL above is currently used for payment callbacks. Check your deployment settings.
                             </p>
                           </div>
                         )}

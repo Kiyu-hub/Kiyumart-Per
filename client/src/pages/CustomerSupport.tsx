@@ -70,6 +70,7 @@ interface Message {
   isRead?: boolean | null;
   readAt?: string | null;
   createdAt: string;
+  pending?: boolean;
 }
 
 interface SupportAttachment {
@@ -115,8 +116,8 @@ function isSystemIdentityText(value?: string | null): boolean {
   return normalized.includes("system");
 }
 
-function sanitizeSupportDisplayName(name?: string | null, fallback = "Support Team"): string {
-  if (isSystemIdentityText(name)) return "Super Administrator";
+function sanitizeSupportDisplayName(name?: string | null, fallback = "Our Support Team"): string {
+  if (isSystemIdentityText(name)) return "Our Support Team";
   const normalized = String(name || "").trim();
   return normalized || fallback;
 }
@@ -279,7 +280,7 @@ export default function CustomerSupport() {
       toast({
         title: "Support Ticket Created",
         description: isRestrictedOperationalUser
-          ? "Your appeal ticket has been submitted to admin support."
+          ? "Your appeal ticket has been sent to Our Support Team."
           : "We'll respond to your request soon.",
       });
       queryClient.setQueryData<SupportConversation[]>(["/api/support/conversations"], (current = []) => {
@@ -307,14 +308,62 @@ export default function CustomerSupport() {
       const res = await apiRequest("POST", `/api/support/conversations/${data.conversationId}/messages`, {
         message: data.message,
       });
-      return res.json();
+      const savedMessage = await res.json() as Partial<Message>;
+      if (!savedMessage.id) {
+        throw new Error("Support didn't confirm your message. Please try again.");
+      }
+      return savedMessage;
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/support/conversations", selectedConversation, "/messages"] });
+    onMutate: async ({ conversationId, message: sentMessage }) => {
+      const queryKey = ["/api/support/conversations", conversationId, "/messages"] as const;
+      await queryClient.cancelQueries({ queryKey });
+      if (!user?.id) return;
+
+      const optimisticId = `optimistic-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const optimisticMessage: Message = {
+        id: optimisticId,
+        senderId: user.id,
+        senderName: user.name || "You",
+        senderDisplayName: user.name || (isSupportStaff ? "Our Support Agent" : "You"),
+        senderRole: user.role || null,
+        message: sentMessage,
+        isRead: false,
+        createdAt: new Date().toISOString(),
+        pending: true,
+      };
+      queryClient.setQueryData<Message[]>(queryKey, (current = []) => [...current, optimisticMessage]);
+      return { queryKey, optimisticId };
+    },
+    onSuccess: (savedMessage, variables, context) => {
+      if (context) {
+        queryClient.setQueryData<Message[]>(context.queryKey, (current) => {
+          if (!current) return current;
+          const savedId = savedMessage.id;
+          if (savedId && current.some((message) => message.id === savedId)) {
+            return current.filter((message) => message.id !== context.optimisticId);
+          }
+          return current.map((message) =>
+            message.id === context.optimisticId
+              ? {
+                  ...message,
+                  id: savedId || message.id,
+                  createdAt: savedMessage.createdAt || message.createdAt,
+                  isRead: savedMessage.isRead ?? message.isRead,
+                  pending: false,
+                }
+              : message
+          );
+        });
+      }
+      queryClient.invalidateQueries({ queryKey: context?.queryKey || ["/api/support/conversations", variables.conversationId, "/messages"] });
       queryClient.invalidateQueries({ queryKey: ["/api/support/conversations"] });
-      setMessage("");
     },
-    onError: (error: Error) => {
+    onError: (error: Error, _variables, context) => {
+      if (context) {
+        queryClient.setQueryData<Message[]>(context.queryKey, (current) =>
+          current?.filter((message) => message.id !== context.optimisticId)
+        );
+      }
       toast({
         title: "Error",
         description: error.message || "Failed to send message",
@@ -489,7 +538,7 @@ export default function CustomerSupport() {
       return res.json();
     },
     onSuccess: () => {
-      toast({ title: "Call requested", description: "An admin has been notified and will call you back shortly." });
+      toast({ title: "Call requested", description: "Our Support Team has been notified and will call you back shortly." });
     },
     onError: () => {
       toast({ title: "Request failed", description: "Could not send call request.", variant: "destructive" });
@@ -497,14 +546,18 @@ export default function CustomerSupport() {
   });
 
   const handleSendMessage = () => {
-    if (!message.trim() || !selectedConversation) return;
+    const sentMessage = message.trim();
+    if (!sentMessage || !selectedConversation) return;
     if (socket && peerUserId) {
       socket.emit("stop_typing", { receiverId: peerUserId });
     }
     if (socket) {
       socket.emit("support_stop_typing", { conversationId: selectedConversation });
     }
-    sendMessageMutation.mutate({ conversationId: selectedConversation, message: message.trim() });
+    setMessage("");
+    sendMessageMutation.mutate({ conversationId: selectedConversation, message: sentMessage }, {
+      onError: () => setMessage((current) => current || sentMessage),
+    });
   };
 
   const handleStartSupportCall = async (callType: "voice" | "video") => {
@@ -828,7 +881,7 @@ export default function CustomerSupport() {
     : null;
   const peerDisplayName = selectedConv
     ? (isSupportStaff ? (selectedConv.customerName || "Customer") : sanitizeSupportDisplayName(selectedConv.agentName))
-    : "Support";
+    : "Our Support Team";
   const peerStatusText = isPeerTyping
     ? "typing..."
     : peerPresence.isOnline
@@ -1018,7 +1071,7 @@ export default function CustomerSupport() {
                     </div>
 
                     <div className="rounded-2xl border border-border/70 bg-muted/30 p-4 text-sm text-muted-foreground">
-                      No admin reply yet. You will be notified here once support responds.
+                      No reply from Our Support Team yet. You'll be notified here once they respond.
                     </div>
                   </div>
                 </Card>
@@ -1168,7 +1221,7 @@ export default function CustomerSupport() {
             banner={<div style={{ margin: "10px 16px 0", padding: "10px 14px", border: `1px solid ${p.line}`, borderRadius: 14, fontSize: 13, color: p.soft, lineHeight: 1.5 }}>
               {selectedConv.customerRole ? <span style={{ textTransform: "capitalize" }}>{selectedConv.customerRole}</span> : "Customer"} · {selectedConv.customerEmail}<br />
               Assigned: {assigned.length ? assigned.join(", ") : "Unassigned"}<br />
-              Last attended: {selectedConv.lastSupportResponderName ? sanitizeSupportDisplayName(selectedConv.lastSupportResponderName, "Support Team") : "No support response yet"}
+              Last attended: {selectedConv.lastSupportResponderName ? sanitizeSupportDisplayName(selectedConv.lastSupportResponderName, "Our Support Team") : "No support response yet"}
             </div>}
             footer={canWrite ? (
               <>
@@ -1187,8 +1240,8 @@ export default function CustomerSupport() {
                 const attachment = parseAttachmentMessage(msg.message);
                 const replied = arr.slice(idx + 1).some((n) => n.senderId !== msg.senderId);
                 return (
-                  <ChatBubble key={msg.id} mine={mine} name={msg.senderDisplayName || msg.senderName || "Unknown"} when={shortDate(msg.createdAt)}
-                    ticks={mine ? <MessageStatusTicks status={msg.isRead || replied ? "read" : "delivered"} variant="primary" /> : undefined}>
+                  <ChatBubble key={msg.id} mine={mine} name={sanitizeSupportDisplayName(msg.senderDisplayName || msg.senderName, "Our Support Team")} when={shortDate(msg.createdAt)}
+                    ticks={mine ? <MessageStatusTicks status={msg.pending ? "sent" : msg.isRead || replied ? "read" : "delivered"} variant="primary" /> : undefined}>
                     {attachment ? (
                       <>
                         {attachment.kind === "image" && <img src={attachment.url} alt={attachment.name} style={{ maxWidth: "100%", maxHeight: 240, borderRadius: 10, display: "block" }} />}
@@ -1358,9 +1411,9 @@ export default function CustomerSupport() {
             <ChatBubble
               key={msg.id}
               mine={mine}
-              name={sanitizeSupportDisplayName(msg.senderDisplayName || msg.senderName, "Support Team")}
+              name={sanitizeSupportDisplayName(msg.senderDisplayName || msg.senderName, "Our Support Team")}
               when={shortDate(msg.createdAt)}
-              ticks={mine ? <MessageStatusTicks status={msg.isRead || replied ? "read" : "delivered"} variant="primary" /> : undefined}
+              ticks={mine ? <MessageStatusTicks status={msg.pending ? "sent" : msg.isRead || replied ? "read" : "delivered"} variant="primary" /> : undefined}
             >
               {attachment ? (
                 <>
@@ -1392,7 +1445,7 @@ export default function CustomerSupport() {
                   {isSupportStaff
                     ? "Manage and respond to customer requests"
                     : isRestrictedOperationalUser
-                      ? "Create a support ticket to appeal your account restriction. Admin will review your request here."
+                      ? "Create a support ticket to appeal your account restriction. Our Support Team will review your request here."
                       : "Get help from our support team"}
                 </p>
                 {isSupportStaff && (
@@ -1571,7 +1624,7 @@ export default function CustomerSupport() {
                       const normalizedConversationStatus = normalizeSupportStatus(conv.status);
                       const assignedStaffNames = getAssignedStaffNames(conv);
                       const lastAttendedBy = conv.lastSupportResponderName
-                        ? sanitizeSupportDisplayName(conv.lastSupportResponderName, "Support Team")
+                        ? sanitizeSupportDisplayName(conv.lastSupportResponderName, "Our Support Team")
                         : null;
                       return (
                         <button
@@ -1729,7 +1782,7 @@ export default function CustomerSupport() {
                               Assigned: {getAssignedStaffNames(selectedConv).length > 0 ? getAssignedStaffNames(selectedConv).join(", ") : "Unassigned"}
                             </p>
                             <p className="truncate md:text-right">
-                              Last attended: {selectedConv.lastSupportResponderName ? sanitizeSupportDisplayName(selectedConv.lastSupportResponderName, "Support Team") : "No support response yet"}
+                              Last attended: {selectedConv.lastSupportResponderName ? sanitizeSupportDisplayName(selectedConv.lastSupportResponderName, "Our Support Team") : "No support response yet"}
                             </p>
                           </div>
                         )}
@@ -1799,7 +1852,7 @@ export default function CustomerSupport() {
                                   onClick={() => requestCallMutation.mutate("voice")}
                                   disabled={requestCallMutation.isPending}
                                   data-testid="button-request-call"
-                                  title="Request a call with admin"
+                                  title="Request a call with Our Support Team"
                                   className="h-9 px-3 text-xs"
                                 >
                                   {requestCallMutation.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" /> : <Phone className="h-3.5 w-3.5 mr-1" />}
@@ -1901,7 +1954,7 @@ export default function CustomerSupport() {
                           const isMe = msg.senderId === user?.id;
                           const attachment = parseAttachmentMessage(msg.message);
                           const hasPeerReplyAfter = arr.slice(idx + 1).some((nextMsg) => nextMsg.senderId !== msg.senderId);
-                          const inferredStatus: "delivered" | "read" = msg.isRead ? "read" : hasPeerReplyAfter ? "read" : "delivered";
+                          const inferredStatus: "sent" | "delivered" | "read" = msg.pending ? "sent" : msg.isRead ? "read" : hasPeerReplyAfter ? "read" : "delivered";
                           return (
                             <div
                               key={msg.id}

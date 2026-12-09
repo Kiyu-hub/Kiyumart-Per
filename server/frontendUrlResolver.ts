@@ -1,6 +1,6 @@
 /**
  * Frontend URL Resolution Utility
- * Validates FRONTEND_URL from environment and falls back to localhost if unavailable
+ * Resolves the public frontend URL, preferring platform settings over the environment.
  */
 
 import axios from 'axios';
@@ -33,14 +33,49 @@ const URL_CACHE = {
   cacheDuration: 60000, // 1 minute cache
 };
 
-function isBackendLikeUrl(url: string): boolean {
-  const normalized = String(url || "").trim().replace(/\/$/, "");
-  return (
-    normalized === "http://localhost:5000" ||
-    normalized === "http://127.0.0.1:5000" ||
-    normalized === "http://localhost:5001" ||
-    normalized === "http://127.0.0.1:5001"
-  );
+function getUrlHost(value: string): string | null {
+  try {
+    return new URL(value).host.toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
+function isValidFrontendUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    return (parsed.protocol === "https:" || parsed.protocol === "http:") && !!parsed.host;
+  } catch {
+    return false;
+  }
+}
+
+export function isBackendLikeUrl(url: string): boolean {
+  const host = getUrlHost(String(url || "").trim());
+  if (!host) return false;
+
+  const knownBackendHosts = new Set([
+    "localhost:5000",
+    "127.0.0.1:5000",
+    "localhost:5001",
+    "127.0.0.1:5001",
+    "kiyumart-api.onrender.com",
+  ]);
+  if (knownBackendHosts.has(host)) return true;
+
+  const renderHosts = [process.env.RENDER_EXTERNAL_URL, process.env.RENDER_EXTERNAL_HOSTNAME]
+    .filter((value): value is string => !!value)
+    .map((value) => getUrlHost(value.startsWith("http") ? value : `https://${value}`))
+    .filter((value): value is string => !!value);
+  return renderHosts.includes(host);
+}
+
+export function buildPaymentCallbackUrl(frontendUrl: string): string {
+  const normalized = officialFrontendUrl(frontendUrl);
+  if (!isValidFrontendUrl(normalized) || isBackendLikeUrl(normalized)) {
+    throw new Error("Payment callback URL must use the configured public frontend host");
+  }
+  return `${normalized.replace(/\/+$/, "")}/payment/verify`;
 }
 
 async function checkUrlAccessibility(url: string): Promise<boolean> {
@@ -59,9 +94,10 @@ async function checkUrlAccessibility(url: string): Promise<boolean> {
 }
 
 /**
- * Get a valid frontend URL with automatic fallback
- * - Tries FRONTEND_URL from environment first
- * - Falls back to localhost if URL is down
+ * Get the public frontend URL with automatic fallback.
+ * - Uses the database setting when it is a valid, non-backend URL
+ * - Otherwise validates FRONTEND_URL from the environment
+ * - Falls back to the official production domain or localhost in development
  * - Caches result for 1 minute to avoid repeated health checks
  */
 export async function getValidFrontendUrl(): Promise<string> {
@@ -82,6 +118,8 @@ export async function getValidFrontendUrl(): Promise<string> {
       const normalized = officialFrontendUrl(dbUrl);
       if (isBackendLikeUrl(normalized)) {
         console.warn(`[FRONTEND_URL] Ignoring DB-configured frontendUrl because it points to the backend: ${normalized}`);
+      } else if (!isValidFrontendUrl(normalized)) {
+        console.warn('[FRONTEND_URL] Ignoring invalid DB-configured frontendUrl');
       } else {
         URL_CACHE.url = normalized;
         URL_CACHE.source = 'db';
@@ -96,7 +134,7 @@ export async function getValidFrontendUrl(): Promise<string> {
   }
 
   // 2) Try environment FRONTEND_URL
-  if (ENV_FRONTEND_URL) {
+  if (ENV_FRONTEND_URL && isValidFrontendUrl(ENV_FRONTEND_URL) && !isBackendLikeUrl(ENV_FRONTEND_URL)) {
     const normalized = ENV_FRONTEND_URL.replace(/\/$/, '');
     const isAccessible = await checkUrlAccessibility(normalized);
     if (isAccessible) {
@@ -106,7 +144,7 @@ export async function getValidFrontendUrl(): Promise<string> {
       console.log(`[FRONTEND_URL] Using environment URL: ${URL_CACHE.url}`);
       return normalized;
     }
-    console.warn(`[FRONTEND_URL] Environment URL (${ENV_FRONTEND_URL}) is not accessible, falling back to localhost`);
+    console.warn(`[FRONTEND_URL] Environment URL (${ENV_FRONTEND_URL}) is not accessible, using the default frontend URL`);
   }
 
   // 3) Fallback: official address in production, localhost in development
@@ -118,25 +156,30 @@ export async function getValidFrontendUrl(): Promise<string> {
 }
 
 /**
- * Get frontend URL synchronously with last known value
- * For use in time-sensitive paths (payments, redirects)
- * Falls back to provided request host if no cache available
+ * Get the public frontend URL synchronously when a cached value is needed.
+ * The request host is only a local fallback; API service origins are rejected.
  */
 export function getFrontendUrlSync(requestHost?: string): string {
   // If cache is still valid, use it
   const cachedUrl = URL_CACHE.url;
-  if (cachedUrl && Date.now() - URL_CACHE.timestamp < URL_CACHE.cacheDuration) {
+  if (
+    cachedUrl &&
+    Date.now() - URL_CACHE.timestamp < URL_CACHE.cacheDuration &&
+    isValidFrontendUrl(cachedUrl) &&
+    !isBackendLikeUrl(cachedUrl)
+  ) {
     return cachedUrl;
   }
 
   // Fall back to environment variable if present
-  if (ENV_FRONTEND_URL) {
+  if (isValidFrontendUrl(ENV_FRONTEND_URL) && !isBackendLikeUrl(ENV_FRONTEND_URL)) {
     return ENV_FRONTEND_URL.replace(/\/$/, '');
   }
 
   // Use request host if provided
-  if (requestHost) {
-    return `${requestHost}`.replace(/\/$/, '');
+  const normalizedRequestHost = String(requestHost || "").replace(/\/+$/, "");
+  if (isValidFrontendUrl(normalizedRequestHost) && !isBackendLikeUrl(normalizedRequestHost)) {
+    return normalizedRequestHost;
   }
 
   // Final fallback

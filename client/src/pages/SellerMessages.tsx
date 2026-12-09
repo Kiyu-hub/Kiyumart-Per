@@ -54,6 +54,7 @@ interface Message {
   isDeleted?: boolean;
   isEdited?: boolean;
   editedAt?: string | null;
+  pending?: boolean;
 }
 
 // On phones this page skips DashboardLayout, so it runs the seller profile check itself.
@@ -287,15 +288,70 @@ export default function SellerMessages() {
 
   const sendMessageMutation = useMutation({
     mutationFn: async (data: { receiverId: string; message: string }) => {
-      return apiRequest("POST", "/api/messages", {
+      const res = await apiRequest("POST", "/api/messages", {
         receiverId: data.receiverId,
         message: data.message,
       });
+      const savedMessage = await res.json() as Partial<Message>;
+      if (
+        typeof savedMessage.id !== "string" ||
+        typeof savedMessage.senderId !== "string" ||
+        typeof savedMessage.receiverId !== "string" ||
+        typeof savedMessage.message !== "string" ||
+        typeof savedMessage.createdAt !== "string"
+      ) {
+        throw new Error("Support didn't confirm your message. Please try again.");
+      }
+      return {
+        id: savedMessage.id,
+        senderId: savedMessage.senderId,
+        receiverId: savedMessage.receiverId,
+        message: savedMessage.message,
+        messageType: savedMessage.messageType,
+        createdAt: savedMessage.createdAt,
+        isRead: savedMessage.isRead ?? false,
+        status: savedMessage.status || "sent",
+        deliveredAt: savedMessage.deliveredAt ?? null,
+        readAt: savedMessage.readAt ?? null,
+        isDeleted: savedMessage.isDeleted,
+        isEdited: savedMessage.isEdited,
+        editedAt: savedMessage.editedAt ?? null,
+      };
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/messages", selectedUserId] });
+    onMutate: async ({ receiverId, message: sentMessage }) => {
+      const queryKey = ["/api/messages", receiverId] as const;
+      await queryClient.cancelQueries({ queryKey });
+      if (!user?.id) return;
+
+      const optimisticId = `optimistic-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const optimisticMessage: Message = {
+        id: optimisticId,
+        senderId: user.id,
+        receiverId,
+        message: sentMessage,
+        createdAt: new Date().toISOString(),
+        isRead: false,
+        status: "sent",
+        pending: true,
+      };
+      queryClient.setQueryData<Message[]>(queryKey, (current = []) => [...current, optimisticMessage]);
+      return { queryKey, optimisticId };
     },
-    onError: (error: any) => {
+    onSuccess: (savedMessage, variables, context) => {
+      if (context) {
+        queryClient.setQueryData<Message[]>(context.queryKey, (current = []) => [
+          ...current.filter((message) => message.id !== context.optimisticId && message.id !== savedMessage.id),
+          { ...savedMessage, pending: false },
+        ]);
+      }
+      queryClient.invalidateQueries({ queryKey: context?.queryKey || ["/api/messages", variables.receiverId] });
+    },
+    onError: (error: any, _variables, context) => {
+      if (context) {
+        queryClient.setQueryData<Message[]>(context.queryKey, (current) =>
+          current?.filter((message) => message.id !== context.optimisticId)
+        );
+      }
       toast({
         title: "Error",
         description: error.message || "Failed to send message",
@@ -316,7 +372,7 @@ export default function SellerMessages() {
       return res.json();
     },
     onSuccess: () => {
-      toast({ title: "Call requested", description: "An admin has been notified and will call you back shortly." });
+      toast({ title: "Call requested", description: "Our Support Team has been notified and will call you back shortly." });
     },
     onError: () => {
       toast({ title: "Request failed", description: "Could not send call request.", variant: "destructive" });
