@@ -14,6 +14,7 @@ import type { Socket } from "socket.io-client";
 import { connectRealtime } from "@/lib/realtimeSocket";
 import { useLocation } from "wouter";
 import { useMobileDevice } from "@/hooks/useMobileDevice";
+import { MobileAdminDrawer } from "@/components/mobile/MobileAdminDrawer";
 import { MobileSellerDrawer } from "@/components/mobile/MobileSellerDrawer";
 import { EmptyState, Spinner, Ico, MI, MF, MTEAL, sellerPalette } from "@/components/mobile/MobileSellerShell";
 import { useToast } from "@/hooks/use-toast";
@@ -49,7 +50,7 @@ const ROLE_LABELS: Record<string, string> = {
 
 const ALLOWED_ROLES: Record<string, string[]> = {
   staff:   ["super_admin", "admin", "agent", "pickup_agent"],
-  sellers: ["super_admin", "seller"],
+  sellers: ["super_admin", "admin", "seller"],
   riders:  ["super_admin", "rider"],
 };
 
@@ -79,9 +80,7 @@ export default function GroupChatPage({ group }: GroupChatPageProps) {
   const socketRef = useRef<Socket | null>(null);
 
   const role = user?.role as string;
-  const dashRole = ["super_admin", "admin"].includes(role)
-    ? ("super_admin" as const)
-    : (role as any);
+  const dashRole = role as "admin" | "super_admin" | "seller" | "rider" | "agent" | "pickup_agent";
 
   // Redirect if role not allowed
   useEffect(() => {
@@ -164,7 +163,7 @@ export default function GroupChatPage({ group }: GroupChatPageProps) {
   const groupLabel = GROUP_LABELS[group] || "Group Chat";
 
   // ── Phone layout for sellers (approved design, 6 Dec 2026): full-screen chat ──
-  if (isMobile && role === "seller") {
+  if (isMobile && group === "sellers") {
     const p = sellerPalette();
     return (
       <div data-testid="m-seller-chat" style={{ height: "100dvh", display: "flex", flexDirection: "column", background: p.bg, color: p.ink, fontFamily: MF }}>
@@ -174,8 +173,8 @@ export default function GroupChatPage({ group }: GroupChatPageProps) {
           </button>
           <Ico d={Users} size={22} />
           <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontSize: 16, fontWeight: 700 }}>Seller community</div>
-            <div style={{ fontSize: 12, color: p.soft }}>KiyuMart sellers and team</div>
+            <div style={{ fontSize: 16, fontWeight: 700 }}>{groupLabel}</div>
+            <div style={{ fontSize: 12, color: p.soft }}>{ALLOWED_ROLES[group].map((r) => ROLE_LABELS[r]).join(" · ")}</div>
           </div>
         </header>
         <div style={{ flex: 1, minHeight: 0, overflowY: "auto", overscrollBehavior: "contain", padding: "12px 0 16px" }}>
@@ -210,14 +209,16 @@ export default function GroupChatPage({ group }: GroupChatPageProps) {
             <Ico d={MI.send} size={20} color="#fff" />
           </button>
         </div>
-        <MobileSellerDrawer open={phoneMenuOpen} onClose={() => setPhoneMenuOpen(false)} />
+        {["admin", "super_admin"].includes(role)
+          ? <MobileAdminDrawer open={phoneMenuOpen} onClose={() => setPhoneMenuOpen(false)} role={role} />
+          : <MobileSellerDrawer open={phoneMenuOpen} onClose={() => setPhoneMenuOpen(false)} />}
       </div>
     );
   }
 
   return (
     <DashboardLayout role={dashRole}>
-      <div className="flex flex-col h-[calc(100vh-4rem)] md:h-[calc(100vh-5rem)]">
+      <div className="flex min-h-0 flex-col overflow-hidden h-[calc(100dvh-4rem)] md:h-[calc(100dvh-5rem)]">
         {/* Header */}
         <div className="flex items-center gap-3 px-4 py-3 border-b bg-card shrink-0">
           <div className="flex h-9 w-9 items-center justify-center rounded-full bg-primary/10">
@@ -232,7 +233,7 @@ export default function GroupChatPage({ group }: GroupChatPageProps) {
         </div>
 
         {/* Messages */}
-        <ScrollArea className="flex-1 px-4 py-3">
+        <ScrollArea className="min-h-0 flex-1 px-4 py-3">
           {isLoading ? (
             <div className="flex justify-center py-12 text-muted-foreground text-sm">Loading messages...</div>
           ) : messages.length === 0 ? (
@@ -264,7 +265,7 @@ export default function GroupChatPage({ group }: GroupChatPageProps) {
                       )}
                       <div
                         className={cn(
-                          "rounded-2xl px-3 py-2 text-sm break-words",
+                          "rounded-2xl px-3 py-2 text-sm break-words whitespace-pre-wrap",
                           isMine
                             ? "bg-primary text-primary-foreground rounded-br-sm"
                             : "bg-muted text-foreground rounded-bl-sm"
@@ -292,8 +293,10 @@ export default function GroupChatPage({ group }: GroupChatPageProps) {
               placeholder="Type a message..."
               className="flex-1"
               maxLength={2000}
+              aria-label="Message the group"
+              data-testid="input-group-message"
             />
-            <Button size="icon" onClick={handleSend} disabled={!text.trim() || sendMutation.isPending}>
+            <Button size="icon" onClick={handleSend} disabled={!text.trim() || sendMutation.isPending} aria-label="Send message" data-testid="button-group-send">
               <Send className="h-4 w-4" />
             </Button>
           </div>

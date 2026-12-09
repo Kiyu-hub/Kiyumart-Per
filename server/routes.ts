@@ -1646,7 +1646,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // Auto-join group chat rooms based on role
       const groupChatRooms: Record<string, string[]> = {
         super_admin:   ["group_chat_staff", "group_chat_sellers", "group_chat_riders"],
-        admin:         ["group_chat_staff"],
+        admin:         ["group_chat_staff", "group_chat_sellers"],
         agent:         ["group_chat_staff"],
         pickup_agent:  ["group_chat_staff"],
         seller:        ["group_chat_sellers"],
@@ -27543,7 +27543,7 @@ Analyze this error and provide a specific fix. Respond with ONLY a valid JSON ob
   // ─── Group Chat ──────────────────────────────────────────────────────────────
   const GROUP_ACCESS: Record<string, string[]> = {
     staff:   ["super_admin", "admin", "agent", "pickup_agent"],
-    sellers: ["super_admin", "seller"],
+    sellers: ["super_admin", "admin", "seller"],
     riders:  ["super_admin", "rider"],
   };
 

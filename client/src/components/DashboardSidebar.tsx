@@ -215,6 +215,7 @@ const menuItems: Record<string, MenuItem[]> = {
     { icon: Bell, label: "Notifications", id: "notifications", badge: "dynamic", separator: true },
     { icon: MessageSquare, label: "Messages", id: "messages" },
     { icon: MessagesSquare, label: "Staff Chat", id: "staff-chat" },
+    { icon: MessagesSquare, label: "Seller Chat", id: "seller-chat" },
     { icon: Headphones, label: "Customer Support", id: "support" },
     { icon: Flag, label: "Reported Cases", id: "reported-cases", adminPermission: "canManageUsers" },
     { icon: Lightbulb, label: "Suggestions", id: "admin-suggestions", adminPermission: "canManageUsers" },
