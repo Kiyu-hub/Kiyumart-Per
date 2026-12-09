@@ -557,6 +557,7 @@ export interface IStorage {
   applyOrderStatusTransition(orderId: string, toStatus: string, changedBy: string, changedByRole: string, reason?: string, sideEffects?: Partial<Order>): Promise<Order | undefined>;
   createOrderStatusHistory(data: InsertOrderStatusHistory): Promise<OrderStatusHistory>;
   getOrderStatusHistory(orderId: string): Promise<OrderStatusHistory[]>;
+  getOrderStatusHistories(orderIds: string[]): Promise<OrderStatusHistory[]>;
   updateOrder(orderId: string, data: Partial<Order>): Promise<Order | undefined>;
   assignRider(orderId: string, riderId: string): Promise<Order | undefined>;
   getAvailableRidersWithOrderCounts(): Promise<Array<{ rider: User; activeOrderCount: number }>>;
@@ -1705,6 +1706,14 @@ export class DbStorage implements IStorage {
     return db.select()
       .from(orderStatusHistory)
       .where(eq(orderStatusHistory.orderId, orderId))
+      .orderBy(desc(orderStatusHistory.createdAt));
+  }
+
+  async getOrderStatusHistories(orderIds: string[]): Promise<OrderStatusHistory[]> {
+    if (orderIds.length === 0) return [];
+    return db.select()
+      .from(orderStatusHistory)
+      .where(inArray(orderStatusHistory.orderId, orderIds))
       .orderBy(desc(orderStatusHistory.createdAt));
   }
 

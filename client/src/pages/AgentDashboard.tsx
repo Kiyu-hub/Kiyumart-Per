@@ -18,6 +18,8 @@ import {
 import { formatDistanceToNow } from "date-fns";
 import { useMobileDevice } from "@/hooks/useMobileDevice";
 import { unreadCountQuery } from "@/lib/unreadCount";
+import { displayOrderNumber } from "@/lib/orderNumber";
+import type { ReceiptFollowUp } from "@shared/orderReceiptFollowUp";
 import { MobileSellerShell, SectionLabel, StatusBadge, EmptyState, Spinner, PrimaryButton, MI, sellerPalette } from "@/components/mobile/MobileSellerShell";
 import { StatRow, ListRow, Initial, Sheet, TextArea, TextInput, SmallButton, shortDate } from "@/components/mobile/AdminPhone";
 
@@ -39,6 +41,17 @@ type SupportAnalytics = {
   totals?: { total?: number; open?: number; assigned?: number; resolved?: number; unresolved?: number };
   responseTime?: { avgFirstResponseSeconds?: number };
 };
+
+interface ReceiptFollowUpOrder {
+  id: string;
+  orderNumber: string;
+  status: string;
+  deliveryAddress?: string | null;
+  deliveryCity?: string | null;
+  buyerName?: string | null;
+  contactPhone?: string | null;
+  followUp: ReceiptFollowUp;
+}
 
 function badgeVariant(status: Conversation["status"]): "default" | "secondary" | "outline" {
   if (status === "resolved") return "default";
@@ -106,6 +119,20 @@ export default function AgentDashboard() {
     queryKey: ["/api/support/analytics"],
     enabled: isAuthenticated && user?.role === "agent",
     refetchInterval: 15000,
+  });
+
+  const {
+    data: receiptFollowUps = [],
+    isLoading: followUpsLoading,
+    isError: followUpsError,
+  } = useQuery<ReceiptFollowUpOrder[]>({
+    queryKey: ["/api/orders/receipt-follow-ups"],
+    queryFn: async () => {
+      const response = await apiRequest("GET", "/api/orders/receipt-follow-ups");
+      return response.json();
+    },
+    enabled: isAuthenticated && user?.role === "agent",
+    refetchInterval: 60_000,
   });
 
   // Shared unread-count query: always a number (a raw {count} object here once crashed other screens).
@@ -180,6 +207,51 @@ export default function AgentDashboard() {
           <SmallButton onClick={() => navigate("/agent/customers")}>Customers</SmallButton>
           <SmallButton tone="danger" onClick={() => setShowReportModal(true)}>Report a case</SmallButton>
         </div>
+        <SectionLabel>Order receipt follow-ups · {receiptFollowUps.length}</SectionLabel>
+        {followUpsError ? (
+          <div role="alert" style={{ padding: "0 24px", color: "#EF4444", fontSize: 13 }}>
+            Receipt follow-ups could not be loaded. Refresh the dashboard to try again.
+          </div>
+        ) : followUpsLoading ? <Spinner /> : receiptFollowUps.length === 0 ? (
+          <EmptyState icon={MI.package} title="No overdue orders" text="Orders needing a customer receipt call will appear here." />
+        ) : (
+          <div style={{ padding: "0 24px", display: "grid", gap: 10 }}>
+            {receiptFollowUps.map((order) => (
+              <div key={order.id} style={{ border: `1px solid ${p.line}`, borderRadius: 14, padding: 14 }}>
+                <div style={{ fontSize: 14, fontWeight: 700 }}>#{displayOrderNumber(order)}</div>
+                <div style={{ fontSize: 13, color: p.soft, marginTop: 3 }}>
+                  {order.buyerName || "Buyer"} · {order.followUp.label}
+                </div>
+                <div style={{ fontSize: 12, color: p.soft, marginTop: 3 }}>
+                  Due {formatDistanceToNow(new Date(order.followUp.dueAt), { addSuffix: true })}
+                  {order.deliveryCity ? ` · ${order.deliveryCity}` : ""}
+                </div>
+                <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
+                  {order.contactPhone ? (
+                    <a
+                      href={`tel:${order.contactPhone}`}
+                      style={{
+                        height: 36,
+                        padding: "0 14px",
+                        borderRadius: 18,
+                        background: "#00796B",
+                        color: "#fff",
+                        display: "inline-flex",
+                        alignItems: "center",
+                        fontSize: 13.5,
+                        fontWeight: 700,
+                        textDecoration: "none",
+                      }}
+                    >
+                      Call buyer
+                    </a>
+                  ) : <span style={{ fontSize: 12, color: p.soft }}>No customer phone available</span>}
+                  <SmallButton onClick={() => navigate(`/admin/orders/${order.id}/action`)}>Open order</SmallButton>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
         {urgent.length > 0 && (<>
           <SectionLabel>Urgent · not answered for over 30 minutes</SectionLabel>
           <div style={{ padding: "0 24px" }}>{urgent.slice(0, 5).map(row)}</div>
@@ -417,6 +489,57 @@ export default function AgentDashboard() {
             </Card>
           )}
         </div>
+
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="flex items-center gap-2 text-sm">
+              <Clock3 className="h-4 w-4 text-primary" />
+              Order receipt follow-ups
+              <Badge variant="secondary">{receiptFollowUps.length}</Badge>
+            </CardTitle>
+            <CardDescription className="text-xs">Call customers to confirm overdue deliveries and pickups.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            {followUpsError ? (
+              <p role="alert" className="rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+                Receipt follow-ups could not be loaded. Refresh the dashboard to try again.
+              </p>
+            ) : followUpsLoading ? (
+              <div className="flex justify-center py-6"><Loader2 className="h-5 w-5 animate-spin text-primary" /></div>
+            ) : receiptFollowUps.length === 0 ? (
+              <p className="py-4 text-center text-sm text-muted-foreground">No overdue orders need a receipt call.</p>
+            ) : (
+              <div className="grid gap-3 md:grid-cols-2">
+                {receiptFollowUps.map((order) => (
+                  <div key={order.id} className="rounded-lg border p-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="font-semibold">#{displayOrderNumber(order)}</p>
+                        <p className="text-sm text-muted-foreground">{order.buyerName || "Buyer"} · {order.followUp.label}</p>
+                        <p className="mt-1 text-xs text-muted-foreground">
+                          Due {formatDistanceToNow(new Date(order.followUp.dueAt), { addSuffix: true })}
+                          {order.deliveryCity ? ` · ${order.deliveryCity}` : ""}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      {order.contactPhone ? (
+                        <Button size="sm" variant="outline" asChild>
+                          <a href={`tel:${order.contactPhone}`}>Call buyer</a>
+                        </Button>
+                      ) : (
+                        <span className="self-center text-xs text-muted-foreground">No customer phone available</span>
+                      )}
+                      <Button size="sm" variant="outline" onClick={() => navigate(`/admin/orders/${order.id}/action`)}>
+                        Open order
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </CardContent>
+        </Card>
 
         {/* Recent Tickets — grid layout */}
         <Card>

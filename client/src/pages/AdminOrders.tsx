@@ -1,4 +1,6 @@
 import { staffOrderStatus } from "@/lib/orderStatusText";
+import { isPaymentSettled, sellerStep } from "@shared/orderSteps";
+import type { ReceiptFollowUp } from "@shared/orderReceiptFollowUp";
 import { goBack } from "@/lib/navigation";
 import { Suspense } from "react";
 import { lazyWithRetry } from "@/lib/staleChunkReload";
@@ -98,6 +100,20 @@ interface AvailableRider {
     email: string;
   };
   activeOrderCount: number;
+}
+
+interface ReceiptFollowUpOrder {
+  id: string;
+  orderNumber: string;
+  status: string;
+  deliveryMethod: string;
+  externalDeliveryType?: string | null;
+  deliveryAddress?: string | null;
+  deliveryCity?: string | null;
+  deliveryPhone?: string | null;
+  buyerName?: string | null;
+  contactPhone?: string | null;
+  followUp: ReceiptFollowUp;
 }
 
 const normalizePaymentStatus = (value?: string) => {
@@ -928,6 +944,7 @@ export default function AdminOrders() {
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [actionFilter, setActionFilter] = useState<string>("all");
+  const [queueFilter, setQueueFilter] = useState<"all" | "shop" | "in_progress" | "admin">("all");
   const [activeTab, setActiveTab] = useState("all-orders");
   const [location, navigate] = useLocation();
   const { user, isAuthenticated, isLoading: authLoading } = useAuth();
@@ -964,6 +981,18 @@ export default function AdminOrders() {
     refetchInterval: 30000, // Refetch every 30 seconds as fallback
   });
 
+  const {
+    data: receiptFollowUps = [],
+    refetch: refetchReceiptFollowUps,
+    isError: receiptFollowUpsError,
+  } = useQuery<ReceiptFollowUpOrder[]>({
+    queryKey: ["/api/orders/receipt-follow-ups"],
+    queryFn: () => fetchSameOriginJson<ReceiptFollowUpOrder[]>("/api/orders/receipt-follow-ups", { cache: "no-store" }),
+    enabled: isAuthenticated && (user?.role === "admin" || user?.role === "super_admin" || user?.role === "agent"),
+    refetchInterval: 60_000,
+  });
+  const receiptFollowUpIds = useMemo(() => new Set(receiptFollowUps.map((order) => order.id)), [receiptFollowUps]);
+
   const { data: analytics } = useQuery<{ totalRevenue?: number; platformCommissionTotal?: number; promotionRevenueTotal?: number; platformRevenueTotal?: number }>({
     queryKey: ["/api/analytics"],
     queryFn: async () => {
@@ -982,6 +1011,7 @@ export default function AdminOrders() {
     const handleOrderUpdate = (data: any) => {
       console.log("[orders] update received:", data);
       queryClient.invalidateQueries({ queryKey: ["/api/orders"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/orders/receipt-follow-ups"] });
       toast({
         title: "Order Updated",
         description: `Order #${data.orderNumber || data.orderId} status changed`,
@@ -992,6 +1022,7 @@ export default function AdminOrders() {
       if (!showInternalRiderFeatures) return;
       console.log("[orders] rider assigned:", data);
       queryClient.invalidateQueries({ queryKey: ["/api/orders"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/orders/receipt-follow-ups"] });
       toast({
         title: "Rider Assigned",
         description: `Rider assigned to order #${displayOrderNumber(data)}`,
@@ -1001,6 +1032,7 @@ export default function AdminOrders() {
     const handleDeliveryCompleted = (data: any) => {
       console.log("[orders] delivery completed:", data);
       queryClient.invalidateQueries({ queryKey: ["/api/orders"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/orders/receipt-follow-ups"] });
       toast({
         title: "Delivery Completed",
         description: `Order #${displayOrderNumber(data)} has been delivered`,
@@ -1009,6 +1041,7 @@ export default function AdminOrders() {
 
     const handleBusProofSubmitted = (data: any) => {
       queryClient.invalidateQueries({ queryKey: ["/api/orders"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/orders/receipt-follow-ups"] });
       toast({
         title: "BUS Proof Submitted",
         description: `Order #${data.orderNumber || data.orderId} proof is ready for verification`,
@@ -1055,6 +1088,55 @@ export default function AdminOrders() {
   // Separate admin's personal orders (where admin is the buyer)
   const myOrders = useMemo(() => 
     allOrders.filter(o => o.buyerId === user?.id), [allOrders, user?.id]);
+
+  const getAwaitingActionOwner = (order: Order): "seller" | "admin" | "rider" | "delivered" | "none" => {
+    const status = normalizeOrderStatusValue(order.status);
+    const isPickup = isPickupOrderMethod(order.deliveryMethod);
+    const externalDeliveryFlow = !showInternalRiderFeatures && !isPickup;
+
+    if (!isPaymentSettled(order)) return "none";
+    if (sellerStep(order, showInternalRiderFeatures).action) return "seller";
+    if (status === "disputed" || (isPickup && status === "packaged")) return "admin";
+    if (["ready", "searching_rider"].includes(status) && !isPickup) return "admin";
+
+    if (["assigned", "rider_arrived", "picked_up", "in_transit", "en_route", "arrived"].includes(status)) {
+      return externalDeliveryFlow ? "none" : "rider";
+    }
+
+    if (["delivered", "completed"].includes(status)) return "delivered";
+    return "none";
+  };
+
+  const queueOrders = activeTab === "my-orders" ? myOrders : allOrders;
+  const isReceiptFollowUpDue = (order: Order) => receiptFollowUpIds.has(order.id);
+  const isInProgressOrder = (order: Order) => {
+    const status = normalizeOrderStatusValue(order.status);
+    return (
+      isPaymentSettled(order) &&
+      !["completed", "cancelled", "refunded", "disputed"].includes(status) &&
+      getAwaitingActionOwner(order) !== "seller" &&
+      getAwaitingActionOwner(order) !== "admin" &&
+      !isReceiptFollowUpDue(order)
+    );
+  };
+  const orderQueueTabs = [
+    { value: "all" as const, label: "All Orders", count: queueOrders.length },
+    {
+      value: "shop" as const,
+      label: "Shop to Act",
+      count: queueOrders.filter((order) => getAwaitingActionOwner(order) === "seller").length,
+    },
+    {
+      value: "in_progress" as const,
+      label: "In Progress",
+      count: queueOrders.filter(isInProgressOrder).length,
+    },
+    {
+      value: "admin" as const,
+      label: "Admin to Act",
+      count: queueOrders.filter((order) => getAwaitingActionOwner(order) === "admin" || isReceiptFollowUpDue(order)).length,
+    },
+  ];
 
   const orderFlowTabs = useMemo(() => {
     const baseOrders = activeTab === "my-orders" ? myOrders : allOrders;
@@ -1113,45 +1195,15 @@ export default function AdminOrders() {
 
   // Filter orders based on search and status
   const filteredOrders = useMemo(() => {
-    const isPickupMethod = (method?: string) => {
-      const m = normalizeOrderStatusValue(method);
-      return m === "pickup" || m === "store_pickup" || m === "store pickup";
-    };
-    const getAwaitingActionOwner = (order: Order): "seller" | "admin" | "rider" | "delivered" | "none" => {
-      const status = normalizeOrderStatusValue(order.status);
-      const paymentStatus = normalizePaymentStatus(order.paymentStatus);
-      const isPickup = isPickupMethod(order.deliveryMethod);
-      const externalDeliveryFlow = !showInternalRiderFeatures && !isPickup;
-
-      if (paymentStatus !== "paid" && ["pending", "created", "unpaid"].includes(status)) {
-        return "none";
-      }
-
-      if (["paid", "processing", "preparing", "confirmed"].includes(status)) {
-        return "seller";
-      }
-
-      if (isPickup && status === "packaged") {
-        return "admin";
-      }
-
-      if (["ready", "searching_rider", "external_dispatch_arranged"].includes(status) && !isPickup) {
-        return "admin";
-      }
-
-      if (["assigned", "rider_arrived", "picked_up", "in_transit", "en_route", "arrived"].includes(status)) {
-        if (externalDeliveryFlow) return "admin";
-        return "rider";
-      }
-
-      if (["delivered", "completed"].includes(status)) {
-        return "delivered";
-      }
-
-      return "none";
-    };
-
     let orders = activeTab === "my-orders" ? myOrders : allOrders;
+
+    if (queueFilter === "shop") {
+      orders = orders.filter((order) => getAwaitingActionOwner(order) === "seller");
+    } else if (queueFilter === "in_progress") {
+      orders = orders.filter(isInProgressOrder);
+    } else if (queueFilter === "admin") {
+      orders = orders.filter((order) => getAwaitingActionOwner(order) === "admin" || isReceiptFollowUpDue(order));
+    }
 
     if (statusFilter !== "all") {
       const target = normalizeOrderStatusValue(statusFilter);
@@ -1171,7 +1223,11 @@ export default function AdminOrders() {
     }
 
     if (actionFilter !== "all") {
-      orders = orders.filter((o) => getAwaitingActionOwner(o) === actionFilter);
+      orders = orders.filter((o) =>
+        actionFilter === "admin"
+          ? getAwaitingActionOwner(o) === "admin" || isReceiptFollowUpDue(o)
+          : getAwaitingActionOwner(o) === actionFilter,
+      );
     }
     
     if (searchQuery.trim()) {
@@ -1191,7 +1247,7 @@ export default function AdminOrders() {
     return orders.sort((a, b) => 
       new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
     );
-  }, [allOrders, myOrders, activeTab, statusFilter, actionFilter, searchQuery, showInternalRiderFeatures]);
+  }, [allOrders, myOrders, activeTab, queueFilter, statusFilter, actionFilter, searchQuery, showInternalRiderFeatures, receiptFollowUpIds]);
   
   // Sync openOrderId with URL params
   useEffect(() => {
@@ -1222,12 +1278,14 @@ export default function AdminOrders() {
   const handleRefresh = async () => {
     await Promise.all([
       refetch(),
+      refetchReceiptFollowUps(),
       queryClient.refetchQueries({
         predicate: (query) => {
           const key = query.queryKey?.[0];
           if (typeof key !== "string") return false;
           return [
             "/api/orders",
+            "/api/orders/receipt-follow-ups",
             "/api/riders/available",
             "/api/admin/pending-orders",
           ].some((prefix) => key.startsWith(prefix));
@@ -1276,6 +1334,8 @@ export default function AdminOrders() {
     return (
       <Suspense fallback={null}>
         <MobileAdminOrders orders={allOrders} isLoading={isLoading} internalRiders={showInternalRiderFeatures}
+          followUpOrderIds={receiptFollowUps.map((order) => order.id)}
+          followUpLoadError={receiptFollowUpsError}
           revenue={Number(analytics?.platformRevenueTotal ?? analytics?.totalRevenue ?? 0)} />
       </Suspense>
     );
@@ -1439,6 +1499,26 @@ export default function AdminOrders() {
           </TabsList>
 
           <div className="mt-4">
+            {receiptFollowUpsError && (
+              <p role="alert" className="mb-3 rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+                Receipt follow-ups could not be loaded. Refresh the orders page to try again.
+              </p>
+            )}
+            <div className="mb-3 flex flex-wrap gap-2" role="group" aria-label="Order action queues">
+              {orderQueueTabs.map((tab) => (
+                <Button
+                  key={tab.value}
+                  type="button"
+                  variant={queueFilter === tab.value ? "default" : "outline"}
+                  size="sm"
+                  className="rounded-full"
+                  onClick={() => setQueueFilter(tab.value)}
+                  data-testid={`button-order-queue-${tab.value}`}
+                >
+                  {tab.label} ({tab.count})
+                </Button>
+              ))}
+            </div>
             <div className="mb-4 flex flex-wrap gap-2">
               {orderFlowTabs.map((tab) => {
                 const isActive = statusFilter === tab.value || (tab.value === "all" && statusFilter === "all");
@@ -1539,6 +1619,7 @@ export default function AdminOrders() {
                 formatPrice={formatPrice}
                 getStatusColor={getStatusColor}
                 getStatusIcon={getStatusIcon}
+                receiptFollowUpIds={receiptFollowUpIds}
                 onViewOrder={handleOpenDialog}
               />
             </TabsContent>
@@ -1550,6 +1631,7 @@ export default function AdminOrders() {
                 formatPrice={formatPrice}
                 getStatusColor={getStatusColor}
                 getStatusIcon={getStatusIcon}
+                receiptFollowUpIds={receiptFollowUpIds}
                 onViewOrder={handleOpenDialog}
                 isMyOrders
                 emptyMessage="You haven't made any personal orders yet"
@@ -1580,6 +1662,7 @@ function OrdersList({
   formatPrice,
   getStatusColor,
   getStatusIcon,
+  receiptFollowUpIds,
   onViewOrder,
   isMyOrders = false,
   emptyMessage = "No orders found",
@@ -1589,6 +1672,7 @@ function OrdersList({
   formatPrice: (price: number) => string;
   getStatusColor: (status: string) => string;
   getStatusIcon: (status: string) => React.ReactNode;
+  receiptFollowUpIds: ReadonlySet<string>;
   onViewOrder: (id: string) => void;
   isMyOrders?: boolean;
   emptyMessage?: string;
@@ -1644,33 +1728,16 @@ function OrdersList({
   };
   const getAwaitingActionOwner = (order: Order): "seller" | "admin" | "rider" | "delivered" | "none" => {
     const status = normalize(order.status);
-    const paymentStatus = getPaymentLabel(order.paymentStatus);
     const isPickup = isPickupMethod(order.deliveryMethod);
     const externalDeliveryFlow = !showInternalRiderFeatures && !isPickup;
 
-    if (paymentStatus !== "paid" && ["pending", "created", "unpaid"].includes(status)) {
-      return "none";
-    }
-
-    if (["paid", "processing", "preparing", "confirmed"].includes(status)) {
-      return "seller";
-    }
-
-    if (isPickup && status === "packaged") {
-      return "admin";
-    }
-
-    if (["ready", "searching_rider", "external_dispatch_arranged"].includes(status) && !isPickup) {
-      return "admin";
-    }
-
-    if (externalDeliveryFlow && ["rider_arrived", "delivered", "completed"].includes(status)) {
-      return "delivered";
-    }
+    if (!isPaymentSettled(order)) return "none";
+    if (sellerStep(order, showInternalRiderFeatures).action) return "seller";
+    if (status === "disputed" || (isPickup && status === "packaged")) return "admin";
+    if (["ready", "searching_rider"].includes(status) && !isPickup) return "admin";
 
     if (["assigned", "rider_arrived", "picked_up", "in_transit", "en_route", "arrived"].includes(status)) {
-      if (externalDeliveryFlow) return "admin";
-      return "rider";
+      return externalDeliveryFlow ? "none" : "rider";
     }
 
     if (["delivered", "completed"].includes(status)) {
@@ -1754,6 +1821,11 @@ function OrdersList({
                 <Badge variant="outline" className={`border-transparent bg-transparent ${getStatusTextColor(cardStatus)}`} data-testid={`badge-status-${order.id}`}>
                  {displayStatusLabel(cardStatus, order.deliveryMethod)}
                 </Badge>
+              {receiptFollowUpIds.has(order.id) && (
+                <Badge variant="outline" className="border-transparent bg-transparent text-red-700 dark:text-red-400">
+                  Receipt follow-up
+                </Badge>
+              )}
               {(() => {
                 const paymentStatusLabel = getPaymentLabel(order.paymentStatus);
                 return (
@@ -1952,6 +2024,7 @@ function OrdersList({
             const isUnpaid = paymentStatus === "pending" || paymentStatus === "failed";
             const isProcessingPayment = paymentStatus === "processing";
             const awaitingActionOwner = getAwaitingActionOwner(order);
+            const receiptFollowUpDue = receiptFollowUpIds.has(order.id);
             const trackStatuses = new Set([
               "processing",
               "ready",
@@ -1980,6 +2053,23 @@ function OrdersList({
                   data-testid={`button-continue-payment-${order.id}`}
                 >
                   Continue Payment
+                </Button>
+              );
+            }
+            if (!isMyOrders && receiptFollowUpDue) {
+              return (
+                <Button
+                  variant="default"
+                  size="sm"
+                  className="w-full mt-3 text-xs"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    navigate(`/admin/orders/${order.id}/action`);
+                  }}
+                  data-testid={`button-receipt-follow-up-${order.id}`}
+                >
+                  <AlertTriangle className="h-3 w-3 mr-1" />
+                  Call Buyer to Confirm Receipt
                 </Button>
               );
             }

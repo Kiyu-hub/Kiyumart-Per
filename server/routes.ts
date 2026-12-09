@@ -91,6 +91,7 @@ import multer from "multer";
 import sharp from "sharp";
 import { cleanNoticeText, cleanNoticeTitle } from "@shared/noticeText";
 import { orderUpdateNotice, orderNo } from "@shared/orderSteps";
+import { getReceiptFollowUp } from "@shared/orderReceiptFollowUp";
 import { isInsufficientFundsReason } from "@shared/paymentFailure";
 import { validateProductAvailabilityFields } from "@shared/productAvailability";
 import { insertUserSchema, insertProductSchema, insertDeliveryZoneSchema, insertOrderSchema, insertWishlistSchema, insertReviewSchema, insertRiderReviewSchema, insertBannerCollectionSchema, insertMarketplaceBannerSchema, insertFooterPageSchema, vehicleInfoSchema, type User } from "@shared/schema";
@@ -11878,6 +11879,73 @@ export async function registerRoutes(app: Express): Promise<Server> {
     agentShifts.delete(req.user!.id);
     res.json({ onShift: false, summary });
   });
+
+  app.get(
+    "/api/orders/receipt-follow-ups",
+    requireAuth,
+    requireRole("admin", "super_admin", "agent"),
+    requireRoleFeature("orders.view"),
+    async (_req: AuthRequest, res) => {
+      try {
+        const allOrders = await storage.getAllOrders();
+        const candidates = allOrders.filter((order: any) => {
+          const paymentStatus = String(order.paymentStatus || "").toLowerCase().trim();
+          const status = String(order.status || "").toLowerCase().trim();
+          const method = String(order.deliveryMethod || "").toLowerCase().trim();
+          const type = String(order.externalDeliveryType || "").toLowerCase().trim();
+          const paid = ["paid", "completed", "success", "successful"].includes(paymentStatus);
+          const relevantDelivery =
+            ["pickup", "store_pickup", "store pickup", "bus"].includes(method) ||
+            order.externalDeliveryByBus === true ||
+            type === "bus" ||
+            type === "third_party";
+          return (
+            paid &&
+            relevantDelivery &&
+            !["completed", "cancelled", "refunded", "disputed"].includes(status)
+          );
+        });
+
+        const histories = await storage.getOrderStatusHistories(candidates.map((order: any) => order.id));
+        const historyByOrderId = new Map<string, typeof histories>();
+        for (const entry of histories) {
+          const entries = historyByOrderId.get(entry.orderId) || [];
+          entries.push(entry);
+          historyByOrderId.set(entry.orderId, entries);
+        }
+
+        const dueOrders = candidates.flatMap((order: any) => {
+          const followUp = getReceiptFollowUp(order, historyByOrderId.get(order.id) || []);
+          return followUp ? [{ order, followUp }] : [];
+        });
+        const followUps = await Promise.all(
+          dueOrders.map(async ({ order, followUp }) => {
+            const buyer = await storage.getUser(order.buyerId);
+            return {
+              id: order.id,
+              orderNumber: order.orderNumber,
+              status: order.status,
+              deliveryMethod: order.deliveryMethod,
+              externalDeliveryType: order.externalDeliveryType,
+              deliveryAddress: order.deliveryAddress || null,
+              deliveryCity: order.deliveryCity || null,
+              deliveryPhone: order.deliveryPhone || null,
+              buyerName: buyer ? resolveUserDisplayName(buyer) : null,
+              contactPhone: order.deliveryPhone || buyer?.phone || null,
+              followUp,
+            };
+          }),
+        );
+
+        return res.json(
+          followUps
+            .sort((a, b) => b.followUp.overdueByMs - a.followUp.overdueByMs),
+        );
+      } catch (error: any) {
+        return sendApiError(res, error);
+      }
+    },
+  );
 
   app.get("/api/orders/:id", requireAuth, requireRoleFeature("orders.view"), async (req: AuthRequest, res) => {
     try {
