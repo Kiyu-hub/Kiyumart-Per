@@ -1,7 +1,7 @@
 import { Heart } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useLocation } from "wouter";
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { useQueries } from "@tanstack/react-query";
 import { goBack } from "@/lib/navigation";
 import { fetchSameOriginJson, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
@@ -54,7 +54,6 @@ export function MobileWishlist({ wishlistProducts, isLoading, isAuthenticated, a
   const isDark = useIsDark();
   const [filter, setFilter] = useState<"all" | "instock">("all");
   const [added, setAdded] = useState<string[]>([]);
-  const [savedPicks, setSavedPicks] = useState<string[]>([]);
 
   const t = {
     bg: isDark ? "#111111" : "#F2F2F7",
@@ -72,6 +71,7 @@ export function MobileWishlist({ wishlistProducts, isLoading, isAuthenticated, a
 
   const items = (wishlistProducts || []).filter((p) => p && p.id && !p.error);
   const shown = filter === "instock" ? items.filter((p) => !isSoldOut(p)) : items;
+  const isEmpty = !isLoading && isAuthenticated && items.length === 0;
 
   // Shop names for each card.
   const sellerIds = useMemo(() => Array.from(new Set(items.map((p) => p.sellerId).filter(Boolean))) as string[], [items]);
@@ -87,18 +87,6 @@ export function MobileWishlist({ wishlistProducts, isLoading, isAuthenticated, a
     const i = sid ? sellerIds.indexOf(sid) : -1;
     return (i >= 0 && storeQueries[i]?.data?.name) || "";
   };
-
-  // Empty state: popular products to start a wishlist.
-  const isEmpty = !isLoading && isAuthenticated && items.length === 0;
-  const { data: browseProducts = [] } = useQuery<any[]>({
-    queryKey: ["/api/products", "wishlist-empty"],
-    enabled: isEmpty,
-    staleTime: 5 * 60_000,
-    queryFn: () => fetchSameOriginJson<any[]>("/api/products?isActive=true&limit=24"),
-  });
-  const picks = (Array.isArray(browseProducts) ? browseProducts : [])
-    .filter((p) => p?.id && p?.isActive !== false && !isSoldOut(p) && Array.isArray(p?.images) && p.images[0])
-    .slice(0, 4);
 
   const addToCart = async (p: any) => {
     // Products with sizes or several colours need a choice first.
@@ -116,20 +104,6 @@ export function MobileWishlist({ wishlistProducts, isLoading, isAuthenticated, a
       queryClient.invalidateQueries({ queryKey: ["/api/cart"] });
     } catch {
       toast({ title: "Couldn't add to cart", description: "Please try again.", variant: "destructive" });
-    }
-  };
-
-  const savePick = async (p: any) => {
-    try {
-      await fetchSameOriginJson("/api/wishlist", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ productId: p.id }),
-      });
-      setSavedPicks((s) => [...s, p.id]);
-      queryClient.invalidateQueries({ queryKey: ["/api/wishlist"] });
-    } catch {
-      toast({ title: "Couldn't save", variant: "destructive" });
     }
   };
 
@@ -196,40 +170,6 @@ export function MobileWishlist({ wishlistProducts, isLoading, isAuthenticated, a
           <div style={{ fontSize: 14, color: t.muted, lineHeight: 1.5, marginBottom: 20 }}>Tap the heart on any product to save it here.</div>
           <button data-testid="button-start-shopping" onClick={() => navigate("/")} style={{ height: 52, width: "100%", border: 0, borderRadius: 26, background: t.teal, color: "#fff", fontSize: 16, fontWeight: 800, cursor: "pointer", fontFamily: F }}>Start shopping</button>
         </section>
-        {picks.length > 0 && (
-          <section style={{ marginTop: 22, padding: "0 12px" }}>
-            <div style={{ fontSize: 16, fontWeight: 800, padding: "0 4px 10px" }}>Popular right now</div>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-              {picks.map((p) => {
-                const price = priceOf(p);
-                const off = discountOf(p);
-                const was = off > 0 ? price / (1 - off / 100) : 0;
-                const saved = savedPicks.includes(p.id);
-                return (
-                  <article key={p.id} style={{ background: t.card, borderRadius: 16, overflow: "hidden" }}>
-                    <div style={{ position: "relative" }}>
-                      <button onClick={() => navigate(`/product/${p.id}`)} aria-label={`Open ${p.name}`} style={{ display: "block", width: "100%", border: 0, padding: 0, background: "none", cursor: "pointer" }}>
-                        <img src={p.images[0]} alt={p.name} style={{ width: "100%", aspectRatio: "4 / 5", objectFit: "cover", display: "block", background: t.chip }} />
-                      </button>
-                      {off > 0 && badge(`${off}% OFF`, false)}
-                      {isPreOrderProduct(p.dynamicFields) && preOrderBadge(off > 0 ? 31 : 8, p.id)}
-                      <button onClick={() => !saved && savePick(p)} aria-label={saved ? `${p.name} saved` : `Save ${p.name}`} style={{ position: "absolute", top: 6, right: 6, width: 36, height: 36, border: 0, borderRadius: 18, background: "rgba(255,255,255,0.92)", display: "grid", placeItems: "center", cursor: "pointer" }}>
-                        <HeartIcon filled={saved} color={saved ? "#E53935" : "#3C4043"} />
-                      </button>
-                    </div>
-                    <div style={{ padding: "8px 10px 10px" }}>
-                      <div style={{ fontSize: 13, fontWeight: 600, lineHeight: 1.3, minHeight: 34, overflow: "hidden", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical" as const }}>{p.name}</div>
-                      <div style={{ display: "flex", alignItems: "baseline", gap: 6, marginTop: 4 }}>
-                        <span style={{ fontSize: 14, fontWeight: 800 }}>{money(price)}</span>
-                        {was > price && <span style={{ fontSize: 11, color: t.faint, textDecoration: "line-through" }}>{money(was)}</span>}
-                      </div>
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
-          </section>
-        )}
       </div>
     );
   }

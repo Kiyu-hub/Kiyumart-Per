@@ -2,12 +2,12 @@ import { ShoppingBag } from "lucide-react";
 ﻿import { goBack } from "@/lib/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { useLocation } from "wouter";
-import { useMutation, useQueries, useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import { useHaptic } from "@/hooks/useHaptic";
 import { usePlatformSettings } from "@/hooks/usePlatformSettings";
 import { useAuth } from "@/lib/auth";
 import { useToast } from "@/hooks/use-toast";
-import { fetchSameOriginJson, queryClient } from "@/lib/queryClient";
+import { fetchSameOriginJson } from "@/lib/queryClient";
 import {
   readPersistedCheckoutCoupons,
   writePersistedCheckoutCoupon,
@@ -19,8 +19,6 @@ import {
 } from "@/lib/cartSelection";
 import { couponDiscountFor, resolveProcessingFeePercent, summarizeCart } from "@/lib/cartTotals";
 import { isSoldOut as productSoldOut } from "@/lib/listing";
-import { FashionProductCard, FASHION_CARD_CSS, fashionCardVars } from "@/components/mobile/FashionProductCard";
-import type { CSSProperties } from "react";
 
 /*
  * Phone cart — design "A" (approved 28 Nov 2026, docs/design/cart-redesign-20261128).
@@ -130,39 +128,6 @@ export function MobileCart({ cartItems, isLoading, onQuantityChange, onRemoveIte
   const { trigger: haptic } = useHaptic();
   const isDark = useTheme();
   const userId = user?.id ? String(user.id) : null;
-  const { data: wishlist = [] } = useQuery<Array<{ productId: string }>>({
-    queryKey: ["/api/wishlist"],
-    enabled: Boolean(userId),
-    staleTime: 0,
-    queryFn: () => fetchSameOriginJson("/api/wishlist", { cache: "no-store" }),
-  });
-  const toggleWishlistMutation = useMutation({
-    mutationFn: async (productId: string) => {
-      const isWishlisted = wishlist.some((item) => item.productId === productId);
-      if (isWishlisted) {
-        await fetchSameOriginJson(`/api/wishlist/${encodeURIComponent(productId)}`, { method: "DELETE" });
-      } else {
-        await fetchSameOriginJson("/api/wishlist", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ productId }),
-        });
-      }
-    },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["/api/wishlist"] }),
-    onError: (error: any) => toast({
-      title: "Wishlist update failed",
-      description: error?.message || "Please try again.",
-      variant: "destructive",
-    }),
-  });
-  const toggleWishlist = (productId: string) => {
-    if (!userId) {
-      navigate("/auth");
-      return;
-    }
-    toggleWishlistMutation.mutate(productId);
-  };
   // Same delivery wording as the desktop cart/checkout: with external delivery the
   // cost depends on the address and the shops, and is confirmed after checkout.
   const { isExternalRiderSystemEnabled } = usePlatformSettings();
@@ -370,18 +335,6 @@ export function MobileCart({ cartItems, isLoading, onQuantityChange, onRemoveIte
     onCheckout();
   };
 
-  /* ── Empty cart: real shops and products to browse ── */
-  const isEmptyCart = !isLoading && cartItems.length === 0;
-  const { data: browseProducts = [] } = useQuery<any[]>({
-    queryKey: ["/api/products", "cart-empty"],
-    enabled: isEmptyCart,
-    staleTime: 5 * 60_000,
-    queryFn: () => fetchSameOriginJson<any[]>("/api/products?isActive=true&limit=24"),
-  });
-  const picks = (Array.isArray(browseProducts) ? browseProducts : [])
-    .filter((p) => p?.id && p?.isActive !== false && !productSoldOut(p) && Array.isArray(p?.images) && p.images[0])
-    .slice(0, 4);
-
   /* ── Shared header ── */
   const BackButton = (
     <button
@@ -444,23 +397,6 @@ export function MobileCart({ cartItems, isLoading, onQuantityChange, onRemoveIte
           </button>
         </section>
 
-        {picks.length > 0 && (
-          <section style={{ marginTop: 22, padding: "0 12px" }}>
-            <div style={{ fontSize: 16, fontWeight: 800, padding: "0 4px 10px" }}>Popular right now</div>
-            <style>{FASHION_CARD_CSS}</style>
-            <div style={{ ...fashionCardVars(isDark), display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: "18px 12px" } as CSSProperties}>
-              {picks.map((p) => (
-                <FashionProductCard
-                  key={p.id}
-                  product={p}
-                  isWishlisted={wishlist.some((item) => item.productId === String(p.id))}
-                  onToggleWishlist={toggleWishlist}
-                  onClick={() => navigate(`/product/${p.id}`)}
-                />
-              ))}
-            </div>
-          </section>
-        )}
       </div>
     );
   }
@@ -699,9 +635,8 @@ export function MobileCart({ cartItems, isLoading, onQuantityChange, onRemoveIte
       {/* Checkout bar */}
       {available.length > 0 && (
         <div style={{
-          position: "fixed", left: 0, right: 0, bottom: 0, zIndex: 30, background: t.card,
+          position: "fixed", left: 0, right: 0, bottom: "calc(66px + env(safe-area-inset-bottom, 0px))", zIndex: 30, background: t.card,
           borderTop: `1px solid ${t.border}`, padding: "12px 16px",
-          paddingBottom: "max(16px, calc(12px + env(safe-area-inset-bottom)))",
           display: "flex", alignItems: "center", gap: 12, boxShadow: "0 -6px 20px rgba(0,0,0,0.06)",
         }}>
           <div style={{ flex: 1, minWidth: 0 }}>
