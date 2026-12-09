@@ -197,7 +197,7 @@ export function PhoneChat({ title, sub, onBack, right, banner, children, footer,
         {right}
       </header>
       {banner}
-      <div style={{ flex: 1, overflowY: "auto", overscrollBehavior: "contain", padding: "10px 0 12px" }}>
+      <div style={{ flex: 1, minHeight: 0, minWidth: 0, overflowY: "auto", overscrollBehavior: "contain", padding: "10px 0 12px" }}>
         {children}
         <div ref={endRef} />
       </div>
@@ -210,7 +210,7 @@ export function ChatBubble({ mine, name, when, ticks, children }: { mine: boolea
   const p = sellerPalette();
   return (
     <div style={{ display: "flex", justifyContent: mine ? "flex-end" : "flex-start", padding: "3px 14px" }}>
-      <div style={{ maxWidth: "min(86%, 520px)", background: mine ? MTEAL : p.chip, border: mine ? "none" : `1px solid ${p.line}`, color: mine ? "#fff" : p.ink, borderRadius: mine ? "18px 18px 4px 18px" : "18px 18px 18px 4px", padding: "10px 14px", fontSize: 15, lineHeight: 1.5, wordBreak: "break-word" }}>
+      <div style={{ maxWidth: "min(86%, 520px)", minWidth: 0, boxSizing: "border-box", overflowWrap: "anywhere", background: mine ? MTEAL : p.chip, border: mine ? "none" : `1px solid ${p.line}`, color: mine ? "#fff" : p.ink, borderRadius: mine ? "18px 18px 4px 18px" : "18px 18px 18px 4px", padding: "10px 14px", fontSize: 15, lineHeight: 1.5, wordBreak: "break-word" }}>
         {!mine && name && <div style={{ fontSize: 12, fontWeight: 700, opacity: 0.75, marginBottom: 2 }}>{name}</div>}
         {children}
         <div style={{ display: "flex", gap: 4, alignItems: "center", justifyContent: "flex-end", fontSize: 11, opacity: 0.75, marginTop: 3 }}>{when}{ticks}</div>

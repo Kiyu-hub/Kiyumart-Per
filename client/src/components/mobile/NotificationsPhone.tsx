@@ -46,14 +46,14 @@ export function NotificationsPhone({ notifications, isLoading, filters, kindOf, 
       {isLoading ? <Spinner /> : list.length === 0 ? (
         <EmptyState icon={MI.bell} title={filter === "all" ? "No notifications" : "Nothing here"} text={filter === "all" ? "You're all caught up." : undefined} />
       ) : (
-        <>
+        <div style={{ width: "calc(100% - 32px)", maxWidth: 560, margin: "0 auto" }}>
           {groups.map((g) => (
             <div key={g.label}>
-              <div style={{ padding: "14px 20px 6px", fontSize: 13, fontWeight: 600, color: p.faint }}>{g.label}</div>
+              <div style={{ padding: "14px 4px 6px", fontSize: 13, fontWeight: 600, color: p.faint }}>{g.label}</div>
               {g.items.map((n) => {
                 const pic = pictureOf(n);
                 return (
-                  <SwipeableRow key={n.id} className="mx-4 mb-2 rounded-2xl" rightAction={{ label: "Delete", color: "destructive", icon: <Ico d={MI.trash} size={18} />, onPress: () => onDelete(n.id) }}>
+                  <SwipeableRow key={n.id} className="mb-2 rounded-2xl" rightAction={{ label: "Delete", color: "destructive", icon: <Ico d={MI.trash} size={18} />, onPress: () => onDelete(n.id) }}>
                     <button type="button" onClick={() => onOpen(n)} data-testid={`phone-notification-${n.id}`}
                       style={{ width: "100%", boxSizing: "border-box", display: "flex", alignItems: "flex-start", gap: 12, padding: "16px", border: `1px solid ${n.isRead ? p.line : (p.dark ? "rgba(77,182,172,.35)" : "rgba(0,121,107,.22)")}`, borderLeft: n.isRead ? undefined : `3px solid ${MTEAL}`, borderRadius: 16, background: n.isRead ? p.bg : unreadBg, textAlign: "left", color: p.ink, cursor: "pointer", fontFamily: "inherit" }}>
                       {pic
@@ -71,8 +71,8 @@ export function NotificationsPhone({ notifications, isLoading, filters, kindOf, 
               })}
             </div>
           ))}
-          <div style={{ textAlign: "center", marginTop: 16, fontSize: 13, color: p.soft }}>Swipe left on a notification to delete it.</div>
-        </>
+          <div style={{ textAlign: "center", margin: "16px 0", fontSize: 13, color: p.soft }}>Swipe left on a notification to delete it.</div>
+        </div>
       )}
     </MobileSellerShell>
   );

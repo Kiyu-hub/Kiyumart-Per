@@ -1271,6 +1271,108 @@ export default function CustomerSupport() {
     );
   }
 
+  if (isMobile && !isSupportStaff && selectedConv) {
+    const status = normalizeSupportStatus(selectedConv.status);
+    const canReply = status !== "resolved" && !isSelectedAppealConversation;
+    return (
+      <PhoneChat
+        testId="m-customer-support-chat"
+        scrollKey={`${selectedConv.id}:${messages.length}`}
+        title="Support team"
+        sub={selectedConv.subject}
+        onBack={() => setSelectedConversation(null)}
+        right={
+          <button
+            type="button"
+            aria-label="Request a support call"
+            title="Request a call"
+            onClick={() => requestCallMutation.mutate("voice")}
+            disabled={requestCallMutation.isPending}
+            style={{ width: 44, height: 44, border: "none", background: "transparent", color: sellerPalette().ink, display: "grid", placeItems: "center", cursor: "pointer", flexShrink: 0, opacity: requestCallMutation.isPending ? 0.5 : 1 }}
+          >
+            <Ico d={MI.phone} size={21} />
+          </button>
+        }
+        banner={
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, margin: "10px 16px 0", padding: "11px 14px", border: `1px solid ${sellerPalette().line}`, borderRadius: 14 }}>
+            <span style={{ fontSize: 13, color: sellerPalette().soft }}>Ticket status</span>
+            <StatusBadge tone={status === "resolved" ? "wait" : status === "assigned" ? "act" : "info"}>{getStatusLabel(status)}</StatusBadge>
+          </div>
+        }
+        footer={canReply ? (
+          <>
+            <input ref={attachmentInputRef} type="file" accept="image/*,video/*,audio/*" onChange={handleAttachmentPick} style={{ display: "none" }} />
+            <ChatComposer
+              value={message}
+              onChange={(next) => {
+                setMessage(next);
+                if (!socket) return;
+                if (next.trim()) {
+                  if (peerUserId) socket.emit("typing", { receiverId: peerUserId });
+                  socket.emit("support_typing", { conversationId: selectedConv.id });
+                  if (localTypingStopTimeoutRef.current) clearTimeout(localTypingStopTimeoutRef.current);
+                  localTypingStopTimeoutRef.current = setTimeout(() => {
+                    if (peerUserId) socket.emit("stop_typing", { receiverId: peerUserId });
+                    socket.emit("support_stop_typing", { conversationId: selectedConv.id });
+                  }, 1200);
+                } else {
+                  if (peerUserId) socket.emit("stop_typing", { receiverId: peerUserId });
+                  socket.emit("support_stop_typing", { conversationId: selectedConv.id });
+                }
+              }}
+              onBlur={() => {
+                if (socket && peerUserId) socket.emit("stop_typing", { receiverId: peerUserId });
+                if (socket) socket.emit("support_stop_typing", { conversationId: selectedConv.id });
+              }}
+              onSend={handleSendMessage}
+              sending={sendMessageMutation.isPending || uploadingAttachment}
+              left={
+                <button type="button" aria-label="Attach media" onClick={() => attachmentInputRef.current?.click()} disabled={uploadingAttachment}
+                  style={{ width: 40, height: 44, border: "none", background: "transparent", color: sellerPalette().soft, display: "grid", placeItems: "center", cursor: "pointer", flexShrink: 0 }}>
+                  <Ico d={MI.paperclip} size={21} color={sellerPalette().soft} />
+                </button>
+              }
+              whenEmpty={<VoiceRecorderControls onSendAudio={handleSendAudio} disabled={uploadingAttachment || sendMessageMutation.isPending} />}
+            />
+          </>
+        ) : (
+          <div style={{ textAlign: "center", fontSize: 13, color: sellerPalette().soft, padding: "8px 0", lineHeight: 1.5 }}>
+            {status === "resolved" ? "This ticket has been resolved." : "This appeal is being reviewed. Updates will appear here."}
+          </div>
+        )}
+      >
+        {messagesLoading ? <Spinner /> : messages.length === 0 ? (
+          <div style={{ textAlign: "center", padding: "36px 24px", color: sellerPalette().soft, fontSize: 14 }}>
+            Your message is with our team. Replies will appear here.
+          </div>
+        ) : Array.from(new Map(messages.map((m) => [m.id, m])).values()).map((msg, index, list) => {
+          const mine = msg.senderId === user?.id;
+          const attachment = parseAttachmentMessage(msg.message);
+          const replied = list.slice(index + 1).some((next) => next.senderId !== msg.senderId);
+          return (
+            <ChatBubble
+              key={msg.id}
+              mine={mine}
+              name={sanitizeSupportDisplayName(msg.senderDisplayName || msg.senderName, "Support Team")}
+              when={shortDate(msg.createdAt)}
+              ticks={mine ? <MessageStatusTicks status={msg.isRead || replied ? "read" : "delivered"} variant="primary" /> : undefined}
+            >
+              {attachment ? (
+                <>
+                  {attachment.kind === "image" && <img src={attachment.url} alt={attachment.name} style={{ maxWidth: "100%", maxHeight: 240, borderRadius: 10, display: "block" }} />}
+                  {attachment.kind === "video" && <video src={attachment.url} controls style={{ maxWidth: "100%", maxHeight: 260, borderRadius: 10 }} />}
+                  {attachment.kind === "audio" && <audio src={attachment.url} controls style={{ width: 230, maxWidth: "100%" }} />}
+                  <a href={attachment.url} target="_blank" rel="noreferrer" style={{ display: "block", maxWidth: "100%", overflowWrap: "anywhere", fontSize: 12, color: "inherit", textDecoration: "underline", marginTop: 4 }}>{attachment.name}</a>
+                </>
+              ) : <span style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{msg.message}</span>}
+            </ChatBubble>
+          );
+        })}
+        {isPeerTyping && <div style={{ padding: "4px 16px", color: sellerPalette().soft, fontSize: 13 }}>Support is typing…</div>}
+      </PhoneChat>
+    );
+  }
+
   const fullPage = (
     <DashboardLayout role={normalizedRole as any} showBackButton={false}>
       <div className="flex flex-col h-[calc(100vh-14px)] overflow-hidden">

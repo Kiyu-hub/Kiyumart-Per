@@ -577,7 +577,7 @@ export function MobileNotifications({
         <>
           {groupByDate(displayed).map((g) => (
             <div key={g.label}>
-              <div style={{ padding: '14px 20px 6px', fontSize: 13, fontWeight: 600, color: c.faint }}>{g.label}</div>
+              <div style={{ width: 'calc(100% - 32px)', maxWidth: 560, margin: '0 auto', padding: '14px 0 6px', fontSize: 13, fontWeight: 600, color: c.faint }}>{g.label}</div>
               {g.items.map((n) => {
                 const I = plainIcon(n.type);
                 const m: any = n.metadata || {};
@@ -585,7 +585,7 @@ export function MobileNotifications({
                 // Unread rows are coloured (owner, 6 Dec 2026).
                 const unreadBg = isDark ? '#10302C' : '#EEF6F5';
                 return (
-                  <button key={n.id} data-testid="notification-row" onClick={() => open(n)} style={{ width: 'calc(100% - 32px)', boxSizing: 'border-box', display: 'flex', gap: 12, alignItems: 'flex-start', margin: '0 16px 10px', padding: '16px', border: `1px solid ${n.isRead ? c.line : (isDark ? 'rgba(77,182,172,.35)' : 'rgba(0,121,107,.22)')}`, borderLeft: n.isRead ? undefined : `3px solid ${SUB_TEAL}`, borderRadius: 16, background: n.isRead ? c.bg : unreadBg, textAlign: 'left', cursor: 'pointer', color: c.ink, fontFamily: F }}>
+                  <button key={n.id} data-testid="notification-row" onClick={() => open(n)} style={{ width: 'calc(100% - 32px)', maxWidth: 560, boxSizing: 'border-box', display: 'flex', gap: 12, alignItems: 'flex-start', margin: '0 auto 10px', padding: '16px', border: `1px solid ${n.isRead ? c.line : (isDark ? 'rgba(77,182,172,.35)' : 'rgba(0,121,107,.22)')}`, borderLeft: n.isRead ? undefined : `3px solid ${SUB_TEAL}`, borderRadius: 16, background: n.isRead ? c.bg : unreadBg, textAlign: 'left', cursor: 'pointer', color: c.ink, fontFamily: F }}>
                     {pic
                       ? <img src={pic} alt="" style={{ width: 42, height: 42, borderRadius: 12, objectFit: 'cover', flexShrink: 0 }} />
                       : <span style={{ width: 42, height: 42, display: 'grid', placeItems: 'center', flexShrink: 0, color: n.isRead ? c.soft : SUB_TEAL }}><I size={22} strokeWidth={1.75} aria-hidden="true" /></span>}
