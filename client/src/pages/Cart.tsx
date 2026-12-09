@@ -144,6 +144,9 @@ export default function Cart() {
       name: product?.name || cartItem.productName || "Product",
       price: sellingPrice,
       originalPrice,
+      discountPercent: originalPrice && originalPrice > sellingPrice
+        ? Math.round(((originalPrice - sellingPrice) / originalPrice) * 100)
+        : 0,
       quantity: cartItem.quantity,
       stock: cartItem.availableStock ?? product?.stock ?? 0,
       image:
@@ -190,6 +193,7 @@ export default function Cart() {
           productImage: item.image,
           price: String(item.price),
           originalPrice: item.originalPrice ? String(item.originalPrice) : null,
+          discountPercent: item.discountPercent,
           quantity: item.quantity,
           selectedColor: item.selectedColor,
           selectedSize: item.selectedSize,
@@ -278,12 +282,22 @@ export default function Cart() {
                       onClick={() => navigate(`/product/${item.productId}?from=${encodeURIComponent("/cart")}`)}
                     >
                       <div className="flex gap-4">
-                         <img
-                           src={item.image}
-                           alt={item.name}
-                           className="w-24 h-24 object-cover rounded"
-                           data-testid={`img-cart-item-${item.productId}`}
-                         />
+                        <div className="relative h-24 w-24 shrink-0 overflow-hidden rounded bg-muted/20">
+                          <img
+                            src={item.image}
+                            alt={item.name}
+                            className="h-full w-full object-cover object-center"
+                            data-testid={`img-cart-item-${item.productId}`}
+                          />
+                          {item.discountPercent > 0 && (
+                            <span
+                              className="absolute left-1.5 top-1.5 rounded bg-red-600 px-1.5 py-0.5 text-[10px] font-semibold text-white shadow-sm"
+                              data-testid={`badge-discount-${item.productId}`}
+                            >
+                              {item.discountPercent}% OFF
+                            </span>
+                          )}
+                        </div>
                         
                         <div className="flex-1">
                           <h3 
@@ -310,17 +324,17 @@ export default function Cart() {
                           )}
                           
                           <div className="flex items-center gap-2">
+                            {item.originalPrice && item.originalPrice > item.price && (
+                              <span className="text-sm text-gray-500 line-through dark:text-gray-400">
+                                {formatPrice(item.originalPrice)}
+                              </span>
+                            )}
                             <span 
                               className="font-bold text-primary"
                               data-testid={`text-cart-item-price-${item.productId}`}
                             >
                               {formatPrice(item.price)}
                             </span>
-                            {item.originalPrice && item.originalPrice > item.price && (
-                              <span className="text-sm text-muted-foreground line-through">
-                                {formatPrice(item.originalPrice)}
-                              </span>
-                            )}
                           </div>
                         </div>
 

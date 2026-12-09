@@ -57,6 +57,7 @@ interface CartItem {
   productImage: string;
   price: string;
   originalPrice?: string | null;
+  discountPercent?: number;
   quantity: number;
   selectedColor?: string | null;
   selectedSize?: string | null;
@@ -517,6 +518,7 @@ export function MobileCart({ cartItems, isLoading, onQuantityChange, onRemoveIte
             const unit = parseFloat(item.price) || 0;
             const was = parseFloat(item.originalPrice || "") || 0;
             const hasWas = was > unit;
+            const discountPercent = item.discountPercent ?? (hasWas ? Math.round((1 - unit / was) * 100) : 0);
             const selected = isSelected(item);
             const stock = typeof item.availableStock === "number" ? item.availableStock : undefined;
             const atMax = stock !== undefined && item.quantity >= stock;
@@ -526,11 +528,19 @@ export function MobileCart({ cartItems, isLoading, onQuantityChange, onRemoveIte
                 <button onClick={() => toggleItem(item.id)} aria-label={`${selected ? "Untick" : "Tick"} ${item.productName}`} aria-pressed={selected} style={{ alignSelf: "center", width: 28, height: 44, border: 0, background: "none", padding: 0, cursor: "pointer", display: "grid", placeItems: "center" }}>
                   <Tick on={selected} accent={t.accent} ring={t.ring} />
                 </button>
-                <button onClick={() => navigate(`/product/${item.productId}`)} aria-label={`Open ${item.productName}`} style={{ border: 0, padding: 0, background: "none", cursor: "pointer", flexShrink: 0 }}>
+                <button onClick={() => navigate(`/product/${item.productId}`)} aria-label={`Open ${item.productName}`} style={{ position: "relative", border: 0, padding: 0, background: "none", cursor: "pointer", flexShrink: 0 }}>
                   {item.productImage ? (
-                    <img src={item.productImage} alt={item.productName} style={{ width: 80, height: 104, borderRadius: 12, objectFit: "cover", background: t.stepBg, display: "block", opacity: selected ? 1 : 0.6 }} />
+                    <img src={item.productImage} alt={item.productName} style={{ width: 80, height: 80, borderRadius: 12, objectFit: "cover", background: t.stepBg, display: "block", opacity: selected ? 1 : 0.6 }} />
                   ) : (
-                    <span style={{ width: 80, height: 104, borderRadius: 12, background: t.stepBg, display: "block" }} />
+                    <span style={{ width: 80, height: 80, borderRadius: 12, background: t.stepBg, display: "block" }} />
+                  )}
+                  {discountPercent > 0 && (
+                    <span
+                      data-testid={`badge-discount-${item.productId}`}
+                      style={{ position: "absolute", top: 6, left: 6, borderRadius: 5, padding: "2px 6px", background: "#EF4444", color: "#fff", fontSize: 9, lineHeight: 1.3, fontWeight: 800, letterSpacing: 0.3 }}
+                    >
+                      {discountPercent}% OFF
+                    </span>
                   )}
                 </button>
                 <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 6 }}>
@@ -544,7 +554,6 @@ export function MobileCart({ cartItems, isLoading, onQuantityChange, onRemoveIte
                   <div style={{ display: "flex", alignItems: "baseline", gap: 6, flexWrap: "wrap" }}>
                     <span style={{ fontSize: 16, fontWeight: 800 }}>{money(unit * item.quantity)}</span>
                     {hasWas && <span style={{ fontSize: 12, color: t.faint, textDecoration: "line-through" }}>{money(was * item.quantity)}</span>}
-                    {hasWas && <span style={{ fontSize: 11, fontWeight: 800, color: t.link }}>−{Math.round((1 - unit / was) * 100)}%</span>}
                   </div>
                   {stock !== undefined && stock <= 3 && (
                     <div style={{ fontSize: 12, fontWeight: 700, color: t.warn }}>Only {stock} left</div>
