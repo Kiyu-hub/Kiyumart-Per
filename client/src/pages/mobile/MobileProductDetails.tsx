@@ -16,6 +16,7 @@ import { swatchFor } from "@/lib/listing";
 import CleanVideoPlayer from "@/components/CleanVideoPlayer";
 import { createPortal } from "react-dom";
 import { resolveWearerGender, measurementPicture, suggestMeasureMode, MEASUREMENT_GUIDES, type MeasurementGuideId } from "@/lib/measurementGuides";
+import { getPreOrderDeliveryEstimate, isPreOrderProduct } from "@shared/productAvailability";
 
 const F = '-apple-system,"SF Pro Text","SF Pro",system-ui,sans-serif';
 
@@ -126,7 +127,7 @@ function MobileProductReviews({
 
 // Seller-entered product facts for the details list. Uses the labels the seller
 // saw on the product form; internal flags (homepage picks, demo tags) are hidden.
-const HIDDEN_DYNAMIC_KEYS = new Set(["storeType", "storeSpecific", "measurementGuide", "sizeGuide", "variantSummary", "devSeed", "homepageFeatured", "homepageNewArrival", "archived", "modifiers", "variantOptions"]);
+const HIDDEN_DYNAMIC_KEYS = new Set(["storeType", "storeSpecific", "measurementGuide", "sizeGuide", "variantSummary", "devSeed", "homepageFeatured", "homepageNewArrival", "archived", "modifiers", "variantOptions", "availabilityType", "preOrderDeliveryTime"]);
 const humanizeKey = (k: string) => k.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").replace(/^./, c => c.toUpperCase());
 const formatSpecValue = (v: unknown): string => {
   if (v == null) return "";
@@ -676,6 +677,8 @@ export default function MobileProductDetails() {
   const productSpecs = buildProductSpecs(product);
   const productSpecsWithoutDelivery = productSpecs.filter((row) => row.label !== "Delivery");
   const deliveryDuration = String(product.deliveryDuration || "").trim();
+  const isPreOrder = isPreOrderProduct(product.dynamicFields);
+  const preOrderDeliveryEstimate = getPreOrderDeliveryEstimate(product.dynamicFields);
   const measurementGuide = isMeasurementGuide(product.dynamicFields?.measurementGuide) ? product.dynamicFields!.measurementGuide as any : null;
   const legacySizeGuide = measurementGuide ? null : readLegacySizeGuide((product.dynamicFields as any)?.sizeGuide);
   // Which measuring picture fits this item (bag, shoes, hijab/scarf, dress, trousers…).
@@ -785,6 +788,14 @@ export default function MobileProductDetails() {
               ? <span style={{ color: brand, fontSize: 12, fontWeight: 700 }}>−{Math.round((1 - sellingPrice / originalPrice) * 100)}%</span>
               : product.discount != null && product.discount > 0 && <span style={{ color: brand, fontSize: 12, fontWeight: 700 }}>−{product.discount}%</span>}
           </div>
+          {isPreOrder && (
+            <div data-testid="pdp-preorder-estimate" style={{ border: `1px solid ${edge}`, borderLeft: `3px solid ${brand}`, borderRadius: 12, padding: 12, marginBottom: 14, background: isDark ? "#202522" : "#eef7f5" }}>
+              <span style={{ display: "inline-block", background: brand, color: "#fff", borderRadius: 5, padding: "3px 7px", fontSize: 10, fontWeight: 800, letterSpacing: 0.3 }}>PRE-ORDER</span>
+              <strong style={{ display: "block", marginTop: 8, fontSize: 13 }}>Pre-order delivery estimate</strong>
+              <p style={{ margin: "5px 0 0", color: subtle, fontSize: 12, lineHeight: 1.6, whiteSpace: "pre-wrap" }}>{preOrderDeliveryEstimate}</p>
+              <p style={{ margin: "5px 0 0", color: subtle, fontSize: 10.5, lineHeight: 1.5 }}>Seller-provided estimate based on previous shipping or production experience.</p>
+            </div>
+          )}
           {_3dStoreCheck?.name && (
             <button
               onClick={() => navigate(`/sellers/${_3dStoreCheck.primarySellerId || product.sellerId}`)}
@@ -1138,6 +1149,14 @@ export default function MobileProductDetails() {
           {deliveryDuration || "Delivery details are being updated"}
         </strong>
       </div>
+      {isPreOrder && (
+        <div data-testid="pdp-preorder-estimate" style={{ margin: "10px 12px 0", background: card, borderRadius: 12, padding: 14, border: `1px solid ${bdr}`, borderLeft: `3px solid ${accent}` }}>
+          <span style={{ display: "inline-block", background: accent, color: "#fff", borderRadius: 5, padding: "3px 7px", fontSize: 10, fontWeight: 800 }}>PRE-ORDER</span>
+          <strong style={{ display: "block", marginTop: 8, color: txt, fontSize: 13 }}>Pre-order delivery estimate</strong>
+          <p style={{ margin: "5px 0 0", color: muted, fontSize: 12, lineHeight: 1.6, whiteSpace: "pre-wrap" }}>{preOrderDeliveryEstimate}</p>
+          <p style={{ margin: "5px 0 0", color: muted, fontSize: 10.5, lineHeight: 1.5 }}>Seller-provided estimate based on previous shipping or production experience.</p>
+        </div>
+      )}
 
       {/* Video */}
       {product.video && (

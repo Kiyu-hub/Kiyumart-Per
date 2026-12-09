@@ -31,6 +31,7 @@ import { getProductCategoryLabel, normalizeCategoryKey } from "@/lib/categoryUti
 import { isDirectVideoUrl } from "@/lib/videoPlayback";
 import { sortSizes } from "@/lib/listing";
 import { getCurrentSellingPrice, getOriginalDisplayPrice } from "@/lib/pricing";
+import { getPreOrderDeliveryEstimate, isPreOrderProduct } from "@shared/productAvailability";
 import MeasurementGuideView, { isMeasurementGuide } from "@/components/MeasurementGuideView";
 import { resolveWearerGender } from "@/lib/measurementGuides";
 import type { PlatformSettings } from "@shared/schema";
@@ -1550,6 +1551,8 @@ export default function ProductDetails() {
   const rating = parseFloat(product.ratings) || 0;
   const deliveryDurationLabel = resolveDeliveryDurationLabel(product.deliveryDuration);
   const expectedDeliveryText = resolveExpectedDeliveryText(product.deliveryDuration);
+  const isPreOrder = isPreOrderProduct(product.dynamicFields);
+  const preOrderDeliveryEstimate = getPreOrderDeliveryEstimate(product.dynamicFields);
   const isLowStock = availableStock > 0 && availableStock < 10;
   const isCriticalStock = availableStock > 0 && availableStock <= 3;
   const directVideoUrl = isDirectVideoUrl(product.video) ? product.video : null;
@@ -2306,6 +2309,19 @@ export default function ProductDetails() {
                 </div>
               </div>
 
+              {isPreOrder && (
+                <div className="rounded-2xl border border-primary/25 bg-primary/5 px-4 py-4" data-testid="pdp-preorder-estimate">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge className="bg-primary text-primary-foreground">PRE-ORDER</Badge>
+                    <h3 className="text-sm font-semibold">Pre-order delivery estimate</h3>
+                  </div>
+                  <p className="mt-2 text-sm leading-6 text-foreground whitespace-pre-wrap">{preOrderDeliveryEstimate}</p>
+                  <p className="mt-2 text-xs leading-5 text-muted-foreground">
+                    Seller-provided estimate based on previous shipping or production experience.
+                  </p>
+                </div>
+              )}
+
               {/* ── Quantity & Actions ── */}
               <div className="space-y-4 pt-1" style={{ boxSizing: 'border-box' }}>
                 {/* Quantity Selector */}
@@ -2721,6 +2737,7 @@ export default function ProductDetails() {
                     price={parseFloat(relatedProduct.price)}
                     costPrice={relatedProduct.costPrice ? parseFloat(relatedProduct.costPrice) : undefined}
                     image={relatedProduct.images[0] || ''}
+                    dynamicFields={relatedProduct.dynamicFields}
                     discount={relatedProduct.costPrice && parseFloat(relatedProduct.costPrice) > parseFloat(relatedProduct.price) ? Math.round(((parseFloat(relatedProduct.costPrice) - parseFloat(relatedProduct.price)) / parseFloat(relatedProduct.costPrice)) * 100) : 0}
                     rating={parseFloat(relatedProduct.ratings) || 0}
                     reviewCount={relatedProduct.totalRatings || 0}

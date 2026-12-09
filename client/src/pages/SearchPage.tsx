@@ -29,6 +29,7 @@ interface Product {
   stock?: number;
   storeId?: string;
   description?: string;
+  dynamicFields?: Record<string, unknown> | null;
 }
 
 // ── Desktop product grid ──────────────────────────────────────────────────────
@@ -55,6 +56,7 @@ function ProductGrid({
             costPrice={originalPrice || undefined}
             currency={currencySymbol}
             image={Array.isArray(product.images) && product.images.length > 0 ? product.images[0] : ""}
+            dynamicFields={product.dynamicFields}
             discount={calculatedDiscount}
             rating={parseFloat(product.ratings) || 0}
             reviewCount={product.totalRatings}

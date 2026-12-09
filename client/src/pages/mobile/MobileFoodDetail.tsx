@@ -9,6 +9,7 @@ import { useMobileDevice } from "@/hooks/useMobileDevice";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
 import ThemeToggle from "@/components/ThemeToggle";
+import { getPreOrderDeliveryEstimate, isPreOrderProduct } from "@shared/productAvailability";
 
 // Bolt-Food-style food / dish detail page.
 // Brand color is KiyuMart TEAL. Layout mirrors Bolt:
@@ -27,6 +28,7 @@ interface ProductData {
   description?: string;
   price: string;
   images?: string[];
+  dynamicFields?: Record<string, unknown> | null;
   sellerId: string;
   storeId?: string | null;
   ratings?: string;
@@ -169,6 +171,8 @@ export default function MobileFoodDetail() {
 
   // ── Live price ────────────────────────────────────────
   const basePrice = parseFloat(String(product?.price || "0")) || 0;
+  const isPreOrder = isPreOrderProduct(product?.dynamicFields);
+  const preOrderDeliveryEstimate = getPreOrderDeliveryEstimate(product?.dynamicFields);
   const modifierAdjustment = useMemo(() => {
     let sum = 0;
     for (const m of modifiers) {
@@ -361,6 +365,14 @@ export default function MobileFoodDetail() {
         <div style={{ marginTop: 12, fontSize: 22, fontWeight: 800, color: txt }}>
           GH₵ {basePrice.toFixed(2)}
         </div>
+        {isPreOrder && (
+          <div data-testid="pdp-preorder-estimate" style={{ marginTop: 12, padding: 12, borderRadius: 12, border: `1px solid ${bdr}`, borderLeft: `3px solid ${TEAL}`, background: card }}>
+            <span style={{ display: "inline-block", background: TEAL, color: "#fff", borderRadius: 5, padding: "3px 7px", fontSize: 10, fontWeight: 800 }}>PRE-ORDER</span>
+            <strong style={{ display: "block", marginTop: 8, color: txt, fontSize: 13 }}>Pre-order delivery estimate</strong>
+            <p style={{ margin: "5px 0 0", color: muted, fontSize: 12, lineHeight: 1.6, whiteSpace: "pre-wrap" }}>{preOrderDeliveryEstimate}</p>
+            <p style={{ margin: "5px 0 0", color: muted, fontSize: 10.5, lineHeight: 1.5 }}>Seller-provided estimate based on previous shipping or production experience.</p>
+          </div>
+        )}
       </div>
 
       {/* ── Modifier groups ──────────────────────────────── */}

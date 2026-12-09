@@ -12,6 +12,7 @@ import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
 import { loadPaystackInlineScript, PaystackInlineService } from "@/lib/paystackInline";
 import { usePlatformSettings } from "@/hooks/usePlatformSettings";
+import { getPreOrderDeliveryEstimate, isPreOrderProduct } from "@shared/productAvailability";
 
 interface ProductModifier {
   id: string;
@@ -27,6 +28,7 @@ interface SocialProduct {
   description: string;
   price: string;
   images: string[];
+  dynamicFields?: Record<string, unknown> | null;
   slug: string;
   ratings: string;
   totalRatings: number;
@@ -489,6 +491,8 @@ export default function SocialProductPage() {
 
   const branding = product?.store?.brandingConfig;
   const primaryColor = branding?.primaryColor || "#16a34a";
+  const isPreOrder = isPreOrderProduct(product?.dynamicFields);
+  const preOrderDeliveryEstimate = getPreOrderDeliveryEstimate(product?.dynamicFields);
 
   const images = product?.images ?? [];
   const basePrice = parseFloat(product?.price ?? "0");
@@ -710,6 +714,14 @@ export default function SocialProductPage() {
               <Star className="h-3.5 w-3.5 fill-yellow-400 text-yellow-400" />
               <span>{parseFloat(product.ratings).toFixed(1)}</span>
               <span>({product.totalRatings} reviews)</span>
+            </div>
+          )}
+          {isPreOrder && (
+            <div className="rounded-xl border border-primary/25 bg-primary/5 p-3" data-testid="pdp-preorder-estimate">
+              <span className="inline-flex rounded-md px-2 py-1 text-[10px] font-extrabold text-white" style={{ backgroundColor: primaryColor }}>PRE-ORDER</span>
+              <p className="mt-2 text-sm font-semibold">Pre-order delivery estimate</p>
+              <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed text-muted-foreground">{preOrderDeliveryEstimate}</p>
+              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">Seller-provided estimate based on previous shipping or production experience.</p>
             </div>
           )}
           <p className="text-sm text-muted-foreground leading-relaxed">{product.description}</p>

@@ -24,6 +24,7 @@ interface Product {
   categoryName?: string | null;
   categoryId?: string | null;
   stock?: number;
+  dynamicFields?: Record<string, unknown> | null;
 }
 
 interface CategoryRecord {
@@ -230,6 +231,7 @@ export default function CategoryPage() {
                     costPrice={originalPrice || undefined}
                     currency={currencySymbol}
                     image={product.images[0]}
+                    dynamicFields={product.dynamicFields}
                     discount={calculatedDiscount}
                     rating={parseFloat(product.ratings) || 0}
                     reviewCount={product.totalRatings}

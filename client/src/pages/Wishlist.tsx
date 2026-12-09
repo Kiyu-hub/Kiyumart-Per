@@ -31,6 +31,7 @@ interface Product {
   ratings: string;
   totalRatings: number;
   category: string;
+  dynamicFields?: Record<string, unknown> | null;
 }
 
 function MobileWishlistView({ wishlistProducts, isLoading, isAuthenticated, authLoading, onRemove }: {
@@ -308,6 +309,7 @@ export default function Wishlist() {
                       costPrice={costPrice}
                       currency={currencySymbol}
                       image={product.images[0]}
+                      dynamicFields={product.dynamicFields}
                       discount={discount}
                       rating={parseFloat(product.ratings) || 0}
                       reviewCount={product.totalRatings}

@@ -183,6 +183,8 @@ const buildProductDynamicFieldsPayload = (
     homepageNewArrival: boolean;
     sizeGuide: SizeGuideData;
     variantSummary: any[];
+    availabilityType: string;
+    preOrderDeliveryTime: string;
   },
 ) => {
   const currentDynamicFields = rawDynamicFields || {};
@@ -195,6 +197,8 @@ const buildProductDynamicFieldsPayload = (
     storeType: storeType || currentDynamicFields.storeType || null,
     homepageFeatured: extras.homepageFeatured,
     homepageNewArrival: extras.homepageNewArrival,
+    availabilityType: extras.availabilityType,
+    preOrderDeliveryTime: extras.preOrderDeliveryTime,
     sizeGuide: extras.sizeGuide,
     variantSummary: extras.variantSummary,
     storeSpecific,
@@ -356,6 +360,8 @@ const baseProductSchema = z.object({
   compareAtPrice: z.string().regex(/^\d+(\.\d{1,2})?$/, "Invalid price format").optional().or(z.literal("")),
   categoryId: z.string().optional(),
   stockQuantity: z.string().optional().default("0"),
+  availabilityType: z.enum(["", "instant", "pre_order"]),
+  preOrderDeliveryTime: z.string().optional().default(""),
   tags: z.string().optional(),
   images: z.array(z.string().url()).max(8, "Maximum 8 images allowed").default([]),
   videoUrl: z.string().url("Enter a valid video link").optional().or(z.literal("")),
@@ -364,6 +370,13 @@ const baseProductSchema = z.object({
   homepageFeatured: z.boolean().default(false),
   homepageNewArrival: z.boolean().default(false),
   dynamicFields: z.record(z.any()).optional(),
+}).superRefine((data, context) => {
+  if (!data.availabilityType) {
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ["availabilityType"], message: "Choose instant or pre-order availability." });
+  }
+  if (data.availabilityType === "pre_order" && (data.preOrderDeliveryTime || "").trim().length < 10) {
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ["preOrderDeliveryTime"], message: "Add a clear estimate of at least 10 characters." });
+  }
 });
 
 type ControlledDialogProps = { controlledOpen?: boolean; onControlledOpenChange?: (open: boolean) => void; hideTrigger?: boolean };
@@ -577,6 +590,8 @@ function ProductFormDialog({ product, mode, controlledOpen, onControlledOpenChan
       images: sourceProduct.images || [],
       videoUrl: sourceProduct.video || "",
       deliveryDuration: (sourceProduct as any).deliveryDuration || "",
+      availabilityType: sourceProduct.dynamicFields?.availabilityType === "pre_order" ? "pre_order" : "instant",
+      preOrderDeliveryTime: String(sourceProduct.dynamicFields?.preOrderDeliveryTime || ""),
       inStock: true,
       homepageFeatured: Boolean(sourceProduct.dynamicFields?.homepageFeatured),
       homepageNewArrival: Boolean(sourceProduct.dynamicFields?.homepageNewArrival),
@@ -597,6 +612,8 @@ function ProductFormDialog({ product, mode, controlledOpen, onControlledOpenChan
       images: [],
       videoUrl: "",
       deliveryDuration: "",
+      availabilityType: "",
+      preOrderDeliveryTime: "",
       inStock: true,
       homepageFeatured: false,
       homepageNewArrival: false,
@@ -905,6 +922,8 @@ function ProductFormDialog({ product, mode, controlledOpen, onControlledOpenChan
           ...buildProductDynamicFieldsPayload(store?.storeType, data.dynamicFields, {
             homepageFeatured: Boolean(data.homepageFeatured),
             homepageNewArrival: Boolean(data.homepageNewArrival),
+            availabilityType: data.availabilityType,
+            preOrderDeliveryTime: data.availabilityType === "pre_order" ? (data.preOrderDeliveryTime || "").trim() : "",
             sizeGuide,
             variantSummary: buildVariantSummarySnapshotLocal(productVariants),
           }),
@@ -990,7 +1009,11 @@ function ProductFormDialog({ product, mode, controlledOpen, onControlledOpenChan
             sellerId: user.id,
             storeId: store?.id || null,
             isActive: false,
-            dynamicFields: variables.dynamicFields || {},
+            dynamicFields: {
+              ...(variables.dynamicFields || {}),
+              availabilityType: variables.availabilityType,
+              preOrderDeliveryTime: variables.availabilityType === "pre_order" ? (variables.preOrderDeliveryTime || "").trim() : "",
+            },
             tags: variables.tags ? variables.tags.split(",").map((t: string) => t.trim()).filter(Boolean) : [],
           });
           toast({
@@ -1027,6 +1050,8 @@ function ProductFormDialog({ product, mode, controlledOpen, onControlledOpenChan
           ...buildProductDynamicFieldsPayload(store?.storeType, data.dynamicFields, {
             homepageFeatured: Boolean(data.homepageFeatured),
             homepageNewArrival: Boolean(data.homepageNewArrival),
+            availabilityType: data.availabilityType,
+            preOrderDeliveryTime: data.availabilityType === "pre_order" ? (data.preOrderDeliveryTime || "").trim() : "",
             sizeGuide,
             variantSummary: buildVariantSummarySnapshotLocal(productVariants),
           }),
@@ -1471,6 +1496,55 @@ function ProductFormDialog({ product, mode, controlledOpen, onControlledOpenChan
                 </FormItem>
               )}
             />
+
+            <FormField
+              control={form.control}
+              name="availabilityType"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Product Availability *</FormLabel>
+                  <FormControl>
+                    <Select value={field.value || ""} onValueChange={field.onChange}>
+                      <SelectTrigger data-testid="select-product-availability">
+                        <SelectValue placeholder="Choose instant or pre-order" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="instant">Instant — ready in Ghana, usually within a week</SelectItem>
+                        <SelectItem value="pre_order">Pre-order — needs making or importing</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </FormControl>
+                  <FormDescription>
+                    Choose Pre-order for items not available at hand. Custom items needing sewing or importing and taking more than a week must be Pre-order.
+                  </FormDescription>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+
+            {form.watch("availabilityType") === "pre_order" && (
+              <FormField
+                control={form.control}
+                name="preOrderDeliveryTime"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Pre-order Delivery Estimate *</FormLabel>
+                    <FormControl>
+                      <Textarea
+                        rows={3}
+                        placeholder="e.g. Usually takes 2–3 weeks to arrive in Ghana based on our previous shipments."
+                        {...field}
+                        data-testid="input-preorder-delivery-estimate"
+                      />
+                    </FormControl>
+                    <FormDescription>
+                      Give an estimate for delivery to Ghana based on your past shipping or production experience. Pre-orders are limited to the stock quantity you enter.
+                    </FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            )}
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <FormField

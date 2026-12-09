@@ -301,6 +301,7 @@ function BrowseVendorsDesktop() {
                   price={p.price}
                   costPrice={p.costPrice || undefined}
                   image={Array.isArray(p.images) ? p.images[0] : ""}
+                  dynamicFields={p.dynamicFields}
                   discount={p.discount || 0}
                   rating={p.ratings || "0"}
                   reviewCount={p.totalRatings || 0}

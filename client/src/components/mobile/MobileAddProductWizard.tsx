@@ -216,6 +216,8 @@ export default function MobileAddProductWizard({ open, onClose, store, userId, e
   const [categoryId, setCategoryId] = useState("");
   const [description, setDescription] = useState("");
   const [specific, setSpecific] = useState<Record<string, any>>({});
+  const [availabilityType, setAvailabilityType] = useState<"instant" | "pre_order" | "">("");
+  const [preOrderDeliveryTime, setPreOrderDeliveryTime] = useState("");
   const [delivery, setDelivery] = useState("");
   const [customDelivery, setCustomDelivery] = useState("");
   // Step 2
@@ -251,7 +253,7 @@ export default function MobileAddProductWizard({ open, onClose, store, userId, e
   useEffect(() => {
     if (!open) return;
     setStep(1); setSaving(false); setError(null);
-    setName(""); setCategoryId(""); setDescription(""); setSpecific({}); setDelivery(""); setCustomDelivery("");
+    setName(""); setCategoryId(""); setDescription(""); setSpecific({}); setAvailabilityType(""); setPreOrderDeliveryTime(""); setDelivery(""); setCustomDelivery("");
     setPrice(""); setWasPrice(""); setHasOptions(!isBeauty); setSizes([]); setCustomSize(""); setColours([]); setNewColour("");
     setStock({}); setSinglePhotos([]); setSingleQty("1"); setVideo("");
     setGuideOverride(null); setUnit("cm"); setActiveSize(""); setMeasures({}); setWithBody(false); setBodyMeasures({});
@@ -266,6 +268,8 @@ export default function MobileAddProductWizard({ open, onClose, store, userId, e
     setCategoryId(String(ep.categoryId || ""));
     setDescription(String(ep.description || ""));
     setSpecific({ ...(df.storeSpecific || {}) });
+    setAvailabilityType(df.availabilityType === "pre_order" ? "pre_order" : "instant");
+    setPreOrderDeliveryTime(String(df.preOrderDeliveryTime || ""));
     const savedDelivery = String(ep.deliveryDuration || "").trim();
     if (DELIVERY_OPTIONS.includes(savedDelivery)) {
       setDelivery(savedDelivery);
@@ -465,6 +469,8 @@ export default function MobileAddProductWizard({ open, onClose, store, userId, e
       if (name.trim().length < 2) return "Add a product name.";
       if (!categoryId) return "Choose a category.";
       if (description.trim().length < 10) return "Write a short description (at least 10 characters).";
+      if (!availabilityType) return "Choose whether this product is instant or pre-order.";
+      if (availabilityType === "pre_order" && preOrderDeliveryTime.trim().length < 10) return "Add a clear pre-order delivery estimate (at least 10 characters).";
       if (!delivery || (delivery === "custom" && !customDelivery.trim())) return "Enter the exact delivery time before publishing.";
       for (const f of step1Fields) {
         const v = specific[f.name];
@@ -548,6 +554,8 @@ export default function MobileAddProductWizard({ open, onClose, store, userId, e
         dynamicFields: {
           storeType,
           storeSpecific,
+          availabilityType,
+          preOrderDeliveryTime: availabilityType === "pre_order" ? preOrderDeliveryTime.trim() : "",
           homepageFeatured: false,
           homepageNewArrival: false,
           variantSummary: [],
@@ -679,6 +687,36 @@ export default function MobileAddProductWizard({ open, onClose, store, userId, e
                 placeholder="What makes it special? Fabric feel, details, how it's worn…"
                 className="min-w-0 resize-none rounded-xl border border-border bg-background px-3 py-2.5 text-sm leading-relaxed text-foreground outline-none focus:border-primary" />
             </Field>
+            <Field
+              label="Product availability *"
+              htmlFor="wiz-availability"
+              hint="Anything needing sewing or importing and taking more than a week must be marked pre-order."
+            >
+              <select id="wiz-availability" value={availabilityType} onChange={(event) => {
+                const value = event.target.value;
+                setAvailabilityType(value === "instant" || value === "pre_order" ? value : "");
+              }} className={inputCls}>
+                <option value="">Choose availability</option>
+                <option value="instant">Instant — ready in Ghana, usually within a week</option>
+                <option value="pre_order">Pre-order — needs making or importing</option>
+              </select>
+            </Field>
+            {availabilityType === "pre_order" && (
+              <Field
+                label="Pre-order delivery estimate *"
+                htmlFor="wiz-preorder-estimate"
+                hint="Estimate delivery to Ghana using your past shipping or production experience."
+              >
+                <textarea
+                  id="wiz-preorder-estimate"
+                  rows={3}
+                  value={preOrderDeliveryTime}
+                  onChange={(event) => setPreOrderDeliveryTime(event.target.value)}
+                  placeholder="e.g. Usually takes 2–3 weeks to arrive in Ghana based on our previous shipments."
+                  className="min-w-0 resize-none rounded-xl border border-border bg-background px-3 py-2.5 text-sm leading-relaxed text-foreground outline-none focus:border-primary"
+                />
+              </Field>
+            )}
             {step1Fields.map((f) => (
               <DynamicInput key={f.name} field={f} value={specific[f.name]} onChange={(v) => setSpecific((p) => ({ ...p, [f.name]: v }))} />
             ))}
@@ -708,6 +746,11 @@ export default function MobileAddProductWizard({ open, onClose, store, userId, e
             <p className="-mt-2.5 text-xs leading-relaxed text-muted-foreground">
               Optional. Shown crossed out to buyers{pct != null ? <> as <s>GH₵{Number(wasPrice).toFixed(2)}</s> <strong className="text-primary">−{pct}%</strong></> : ""}. Never enter what you paid.
             </p>
+            {availabilityType === "pre_order" && (
+              <p className="-mt-3 rounded-xl border border-primary/20 bg-primary/5 px-3 py-2.5 text-xs leading-relaxed text-muted-foreground">
+                The stock quantity below is your preorder limit. Buyers can only reserve the number of items you can fulfil.
+              </p>
+            )}
 
             <div className="flex items-center justify-between gap-3 rounded-xl border border-border p-3.5">
               <div>

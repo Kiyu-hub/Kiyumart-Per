@@ -703,6 +703,7 @@ export default function HomeConnected() {
                             price={product.price}
                             costPrice={product.costPrice || undefined}
                             image={productImage}
+                            dynamicFields={product.dynamicFields}
                             discount={product.discount || calculatedDiscount}
                             rating={product.ratings || "0"}
                             reviewCount={product.totalRatings || 0}
@@ -778,6 +779,7 @@ export default function HomeConnected() {
                         costPrice={originalPrice || undefined}
                         currency={currencySymbol}
                         image={productImage}
+                        dynamicFields={product.dynamicFields}
                         discount={calculatedDiscount}
                         rating={parseFloat(product.ratings) || 0}
                         reviewCount={product.totalRatings}
@@ -834,6 +836,7 @@ export default function HomeConnected() {
                             costPrice={originalPrice || undefined}
                             currency={currencySymbol}
                             image={productImage}
+                            dynamicFields={product.dynamicFields}
                             discount={calculatedDiscount}
                             rating={parseFloat(product.ratings) || 0}
                             reviewCount={product.totalRatings}
@@ -888,6 +891,7 @@ export default function HomeConnected() {
                           costPrice={originalPrice || undefined}
                           currency={currencySymbol}
                           image={productImage}
+                          dynamicFields={product.dynamicFields}
                           discount={calculatedDiscount}
                           rating={parseFloat(product.ratings) || 0}
                           reviewCount={product.totalRatings}

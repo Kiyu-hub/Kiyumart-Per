@@ -92,6 +92,7 @@ import sharp from "sharp";
 import { cleanNoticeText, cleanNoticeTitle } from "@shared/noticeText";
 import { orderUpdateNotice, orderNo } from "@shared/orderSteps";
 import { isInsufficientFundsReason } from "@shared/paymentFailure";
+import { validateProductAvailabilityFields } from "@shared/productAvailability";
 import { insertUserSchema, insertProductSchema, insertDeliveryZoneSchema, insertOrderSchema, insertWishlistSchema, insertReviewSchema, insertRiderReviewSchema, insertBannerCollectionSchema, insertMarketplaceBannerSchema, insertFooterPageSchema, vehicleInfoSchema, type User } from "@shared/schema";
 import {
   getStoreTypeSchema,
@@ -6023,6 +6024,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
 
       dynamicFields = normalizeProductDynamicFieldsForStore(sellerStoreType, dynamicFields);
+      const availabilityError = validateProductAvailabilityFields(dynamicFields, true);
+      if (availabilityError) {
+        return res.status(400).json({ error: availabilityError, code: "PRODUCT_AVAILABILITY_INVALID" });
+      }
 
       const normalizedCategoryId = String(req.body.categoryId || "").trim();
       let resolvedCategorySlug: string | undefined;
@@ -6150,16 +6155,22 @@ export async function registerRoutes(app: Express): Promise<Server> {
         resolvedCategorySlug = selectedCategory.slug;
       }
 
+      const dynamicFields = normalizeProductDynamicFieldsForStore(
+        sellerStoreType,
+        parseMaybeJson(req.body.dynamicFields),
+      );
+      const availabilityError = validateProductAvailabilityFields(dynamicFields);
+      if (availabilityError) {
+        return res.status(400).json({ error: availabilityError, code: "PRODUCT_AVAILABILITY_INVALID" });
+      }
+
       const productData = {
         ...req.body,
         deliveryDuration,
         images: normalizeStringArray(req.body.images),
         video: req.body.video || null,
         videoDuration: req.body.videoDuration || undefined,
-        dynamicFields: normalizeProductDynamicFieldsForStore(
-          sellerStoreType,
-          parseMaybeJson(req.body.dynamicFields),
-        ),
+        dynamicFields,
         tags: normalizeStringArray(req.body.tags),
         price: req.body.price,
         costPrice: req.body.costPrice || null,
@@ -6960,6 +6971,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
         const { deliveryDurationPending: _pending, ...fieldsWithoutPendingFlag } = fields;
         updateData.dynamicFields = fieldsWithoutPendingFlag;
         updateData.isActive = true;
+      }
+
+      const availabilityError = validateProductAvailabilityFields(updateData.dynamicFields ?? product.dynamicFields);
+      if (availabilityError) {
+        return res.status(400).json({ error: availabilityError, code: "PRODUCT_AVAILABILITY_INVALID" });
       }
 
       // Auto-enhance any incoming Cloudinary image URLs so the stored URL

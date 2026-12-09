@@ -34,6 +34,7 @@ export default function PromotionalAdsGrid() {
             price={p.product.price}
             costPrice={p.product.costPrice || undefined}
             image={p.imageUrl || p.product.images?.[0] || ''}
+            dynamicFields={p.product.dynamicFields}
             rating={p.product.ratings || '0'}
             reviewCount={p.product.totalRatings || 0}
             inStock={(p.product.stock ?? 1) > 0}

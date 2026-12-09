@@ -6,6 +6,7 @@ import { goBack } from "@/lib/navigation";
 import { fetchSameOriginJson, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { priceOf, discountOf, isSoldOut, sizesOf, coloursOf } from "@/lib/listing";
+import { isPreOrderProduct } from "@shared/productAvailability";
 
 /*
  * Phone wishlist — approved design (28 Nov 2026, docs/design/wishlist-profile-20261128).
@@ -152,6 +153,9 @@ export function MobileWishlist({ wishlistProducts, isLoading, isAuthenticated, a
   const badge = (text: string, dark: boolean) => (
     <span style={{ position: "absolute", top: 8, left: 8, fontSize: 10, fontWeight: 800, letterSpacing: 0.2, color: "#FFFFFF", borderRadius: 6, padding: "3px 7px", background: dark ? "#3C4043" : "#EF4444" }}>{text}</span>
   );
+  const preOrderBadge = (top: number, id: string) => (
+    <span data-testid={`badge-preorder-${id}`} style={{ position: "absolute", top, left: 8, fontSize: 9, fontWeight: 800, letterSpacing: 0.2, color: "#FFFFFF", borderRadius: 6, padding: "3px 7px", background: t.teal }}>PRE-ORDER</span>
+  );
 
   if (!isAuthenticated && !authLoading) {
     return (
@@ -208,6 +212,7 @@ export function MobileWishlist({ wishlistProducts, isLoading, isAuthenticated, a
                         <img src={p.images[0]} alt={p.name} style={{ width: "100%", aspectRatio: "4 / 5", objectFit: "cover", display: "block", background: t.chip }} />
                       </button>
                       {off > 0 && badge(`${off}% OFF`, false)}
+                      {isPreOrderProduct(p.dynamicFields) && preOrderBadge(off > 0 ? 31 : 8, p.id)}
                       <button onClick={() => !saved && savePick(p)} aria-label={saved ? `${p.name} saved` : `Save ${p.name}`} style={{ position: "absolute", top: 6, right: 6, width: 36, height: 36, border: 0, borderRadius: 18, background: "rgba(255,255,255,0.92)", display: "grid", placeItems: "center", cursor: "pointer" }}>
                         <HeartIcon filled={saved} color={saved ? "#E53935" : "#3C4043"} />
                       </button>
@@ -261,6 +266,7 @@ export function MobileWishlist({ wishlistProducts, isLoading, isAuthenticated, a
                   )}
                 </button>
                 {soldOut ? badge("Sold out", true) : off > 0 ? badge(`${off}% OFF`, false) : null}
+                {isPreOrderProduct(p.dynamicFields) && preOrderBadge(soldOut || off > 0 ? 31 : 8, p.id)}
                 <button onClick={() => onRemove(p.id)} aria-label={`Remove ${p.name} from wishlist`} style={{ position: "absolute", top: 6, right: 6, width: 36, height: 36, border: 0, borderRadius: 18, background: "rgba(255,255,255,0.92)", display: "grid", placeItems: "center", cursor: "pointer" }}>
                   <HeartIcon filled color="#E53935" />
                 </button>

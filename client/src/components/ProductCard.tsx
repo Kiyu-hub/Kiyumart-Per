@@ -8,6 +8,7 @@ import { useLanguage } from "@/contexts/LanguageContext";
 import { fetchSameOriginJson, queryClient } from "@/lib/queryClient";
 import { useMobileDevice } from "@/hooks/useMobileDevice";
 import { enhanceCloudinaryThumb } from "@/lib/imageEnhance";
+import { isPreOrderProduct } from "@shared/productAvailability";
 
 interface ProductCardProps {
   id: string;
@@ -26,7 +27,7 @@ interface ProductCardProps {
   categoryName?: string | null;
   categoryId?: string | null;
   description?: string;
-  dynamicFields?: Record<string, unknown>;
+  dynamicFields?: Record<string, unknown> | null;
   video?: string;
   deliveryDuration?: string;
 }
@@ -79,6 +80,7 @@ export default function ProductCard({
     : (discountProp > 0 && discountProp < 100 ? listPrice : null);
   const actualDiscount = displayOriginalPrice && displayOriginalPrice > sellingPrice
     ? Math.round(((displayOriginalPrice - sellingPrice) / displayOriginalPrice) * 100) : 0;
+  const isPreOrder = isPreOrderProduct(dynamicFields);
 
   const handleWishlistToggle = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -153,6 +155,15 @@ export default function ProductCard({
               fontSize: 9, fontWeight: 800, padding: '2px 6px', borderRadius: 5, letterSpacing: 0.3,
             }}>
               {actualDiscount}% OFF
+            </div>
+          )}
+          {isPreOrder && (
+            <div data-testid={`badge-preorder-${id}`} style={{
+              position: 'absolute', top: actualDiscount > 0 ? 26 : 7, left: 7,
+              background: TEAL, color: '#fff',
+              fontSize: 8, fontWeight: 800, padding: '2px 6px', borderRadius: 5, letterSpacing: 0.3,
+            }}>
+              PRE-ORDER
             </div>
           )}
 
@@ -254,6 +265,14 @@ export default function ProductCard({
             data-testid={`badge-discount-${id}`}
           >
             {actualDiscount}% OFF
+          </Badge>
+        )}
+        {isPreOrder && (
+          <Badge
+            className={`absolute left-2 z-10 bg-teal-700 text-white font-semibold text-[10px] px-2 py-0.5 ${actualDiscount > 0 ? "top-9" : "top-2"}`}
+            data-testid={`badge-preorder-${id}`}
+          >
+            PRE-ORDER
           </Badge>
         )}
         <Button

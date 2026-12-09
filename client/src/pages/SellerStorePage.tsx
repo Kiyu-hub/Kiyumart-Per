@@ -427,6 +427,7 @@ export default function SellerStorePage() {
                     price={product.price}
                     costPrice={product.costPrice || undefined}
                     image={product.images[0] || ""}
+                    dynamicFields={product.dynamicFields}
                     discount={product.discount || 0}
                     rating={product.ratings || "0"}
                     reviewCount={product.totalRatings || 0}

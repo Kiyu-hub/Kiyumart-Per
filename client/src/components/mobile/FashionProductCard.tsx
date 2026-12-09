@@ -7,6 +7,7 @@
  * (use fashionCardVars) and include FASHION_CARD_CSS once.
  */
 import type React from "react";
+import { isPreOrderProduct } from "@shared/productAvailability";
 
 const TEAL  = '#009688';
 const AMBER = '#F59E0B';
@@ -57,6 +58,7 @@ export function FashionProductCard({
   const hasRating   = rating > 0 && ratingCount > 0;
   // Only a known stock of 0 counts as sold out (missing stock data is not).
   const soldOut = product?.stock !== undefined && product?.stock !== null && Number(product.stock) <= 0;
+  const isPreOrder = isPreOrderProduct(product?.dynamicFields);
 
   return (
     <div
@@ -105,6 +107,15 @@ export function FashionProductCard({
             fontSize: 10, fontWeight: 800, padding: '3px 7px', borderRadius: 6, letterSpacing: 0.2,
           }}>
             {disc}% OFF
+          </div>
+        )}
+        {isPreOrder && (
+          <div data-testid={`badge-preorder-${product?.id}`} style={{
+            position: 'absolute', top: tag === 'new' || (disc > 0 && !soldOut) ? 34 : 8, left: 8,
+            background: TEAL, color: '#fff',
+            fontSize: 9, fontWeight: 800, padding: '3px 7px', borderRadius: 6, letterSpacing: 0.2,
+          }}>
+            PRE-ORDER
           </div>
         )}
 
