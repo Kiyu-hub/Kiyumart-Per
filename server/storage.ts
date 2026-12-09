@@ -4192,42 +4192,52 @@ export class DbStorage implements IStorage {
   async createPromotionalAd(payload: { type: 'store' | 'product'; targetId: string; startAt?: Date | null; endAt?: Date | null; createdBy?: string | null; title?: string | null; description?: string | null; imageUrl?: string | null; ctaText?: string | null; ctaUrl?: string | null; themeColor?: string | null; displaySection?: string | null; bannerConfig?: Record<string, any> | null }) {
     try {
       const now = new Date();
-      const [existingActive] = await db
-        .select()
-        .from(promotionalAds)
-        .where(
-          and(
-            eq(promotionalAds.type, payload.type),
-            eq(promotionalAds.targetId, payload.targetId),
-            eq(promotionalAds.isActive, true),
-            or(isNull(promotionalAds.endAt), gte(promotionalAds.endAt, now)),
-          ),
-        )
-        .orderBy(desc(promotionalAds.createdAt))
-        .limit(1);
-
-      if (existingActive) {
-        throw new Error(
-          `An active ${payload.type} promotion already exists for this target. End the current promotion before creating another one.`,
+      const requestedStart = payload.startAt || now;
+      const [created] = await db.transaction(async (tx) => {
+        await tx.execute(
+          sql`SELECT pg_advisory_xact_lock(hashtextextended(${"promotion:" + payload.type + ":" + payload.targetId}, 0))`,
         );
-      }
 
-      const [created] = await db.insert(promotionalAds).values({
-        type: payload.type,
-        targetId: payload.targetId,
-        startAt: payload.startAt || null,
-        endAt: payload.endAt || null,
-        isActive: true,
-        createdBy: payload.createdBy || null,
-        title: payload.title || null,
-        description: payload.description || null,
-        imageUrl: payload.imageUrl || null,
-        ctaText: payload.ctaText || null,
-        ctaUrl: payload.ctaUrl || null,
-        themeColor: payload.themeColor || null,
-        displaySection: payload.displaySection === "banner" ? "banner" : "homepage",
-        bannerConfig: (payload.bannerConfig as any) || null,
-      }).returning();
+        const conditions = [
+          eq(promotionalAds.type, payload.type),
+          eq(promotionalAds.targetId, payload.targetId),
+          eq(promotionalAds.isActive, true),
+          or(isNull(promotionalAds.endAt), gte(promotionalAds.endAt, requestedStart)),
+        ];
+        if (payload.endAt) {
+          conditions.push(or(isNull(promotionalAds.startAt), lte(promotionalAds.startAt, payload.endAt)));
+        }
+
+        const [existingActive] = await tx
+          .select()
+          .from(promotionalAds)
+          .where(and(...conditions))
+          .orderBy(desc(promotionalAds.createdAt))
+          .limit(1);
+
+        if (existingActive) {
+          throw new Error(
+            `An active ${payload.type} promotion already exists for this target during the requested promotion period.`,
+          );
+        }
+
+        return tx.insert(promotionalAds).values({
+          type: payload.type,
+          targetId: payload.targetId,
+          startAt: payload.startAt || null,
+          endAt: payload.endAt || null,
+          isActive: true,
+          createdBy: payload.createdBy || null,
+          title: payload.title || null,
+          description: payload.description || null,
+          imageUrl: payload.imageUrl || null,
+          ctaText: payload.ctaText || null,
+          ctaUrl: payload.ctaUrl || null,
+          themeColor: payload.themeColor || null,
+          displaySection: payload.displaySection === "banner" ? "banner" : "homepage",
+          bannerConfig: (payload.bannerConfig as any) || null,
+        }).returning();
+      });
       return created;
     } catch (err: any) {
       const msg = err?.message || String(err);
