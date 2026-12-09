@@ -618,6 +618,30 @@ export interface IStorage {
     lastPayoutAt: Date | null;
   }>>;
   getSellerPayouts(sellerId: string): Promise<SellerPayout[]>;
+  getSellerPayoutLedger(sellerId: string): Promise<Array<{
+    commissionId: string;
+    orderId: string;
+    orderNumber: string | null;
+    orderStatus: string | null;
+    paymentStatus: string | null;
+    paymentReference: string | null;
+    orderCreatedAt: Date | null;
+    orderSubtotal: string | null;
+    couponDiscount: string | null;
+    deliveryFee: string | null;
+    checkoutProcessingFee: string | null;
+    orderTotal: string | null;
+    commissionStatus: string;
+    commissionRate: string;
+    commissionAmount: string;
+    sellerAmount: string;
+    platformAmount: string;
+    payoutId: string | null;
+    payoutStatus: string;
+    payoutReference: string | null;
+    payoutTransferFee: string;
+    payoutReason: string;
+  }>>;
   activateEligibleSellerPayoutsForSeller(sellerId: string): Promise<{ releasedCount: number; releasedAmount: number }>;
   getAllPendingPayouts(): Promise<SellerPayout[]>;
   updateSellerPayoutDetails(payoutId: string, bankDetailsPatch: Record<string, any>, notes?: string): Promise<SellerPayout | undefined>;
@@ -3386,6 +3410,102 @@ export class DbStorage implements IStorage {
         const bTime = new Date(b.createdAt || 0).getTime();
         return bTime - aTime;
       });
+  }
+
+  async getSellerPayoutLedger(sellerId: string) {
+    await this.backfillMissingCommissionEarnings(100);
+    await this.repairUnsafeSellerPayoutRecords(500);
+
+    const [commissionRows, payoutRows] = await Promise.all([
+      db.select({
+        commissionId: commissions.id,
+        orderId: commissions.orderId,
+        commissionStatus: commissions.status,
+        commissionRate: commissions.commissionRate,
+        commissionAmount: commissions.commissionAmount,
+        sellerAmount: commissions.sellerAmount,
+        platformAmount: commissions.platformAmount,
+        orderNumber: orders.orderNumber,
+        orderStatus: orders.status,
+        paymentStatus: orders.paymentStatus,
+        paymentReference: orders.paymentReference,
+        orderCreatedAt: orders.createdAt,
+        orderSubtotal: orders.subtotal,
+        couponDiscount: orders.couponDiscount,
+        deliveryFee: orders.deliveryFee,
+        checkoutProcessingFee: orders.processingFee,
+        orderTotal: orders.total,
+      })
+        .from(commissions)
+        .leftJoin(orders, eq(orders.id, commissions.orderId))
+        .where(eq(commissions.sellerId, sellerId))
+        .orderBy(desc(commissions.createdAt)),
+      db.select()
+        .from(sellerPayouts)
+        .where(eq(sellerPayouts.sellerId, sellerId)),
+    ]);
+
+    const normalizedPayouts = payoutRows.map((payout) => ({
+      payout,
+      commissionIds: Array.isArray(payout.commissionIds)
+        ? payout.commissionIds
+        : typeof payout.commissionIds === "string"
+          ? String(payout.commissionIds).replace(/[{}"]/g, "").split(",").map((id) => id.trim()).filter(Boolean)
+          : [],
+    }));
+
+    return commissionRows.map((row) => {
+      const linked = normalizedPayouts.find(({ commissionIds }) => commissionIds.includes(row.commissionId));
+      const payout = linked?.payout;
+      const details = (payout?.bankDetails || {}) as Record<string, unknown>;
+      let payoutStatus = String(payout?.status || row.commissionStatus || "pending").toLowerCase();
+      const transferStatus = String(details.transferStatus || "").trim();
+      const verifiedTransferStatuses = ["success", "successful", "completed"];
+      const hasVerifiedEvidence =
+        String(details.settlementMode || "") === "split" ||
+        verifiedTransferStatuses.includes(transferStatus.toLowerCase()) ||
+        Boolean(String(details.transferReference || "").trim()) ||
+        Boolean(String(details.transferCode || "").trim());
+      let payoutReason = "Payout record has not been created yet.";
+
+      if (!row.orderId) {
+        payoutReason = "The linked order record could not be found.";
+      } else if (payoutStatus === "completed") {
+        if (hasVerifiedEvidence) {
+          payoutReason = String(details.settlementMode || "") === "split"
+            ? "Paid through Paystack split settlement."
+            : "Transfer has verification evidence.";
+        } else {
+          payoutStatus = "audit_required";
+          payoutReason = "Marked completed without verified transfer evidence; needs manual audit.";
+        }
+      } else if (payoutStatus === "failed") {
+        payoutReason = transferStatus
+          ? `Transfer failed with status: ${transferStatus}.`
+          : String(payout?.notes || "Transfer failed; review the payout record before retrying.");
+      } else if (details.needsAudit) {
+        payoutReason = String(details.auditReason || "Payout needs manual verification.");
+      } else if (details.setupRequired) {
+        payoutReason = "Seller payout details are missing or need verification.";
+      } else if (details.heldForOwner) {
+        payoutReason = String(details.heldReason || "Held for manual payment; automatic transfer is disabled.");
+      } else if (payoutStatus === "processing") {
+        payoutReason = transferStatus
+          ? `Transfer is ${transferStatus}.`
+          : String(payout?.notes || "Queued for transfer; awaiting Paystack confirmation.");
+      } else if (payoutStatus === "pending") {
+        payoutReason = String(payout?.notes || "Waiting for verified seller payout setup.");
+      }
+
+      return {
+        ...row,
+        payoutId: payout?.id || null,
+        payoutStatus,
+        payoutReference: String(details.transferReference || payout?.reference || "") || null,
+        payoutTransferFee: String(details.transferFee || "0"),
+        payoutReason,
+      };
+    });
   }
 
   async activateEligibleSellerPayoutsForSeller(sellerId: string): Promise<{ releasedCount: number; releasedAmount: number }> {

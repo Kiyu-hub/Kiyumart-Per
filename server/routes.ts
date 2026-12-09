@@ -8378,6 +8378,46 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  app.get('/api/admin/sellers/:id/payout-ledger', requireAuth, requireRole('admin', 'super_admin'), requirePermission("view_analytics"), async (req: AuthRequest, res) => {
+    try {
+      const sellerId = req.params.id;
+      const seller = await storage.getUser(sellerId);
+      if (!seller || seller.role !== "seller") {
+        return res.status(404).json({ error: "Seller not found" });
+      }
+      res.json(await storage.getSellerPayoutLedger(sellerId));
+    } catch (error: any) {
+      sendApiError(res, error);
+    }
+  });
+
+  app.post('/api/admin/sellers/:id/payouts/trigger', requireAuth, requireRole('admin', 'super_admin'), requirePermission("manage_orders"), async (req: AuthRequest, res) => {
+    if (String(process.env.AUTO_TRANSFER_PAYOUTS || "").toLowerCase() !== "true") {
+      return res.status(409).json({
+        error: "Automated payout transfers are disabled. Set AUTO_TRANSFER_PAYOUTS=true before triggering transfers.",
+      });
+    }
+
+    try {
+      const sellerId = req.params.id;
+      const seller = await storage.getUser(sellerId);
+      if (!seller || seller.role !== "seller") {
+        return res.status(404).json({ error: "Seller not found" });
+      }
+
+      const result = await storage.activateEligibleSellerPayoutsForSeller(sellerId);
+      console.info(`[ADMIN-PAYOUT] Admin ${req.user!.id} triggered eligible payouts for seller ${sellerId}: ${result.releasedCount} released`);
+      res.json({
+        ...result,
+        message: result.releasedCount
+          ? `Queued ${result.releasedCount} eligible payout(s) totaling GHS ${result.releasedAmount.toFixed(2)}. The payout worker will process them.`
+          : "No eligible pending payouts were found. Verify payout setup and review the payout reasons.",
+      });
+    } catch (error: any) {
+      sendApiError(res, error);
+    }
+  });
+
   // ===== Rider Payout Routes =====
   
   // Admin: Get all riders with payout summary

@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useMobileDevice } from "@/hooks/useMobileDevice";
-import { MobileSellerShell, Pills, Spinner, EmptyState, StatusBadge, MI } from "@/components/mobile/MobileSellerShell";
+import { MobileSellerShell, Pills, Spinner, EmptyState, StatusBadge, SectionLabel, MI } from "@/components/mobile/MobileSellerShell";
 import { ListRow, StatRow, PhoneSearch, Thumb, Initial, SmallButton, Muted, ghs, shortDate } from "@/components/mobile/AdminPhone";
 import { useQuery } from "@tanstack/react-query";
 import DashboardLayout from "@/components/DashboardLayout";
 import UserAvatar from "@/components/UserAvatar";
 import { useAuth } from "@/lib/auth";
 import { apiRequest } from "@/lib/queryClient";
+import { DataExportButtons } from "@/components/DataExportButtons";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -88,6 +89,31 @@ interface Payout {
   notes: string | null;
 }
 
+interface PayoutLedgerRow {
+  commissionId: string;
+  orderId: string;
+  orderNumber: string | null;
+  orderStatus: string | null;
+  paymentStatus: string | null;
+  paymentReference: string | null;
+  orderCreatedAt: string | null;
+  orderSubtotal: string | null;
+  couponDiscount: string | null;
+  deliveryFee: string | null;
+  checkoutProcessingFee: string | null;
+  orderTotal: string | null;
+  commissionStatus: string;
+  commissionRate: string;
+  commissionAmount: string;
+  sellerAmount: string;
+  platformAmount: string;
+  payoutId: string | null;
+  payoutStatus: string;
+  payoutReference: string | null;
+  payoutTransferFee: string;
+  payoutReason: string;
+}
+
 type FilterTab = "all" | "pending" | "processing" | "completed" | "verified_paid" | "audit_required" | "missing_setup";
 type HistoryTab = "all" | "pending" | "processing" | "completed";
 
@@ -129,12 +155,19 @@ export default function AdminSellersPayouts() {
   const { isMobile } = useMobileDevice();
   const [isReconciling, setIsReconciling] = useState(false);
   const [reconcileResult, setReconcileResult] = useState<string | null>(null);
+  const [triggeringPayouts, setTriggeringPayouts] = useState(false);
+  const [triggerResult, setTriggerResult] = useState<string | null>(null);
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
   const [lastGoodSellers, setLastGoodSellers] = useState<Seller[]>([]);
   const [lastGoodPendingPayouts, setLastGoodPendingPayouts] = useState<Payout[]>([]);
   const [lastGoodSellerPayouts, setLastGoodSellerPayouts] = useState<Payout[]>([]);
 
   useEffect(() => {
     setLastGoodSellerPayouts([]);
+    setDateFrom("");
+    setDateTo("");
+    setTriggerResult(null);
   }, [selectedSeller?.id]);
 
   const toNumber = (value: unknown): number => {
@@ -308,6 +341,24 @@ export default function AdminSellersPayouts() {
   });
 
   const {
+    data: payoutLedger = [],
+    isLoading: ledgerLoading,
+    isError: ledgerError,
+    refetch: refetchPayoutLedger,
+  } = useQuery<PayoutLedgerRow[]>({
+    queryKey: ["/api/admin/sellers", "payout-ledger", selectedSeller?.id],
+    queryFn: async () => {
+      if (!selectedSeller) return [];
+      const res = await apiRequest("GET", `/api/admin/sellers/${selectedSeller.id}/payout-ledger`);
+      const payload = await res.json();
+      if (!Array.isArray(payload)) throw new Error("Invalid seller payout ledger response");
+      return payload;
+    },
+    enabled: !!selectedSeller,
+    refetchInterval: 15000,
+  });
+
+  const {
     data: sellerPayouts = [],
     isLoading: payoutsLoading,
     isError: sellerPayoutsError,
@@ -444,7 +495,6 @@ export default function AdminSellersPayouts() {
 
     return rows;
   }, [queueTab, pendingPayoutRows, searchQuery, sellerRows]);
-
   const tabCounts = useMemo(() => ({
     all: sellerRows.length,
     pending: sellerRows.filter((seller) => toNumber(seller.pendingAmount) > 0).length,
@@ -461,12 +511,90 @@ export default function AdminSellersPayouts() {
   }), [pendingPayoutRows, sellerRows]);
 
   const filteredPayouts = useMemo(() => {
-    if (historyTab === "all") return sellerPayoutRows;
+    let rows = sellerPayoutRows;
     if (historyTab === "completed") {
-      return sellerPayoutRows.filter((payout) => getPayoutDisplayStatus(payout) === "completed");
+      rows = rows.filter((payout) => getPayoutDisplayStatus(payout) === "completed");
+    } else if (historyTab !== "all") {
+      rows = rows.filter((payout) => payout.status === historyTab);
     }
-    return sellerPayoutRows.filter((payout) => payout.status === historyTab);
-  }, [historyTab, sellerPayoutRows]);
+    return rows.filter((payout) => {
+      const timestamp = new Date(payout.createdAt).getTime();
+      if (!Number.isFinite(timestamp)) return !dateFrom && !dateTo;
+      const day = new Date(timestamp);
+      const payoutDate = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`;
+      return (!dateFrom || payoutDate >= dateFrom) && (!dateTo || payoutDate <= dateTo);
+    });
+  }, [dateFrom, dateTo, historyTab, sellerPayoutRows]);
+
+  const filteredLedger = useMemo(() => payoutLedger.filter((row) => {
+    const timestamp = row.orderCreatedAt ? new Date(row.orderCreatedAt).getTime() : Number.NaN;
+    if (!Number.isFinite(timestamp)) return !dateFrom && !dateTo;
+    const day = new Date(timestamp);
+    const orderDate = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`;
+    return (!dateFrom || orderDate >= dateFrom) && (!dateTo || orderDate <= dateTo);
+  }), [dateFrom, dateTo, payoutLedger]);
+
+  const triggerEligiblePayouts = async () => {
+    if (!selectedSeller || triggeringPayouts) return;
+    setTriggeringPayouts(true);
+    setTriggerResult(null);
+    try {
+      const response = await apiRequest("POST", `/api/admin/sellers/${selectedSeller.id}/payouts/trigger`);
+      const result = await response.json();
+      setTriggerResult(result.message || "Eligible payouts were queued.");
+      await Promise.all([refetchSellerPayouts(), refetchPayoutLedger(), refetchPendingPayouts(), refetchSellers()]);
+    } catch (error) {
+      setTriggerResult(error instanceof Error ? error.message : "Could not trigger payouts.");
+    } finally {
+      setTriggeringPayouts(false);
+    }
+  };
+
+  const setQuickDateRange = (range: "all" | "today" | "this_month") => {
+    if (range === "all") {
+      setDateFrom("");
+      setDateTo("");
+      return;
+    }
+    const now = new Date();
+    const toInput = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+    setDateFrom(range === "today" ? toInput(now) : toInput(new Date(now.getFullYear(), now.getMonth(), 1)));
+    setDateTo(toInput(now));
+  };
+
+  const payoutHistoryExportRows = filteredPayouts.map((payout) => ({
+    payout_id: payout.id,
+    amount: toNumber(payout.amount),
+    status: getPayoutDisplayStatus(payout),
+    method: payout.method || payout.paymentMethod,
+    created_at: payout.createdAt,
+    processed_at: payout.processedAt || "",
+    reference: payout.bankDetails?.transferReference || payout.reference || "",
+    transfer_status: payout.bankDetails?.transferStatus || "",
+    transfer_fee: toNumber(payout.bankDetails?.transferFee),
+    notes: payout.notes || "",
+  }));
+  const ledgerExportRows = filteredLedger.map((row) => ({
+    order_number: row.orderNumber || row.orderId,
+    order_date: row.orderCreatedAt || "",
+    order_status: row.orderStatus || "",
+    payment_status: row.paymentStatus || "",
+    payment_reference: row.paymentReference || "",
+    merchandise_subtotal: toNumber(row.orderSubtotal),
+    coupon_discount: toNumber(row.couponDiscount),
+    delivery_fee: toNumber(row.deliveryFee),
+    checkout_paystack_fee: toNumber(row.checkoutProcessingFee),
+    customer_order_total: toNumber(row.orderTotal),
+    commission_rate_percent: toNumber(row.commissionRate),
+    platform_commission: toNumber(row.commissionAmount),
+    seller_share: toNumber(row.sellerAmount),
+    platform_share: toNumber(row.platformAmount),
+    payout_status: row.payoutStatus,
+    payout_id: row.payoutId || "",
+    payout_reference: row.payoutReference || "",
+    payout_transfer_fee: toNumber(row.payoutTransferFee),
+    payout_reason: row.payoutReason,
+  }));
 
   const blockedReasonBySellerId = useMemo(() => {
     const grouped = new Map<string, Payout[]>();
@@ -484,6 +612,20 @@ export default function AdminSellersPayouts() {
     }
     return reasons;
   }, [pendingPayoutRows, sellerRows]);
+
+  const sellerSummaryExportRows = filteredSellers.map((seller) => ({
+    seller_id: seller.id,
+    seller: seller.name,
+    email: seller.email,
+    phone: seller.phone || "",
+    payout_type: seller.payoutType || "",
+    setup_status: seller.hasPayoutSetup === false ? "needs setup" : "ready",
+    total_paid: toNumber(seller.totalPaid),
+    pending_amount: toNumber(seller.pendingAmount),
+    payout_count: seller.payoutCount,
+    last_payout_at: seller.lastPayoutAt || "",
+    blocked_reason: blockedReasonBySellerId.get(seller.id) || "",
+  }));
 
   const refreshAll = async () => {
     setIsRefreshing(true);
@@ -521,7 +663,29 @@ export default function AdminSellersPayouts() {
         <MobileSellerShell title={selectedSeller.name} testId="m-admin-seller-payout">
           <StatRow items={[{ value: ghs(selectedSeller.pendingAmount), label: "Pending" }, { value: ghs(selectedSeller.totalPaid), label: "Paid" }, { value: selectedSeller.payoutCount, label: "Payouts" }]} />
           <Muted>{methodOf(selectedSeller)}{selectedSeller.lastPayoutAt ? ` · last paid ${shortDate(selectedSeller.lastPayoutAt)}` : ""}</Muted>
+          <div style={{ padding: "12px 24px 0" }}>
+            <SmallButton onClick={() => void triggerEligiblePayouts()} disabled={triggeringPayouts}>
+              {triggeringPayouts ? "Queueing…" : "Trigger eligible payouts"}
+            </SmallButton>
+            <Muted>Transfers require AUTO_TRANSFER_PAYOUTS=true on the server. Split-settled bank payouts are not transferred again.</Muted>
+            {triggerResult && <Muted>{triggerResult}</Muted>}
+          </div>
           <Pills items={[{ value: "all", label: "All" }, { value: "pending", label: "Pending" }, { value: "processing", label: "Processing" }, { value: "completed", label: "Completed" }]} value={historyTab} onChange={(v) => setHistoryTab(v as HistoryTab)} />
+          <div style={{ padding: "8px 24px 0" }}>
+            <DataExportButtons
+              title="Seller payout history"
+              fileName={`seller-payout-history-${selectedSeller.id}`}
+              reportType="seller_payout_history"
+              columns={[
+                { key: "payout_id", label: "Payout ID" }, { key: "amount", label: "Amount", alignRight: true },
+                { key: "status", label: "Status" }, { key: "method", label: "Method" }, { key: "created_at", label: "Created" },
+                { key: "processed_at", label: "Processed" }, { key: "reference", label: "Reference" },
+                { key: "transfer_status", label: "Transfer status" }, { key: "transfer_fee", label: "Transfer fee", alignRight: true },
+                { key: "notes", label: "Notes" },
+              ]}
+              rows={payoutHistoryExportRows}
+            />
+          </div>
           <div style={{ padding: "4px 24px 0" }}>
             {filteredPayouts.length === 0 ? <EmptyState icon={MI.wallet} title="No payouts here" /> : filteredPayouts.map((po, i) => {
               const st = getPayoutDisplayStatus(po);
@@ -531,6 +695,38 @@ export default function AdminSellersPayouts() {
                   right={<StatusBadge tone={st === "completed" ? "ok" : st === "failed" ? "no" : st === "processing" ? "info" : "wait"}>{String(st).replace(/_/g, " ")}</StatusBadge>} />
               );
             })}
+          </div>
+          <SectionLabel>Order payout ledger</SectionLabel>
+          <div style={{ padding: "0 24px" }}>
+            <div className="grid grid-cols-2 gap-2">
+              <Input aria-label="Payout ledger start date" type="date" value={dateFrom} onChange={(event) => setDateFrom(event.target.value)} />
+              <Input aria-label="Payout ledger end date" type="date" value={dateTo} onChange={(event) => setDateTo(event.target.value)} />
+            </div>
+            <div className="mt-2">
+              <DataExportButtons
+                title="Seller order payout ledger"
+                fileName={`seller-payout-ledger-${selectedSeller.id}`}
+                reportType="seller_payout_ledger"
+                columns={[
+                  { key: "order_number", label: "Order" }, { key: "order_date", label: "Order date" },
+                  { key: "order_status", label: "Order status" }, { key: "payment_status", label: "Payment status" },
+                  { key: "payment_reference", label: "Payment reference" },
+                  { key: "merchandise_subtotal", label: "Subtotal", alignRight: true }, { key: "coupon_discount", label: "Discount", alignRight: true },
+                  { key: "delivery_fee", label: "Delivery fee", alignRight: true }, { key: "checkout_paystack_fee", label: "Checkout Paystack fee", alignRight: true },
+                  { key: "customer_order_total", label: "Customer total", alignRight: true }, { key: "commission_rate_percent", label: "Commission rate %", alignRight: true },
+                  { key: "platform_commission", label: "Commission", alignRight: true }, { key: "seller_share", label: "Seller share", alignRight: true },
+                  { key: "platform_share", label: "Platform share", alignRight: true }, { key: "payout_status", label: "Payout status" },
+                  { key: "payout_id", label: "Payout ID" }, { key: "payout_reference", label: "Transfer reference" },
+                  { key: "payout_transfer_fee", label: "Transfer fee", alignRight: true }, { key: "payout_reason", label: "Payout reason" },
+                ]}
+                rows={ledgerExportRows}
+                disabled={ledgerLoading}
+              />
+            </div>
+            {ledgerLoading ? <Muted>Loading order ledger…</Muted> : ledgerError ? <Muted>Couldn't load order-level payout records.</Muted> : filteredLedger.length === 0 ? <Muted>No orders match these dates.</Muted> : filteredLedger.map((row, index) => (
+              <ListRow key={row.commissionId} last={index === filteredLedger.length - 1} title={`${row.orderNumber || row.orderId} · ${ghs(row.sellerAmount)}`}
+                sub={`${shortDate(row.orderCreatedAt || "")} · ${row.payoutReason}`} right={<StatusBadge tone={row.payoutStatus === "completed" ? "ok" : row.payoutStatus === "failed" || row.payoutStatus === "audit_required" ? "no" : row.payoutStatus === "processing" ? "info" : "wait"}>{row.payoutStatus.replace(/_/g, " ")}</StatusBadge>} />
+            ))}
           </div>
           <div style={{ padding: "16px 24px 0" }}><SmallButton onClick={() => setSelectedSeller(null)}>Back to all shops</SmallButton></div>
         </MobileSellerShell>
@@ -548,6 +744,23 @@ export default function AdminSellersPayouts() {
           { value: "audit_required", label: "Needs audit", count: tabCounts.audit_required },
           { value: "missing_setup", label: "Awaiting setup", count: tabCounts.missing_setup },
         ]} value={queueTab} onChange={(v) => setQueueTab(v as FilterTab)} />
+        <div style={{ padding: "8px 24px 0" }}>
+          <DataExportButtons
+            title="Seller payout overview"
+            fileName="seller-payout-overview"
+            reportType="seller_payout_overview"
+            columns={[
+              { key: "seller_id", label: "Seller ID" }, { key: "seller", label: "Seller" },
+              { key: "email", label: "Email" }, { key: "phone", label: "Phone" },
+              { key: "payout_type", label: "Payout type" }, { key: "setup_status", label: "Setup" },
+              { key: "total_paid", label: "Paid", alignRight: true }, { key: "pending_amount", label: "Pending", alignRight: true },
+              { key: "payout_count", label: "Payout count" }, { key: "last_payout_at", label: "Last payout" },
+              { key: "blocked_reason", label: "Reason" },
+            ]}
+            rows={sellerSummaryExportRows}
+            disabled={sellersLoading}
+          />
+        </div>
         {sellersLoading && sellerRows.length === 0 ? <Spinner /> : filteredSellers.length === 0 ? <EmptyState icon={MI.wallet} title="No shops here" text="Try another filter." /> : (
           <div style={{ padding: "4px 24px 0" }}>
             {filteredSellers.map((x, i) => (
@@ -559,7 +772,7 @@ export default function AdminSellersPayouts() {
             ))}
           </div>
         )}
-        <Muted>Payouts are sent automatically the next working day. Tap a shop for its payout history and transfer references.</Muted>
+        <Muted>Paystack split settlements are verified automatically. Transfers require AUTO_TRANSFER_PAYOUTS=true. Tap a shop for its payout history and order ledger.</Muted>
         {<div style={{ padding: "12px 24px 0" }}><SmallButton onClick={reconcileCommissions} disabled={isReconciling}>{isReconciling ? "Checking…" : "Check commissions"}</SmallButton>{reconcileResult && <Muted>{reconcileResult}</Muted>}</div>}
       </MobileSellerShell>
     );
@@ -573,6 +786,10 @@ export default function AdminSellersPayouts() {
             <Button variant="outline" size="sm" onClick={() => setSelectedSeller(null)}>
               <ArrowLeft className="mr-2 h-4 w-4" />
               Back to Sellers
+            </Button>
+            <Button variant="outline" size="sm" onClick={() => void triggerEligiblePayouts()} disabled={triggeringPayouts}>
+              <DollarSign className="mr-2 h-4 w-4" />
+              {triggeringPayouts ? "Queueing..." : "Trigger Eligible Payouts"}
             </Button>
             <Button variant="outline" size="sm" onClick={refreshAll} disabled={isRefreshing}>
               <RefreshCw className={`mr-2 h-4 w-4 ${isRefreshing ? "animate-spin" : ""}`} />
@@ -612,10 +829,14 @@ export default function AdminSellersPayouts() {
                 <div className="flex flex-wrap gap-2">
                   <Badge className="border-sky-200 bg-sky-50 px-3 py-1.5 text-sky-700 dark:border-sky-300/40 dark:bg-sky-500/15 dark:text-sky-50">
                     <CreditCard className="mr-1.5 h-3.5 w-3.5" />
-                    Seller settlement is automatic after payment confirmation
+                    Split settlement or guarded transfer
                   </Badge>
                 </div>
               </div>
+              <p className="text-xs text-muted-foreground dark:text-white/70">
+                Transfers are only initiated when AUTO_TRANSFER_PAYOUTS=true on the server. Paystack split settlements are verified separately and never transferred twice.
+              </p>
+              {triggerResult && <p role="status" className="text-sm text-muted-foreground dark:text-white/80">{triggerResult}</p>}
 
                 <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
                   <Card className="border-border/70 bg-background dark:border-white/20 dark:bg-white/5"><CardContent className="p-4"><p className="text-xs text-muted-foreground dark:text-white/70">Total Paid</p><p className="mt-3 text-2xl font-semibold">{formatCurrency(selectedSeller.totalPaid)}</p></CardContent></Card>
@@ -648,6 +869,26 @@ export default function AdminSellersPayouts() {
                     <TabsTrigger value="completed">Completed</TabsTrigger>
                   </TabsList>
                 </Tabs>
+                <DataExportButtons
+                  title="Seller payout history"
+                  fileName={`seller-payout-history-${selectedSeller.id}`}
+                  reportType="seller_payout_history"
+                  columns={[
+                    { key: "payout_id", label: "Payout ID" }, { key: "amount", label: "Amount", alignRight: true },
+                    { key: "status", label: "Status" }, { key: "method", label: "Method" }, { key: "created_at", label: "Created" },
+                    { key: "processed_at", label: "Processed" }, { key: "reference", label: "Reference" },
+                    { key: "transfer_status", label: "Transfer status" }, { key: "transfer_fee", label: "Transfer fee", alignRight: true },
+                    { key: "notes", label: "Notes" },
+                  ]}
+                  rows={payoutHistoryExportRows}
+                />
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button variant="outline" size="sm" onClick={() => setQuickDateRange("all")}>All dates</Button>
+                <Button variant="outline" size="sm" onClick={() => setQuickDateRange("today")}>Today</Button>
+                <Button variant="outline" size="sm" onClick={() => setQuickDateRange("this_month")}>This month</Button>
+                <Input aria-label="Payout history start date" type="date" className="w-auto" value={dateFrom} onChange={(event) => setDateFrom(event.target.value)} />
+                <Input aria-label="Payout history end date" type="date" className="w-auto" value={dateTo} onChange={(event) => setDateTo(event.target.value)} />
               </div>
             </CardHeader>
             <CardContent>
@@ -740,9 +981,66 @@ export default function AdminSellersPayouts() {
                         </div>
                       </CardContent>
                     </Card>
+
                   ))}
                 </div>
               )}
+              <div className="mt-8 space-y-4 border-t pt-6">
+                <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+                  <div>
+                    <h2 className="text-lg font-semibold">Order-level payout ledger</h2>
+                    <p className="text-sm text-muted-foreground">Checkout totals, fees, commission split, payout status, and the reason it is pending or failed.</p>
+                  </div>
+                  <DataExportButtons
+                    title="Seller order payout ledger"
+                    fileName={`seller-payout-ledger-${selectedSeller.id}`}
+                    reportType="seller_payout_ledger"
+                    columns={[
+                      { key: "order_number", label: "Order" }, { key: "order_date", label: "Order date" },
+                      { key: "order_status", label: "Order status" }, { key: "payment_status", label: "Payment status" },
+                      { key: "payment_reference", label: "Payment reference" },
+                      { key: "merchandise_subtotal", label: "Subtotal", alignRight: true }, { key: "coupon_discount", label: "Discount", alignRight: true },
+                      { key: "delivery_fee", label: "Delivery fee", alignRight: true }, { key: "checkout_paystack_fee", label: "Checkout Paystack fee", alignRight: true },
+                      { key: "customer_order_total", label: "Customer total", alignRight: true }, { key: "commission_rate_percent", label: "Commission rate %", alignRight: true },
+                      { key: "platform_commission", label: "Commission", alignRight: true }, { key: "seller_share", label: "Seller share", alignRight: true },
+                      { key: "platform_share", label: "Platform share", alignRight: true }, { key: "payout_status", label: "Payout status" },
+                      { key: "payout_id", label: "Payout ID" }, { key: "payout_reference", label: "Transfer reference" },
+                      { key: "payout_transfer_fee", label: "Transfer fee", alignRight: true }, { key: "payout_reason", label: "Payout reason" },
+                    ]}
+                    rows={ledgerExportRows}
+                    disabled={ledgerLoading}
+                  />
+                </div>
+                {ledgerLoading ? (
+                  <div className="flex items-center justify-center py-8"><Loader2 className="h-7 w-7 animate-spin text-primary" /></div>
+                ) : ledgerError ? (
+                  <div className="py-6 text-center text-sm text-destructive">Failed to load order-level payout records.</div>
+                ) : filteredLedger.length === 0 ? (
+                  <div className="py-6 text-center text-sm text-muted-foreground">No orders match the selected date range.</div>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <Table>
+                      <TableHeader><TableRow>
+                        <TableHead>Order / date</TableHead><TableHead>Order / payment</TableHead><TableHead className="text-right">Checkout total</TableHead>
+                        <TableHead className="text-right">Paystack fee</TableHead><TableHead className="text-right">Commission</TableHead>
+                        <TableHead className="text-right">Seller share</TableHead><TableHead>Payout</TableHead><TableHead>Reason / reference</TableHead>
+                      </TableRow></TableHeader>
+                      <TableBody>{filteredLedger.map((row) => (
+                        <TableRow key={row.commissionId}>
+                          <TableCell className="whitespace-nowrap">{row.orderNumber || row.orderId}<div className="text-xs text-muted-foreground">{formatDate(row.orderCreatedAt)}</div></TableCell>
+                          <TableCell>{row.orderStatus || "—"}<div className="text-xs text-muted-foreground">{row.paymentStatus || "unknown"} · {row.paymentReference || "no ref"}</div></TableCell>
+                          <TableCell className="text-right">{formatCurrency(row.orderTotal || 0)}</TableCell>
+                          <TableCell className="text-right">{formatCurrency(row.checkoutProcessingFee || 0)}</TableCell>
+                          <TableCell className="text-right">{formatCurrency(row.commissionAmount)}</TableCell>
+                          <TableCell className="text-right font-medium">{formatCurrency(row.sellerAmount)}</TableCell>
+                          <TableCell className="whitespace-nowrap">{row.payoutStatus.replace(/_/g, " ")}<div className="text-xs text-muted-foreground">{row.payoutId || "No payout ID"}</div></TableCell>
+                          <TableCell className="min-w-[220px]">{row.payoutReason}<div className="text-xs text-muted-foreground">{row.payoutReference || "No transfer reference"}</div></TableCell>
+                        </TableRow>
+                      ))}</TableBody>
+                    </Table>
+                  </div>
+                )}
+              </div>
             </CardContent>
           </Card>
         </div>
@@ -769,7 +1067,7 @@ export default function AdminSellersPayouts() {
                 </div>
                 <h1 className="mt-3 text-2xl font-semibold md:text-3xl">Seller Payouts</h1>
                 <p className="mt-2 max-w-3xl text-sm text-muted-foreground dark:text-white/80">
-                  Review automatic seller settlements, pending balances, and payout records from one finance workspace.
+                  Reconcile verified split settlements, queued transfers, pending balances, and payout records in one finance workspace.
                 </p>
               </div>
 
@@ -863,7 +1161,7 @@ export default function AdminSellersPayouts() {
             </summary>
             <CardContent className="space-y-4 pt-0">
               <CardDescription>
-                This page is for visibility, not manual seller approval. Seller settlement is automatic after the split succeeds, while payout transfer costs stay separate from checkout processing fees.
+                This page separates verified Paystack split settlements from queued transfers. Automated transfers require AUTO_TRANSFER_PAYOUTS=true; checkout processing fees and payout transfer fees are tracked separately.
               </CardDescription>
               <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-6">
                 <div className="rounded-xl border border-border/70 bg-background/80 p-4">
@@ -893,7 +1191,7 @@ export default function AdminSellersPayouts() {
                 <div className="rounded-xl border border-border/70 bg-background/80 p-4">
                   <p className="text-sm font-medium">Pending Balance</p>
                   <p className="mt-1 text-sm text-muted-foreground">
-                    Pending balance reflects automatic settlement records that are still awaiting final payout completion or transfer confirmation.
+                    Pending balance reflects seller shares not yet verified as paid; inspect the order ledger for setup, transfer, or audit reasons.
                   </p>
                 </div>
                 <div className="rounded-xl border border-border/70 bg-background/80 p-4">
@@ -938,6 +1236,21 @@ export default function AdminSellersPayouts() {
                   </TabsList>
                 </Tabs>
               </div>
+              <DataExportButtons
+                title="Seller payout overview"
+                fileName="seller-payout-overview"
+                reportType="seller_payout_overview"
+                columns={[
+                  { key: "seller_id", label: "Seller ID" }, { key: "seller", label: "Seller" },
+                  { key: "email", label: "Email" }, { key: "phone", label: "Phone" },
+                  { key: "payout_type", label: "Payout type" }, { key: "setup_status", label: "Setup" },
+                  { key: "total_paid", label: "Paid", alignRight: true }, { key: "pending_amount", label: "Pending", alignRight: true },
+                  { key: "payout_count", label: "Payout count" }, { key: "last_payout_at", label: "Last payout" },
+                  { key: "blocked_reason", label: "Reason" },
+                ]}
+                rows={sellerSummaryExportRows}
+                disabled={sellersLoading}
+              />
             </div>
           </CardHeader>
           <CardContent>
