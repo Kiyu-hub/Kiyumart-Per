@@ -4414,13 +4414,6 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
 
       const totalPrice = Number(pricing.price) * Number(duration);
-      const amountKobo = Math.round(totalPrice * 100);
-
-      const settings = await storage.getPlatformSettings();
-      const keyPair = resolvePaystackKeyPair(settings as any);
-      const paystackSecretKey = keyPair.secretKey;
-      const paystackPublicKey = keyPair.publicKey;
-      if (!paystackSecretKey) return res.status(503).json({ error: "Payment gateway not configured" });
 
       // Block duplicate applications: active promotion or open application for same target
       const now = new Date();
@@ -4484,47 +4477,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         }
       } catch { /* best-effort */ }
 
-      // Generate the application ID upfront so Paystack can carry it in
-      // metadata. We DO NOT insert the row until Paystack confirms init —
-      // that way invalid emails / gateway errors don't leave orphan rows.
       const applicationId = randomUUID();
-      const reference = `promo-${applicationId}-${Date.now()}`;
-
-      const initRes = await fetch("https://api.paystack.co/transaction/initialize", {
-        method: "POST",
-        headers: { Authorization: `Bearer ${paystackSecretKey}`, "Content-Type": "application/json" },
-        body: JSON.stringify({
-          email: sellerEmail,
-          amount: amountKobo,
-          currency: "GHS",
-          reference,
-          metadata: {
-            upgradeType: "seller_promotion",
-            sellerId: req.user!.id,
-            sellerName: seller.name,
-            applicationId,
-            promoType: type,
-            targetId,
-            targetName,
-            durationType,
-            duration: Number(duration),
-            totalPrice,
-          },
-        }),
-      });
-
-      if (!initRes.ok) {
-        const err = await initRes.json().catch(() => ({}));
-        const gatewayMessage = err?.message || `Payment gateway error (HTTP ${initRes.status})`;
-        return res.status(502).json({ error: gatewayMessage });
-      }
-
-      const initData = await initRes.json();
-      if (!initData.status) {
-        return res.status(502).json({ error: initData.message || "Payment initialization failed" });
-      }
-
-      // Paystack accepted the init — NOW we persist the application row.
       const [application] = await db
         .insert(promotionApplications)
         .values({
@@ -4544,12 +4497,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
         .returning();
 
       res.json({
-        reference,
         applicationId: application.id,
-        accessCode: initData.data.access_code,
-        authorizationUrl: initData.data.authorization_url,
         amountGhs: totalPrice,
-        publicKey: paystackPublicKey,
       });
     } catch (error: any) {
       res.status(500).json({ error: error.message });
@@ -4655,6 +4604,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       if (!verifyData.status || verifyData.data?.status !== "success") {
         return res.json({ status: "pending_payment", verified: false });
+      }
+      const { readPaystackMetadata } = await import("./payments");
+      const paymentMetadata = readPaystackMetadata(verifyData.data.metadata);
+      const expectedAmount = Math.round(Number(application.totalPrice) * 100);
+      if (
+        verifyData.data.reference !== reference ||
+        String(paymentMetadata.upgradeType || "") !== "seller_promotion" ||
+        String(paymentMetadata.applicationId || "") !== application.id ||
+        String(paymentMetadata.sellerId || "") !== req.user!.id ||
+        Number(verifyData.data.amount) !== expectedAmount ||
+        String(verifyData.data.currency || "").toUpperCase() !== "GHS"
+      ) {
+        return res.status(400).json({ error: "Payment details do not match this promotion application" });
       }
 
       // Payment confirmed — update the application
@@ -19736,6 +19698,105 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const { orderId, checkoutSessionId, orderIds: requestOrderIds } = req.body;
       const forceRetry = req.body?.forceRetry === true;
       const inlineMode = req.body?.inline === true;
+      const promotionApplicationId = String(req.body?.promotionApplicationId || "").trim();
+
+      if (promotionApplicationId) {
+        if (req.user!.role !== "seller") {
+          return res.status(403).json({ error: "Only sellers can pay for promotion applications" });
+        }
+
+        const [application] = await db.select().from(promotionApplications)
+          .where(and(
+            eq(promotionApplications.id, promotionApplicationId),
+            eq(promotionApplications.sellerId, req.user!.id),
+          ))
+          .limit(1);
+        if (!application) return res.status(404).json({ error: "Promotion application not found" });
+        if (application.status !== "pending_payment") {
+          return res.status(409).json({ error: "This promotion application is not awaiting payment" });
+        }
+
+        const amountGhs = Number(application.totalPrice);
+        const amountKobo = Math.round(amountGhs * 100);
+        if (!Number.isFinite(amountGhs) || amountKobo <= 0) {
+          return res.status(400).json({ error: "Invalid promotion amount" });
+        }
+
+        const seller = await storage.getUser(req.user!.id);
+        const email = String(seller?.email || "").trim();
+        if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.endsWith("@dev.kiyumart.local")) {
+          return res.status(400).json({
+            error: "Your account email is not valid for payments. Please update your email under Settings before paying.",
+          });
+        }
+
+        const settings = await storage.getPlatformSettings();
+        const keyPair = resolvePaystackKeyPair(settings as any);
+        if (!keyPair.secretKey || (inlineMode && !keyPair.publicKey)) {
+          return res.status(503).json({
+            error: "Payment gateway is not configured for this payment method",
+            userMessage: "Payment system is currently unavailable. Please contact support or try again later.",
+          });
+        }
+
+        const reference = `promo-${application.id}-${Date.now()}`;
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 15000);
+        let initRes: Response;
+        try {
+          initRes = await fetch("https://api.paystack.co/transaction/initialize", {
+            method: "POST",
+            headers: { Authorization: `Bearer ${keyPair.secretKey}`, "Content-Type": "application/json" },
+            body: JSON.stringify({
+              email,
+              amount: amountKobo,
+              currency: "GHS",
+              reference,
+              callback_url: buildPaymentCallbackUrl(await getValidFrontendUrl()),
+              channels: ["card", "bank_transfer", "mobile_money"],
+              metadata: {
+                upgradeType: "seller_promotion",
+                sellerId: req.user!.id,
+                sellerName: seller?.name || "",
+                applicationId: application.id,
+                promoType: application.type,
+                targetId: application.targetId,
+                targetName: application.targetName,
+                durationType: application.durationType,
+                duration: Number(application.duration),
+                totalPrice: amountGhs,
+              },
+            }),
+            signal: controller.signal,
+          });
+        } finally {
+          clearTimeout(timeout);
+        }
+
+        const initData = await initRes.json().catch(() => ({}));
+        if (!initRes.ok || !initData?.status || !initData?.data?.reference) {
+          return res.status(502).json({
+            error: initData?.message || `Payment gateway error (HTTP ${initRes.status})`,
+            userMessage: "Unable to start the payment. Please try again.",
+          });
+        }
+
+        return res.json({
+          reference: initData.data.reference,
+          access_code: initData.data.access_code,
+          authorization_url: initData.data.authorization_url,
+          inline: {
+            publicKey: keyPair.publicKey,
+            email,
+            amount: amountKobo,
+            currency: "GHS",
+            reference: initData.data.reference,
+            accessCode: initData.data.access_code,
+            channels: ["card", "bank_transfer", "mobile_money"],
+          },
+        });
+      }
+
       const normalizePaymentStatus = (value?: string | null) => String(value || "").toLowerCase().trim();
       const isCompletedPaymentStatus = (value?: string | null) =>
         ["completed", "paid", "success"].includes(normalizePaymentStatus(value));

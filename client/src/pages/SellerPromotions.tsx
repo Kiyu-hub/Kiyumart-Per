@@ -350,6 +350,34 @@ export default function SellerPromotions() {
     [applications, selectedTargetId],
   );
 
+  const initializeRegularPayment = async (applicationId: string) => {
+    const res = await fetch("/api/payments/initialize", {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ promotionApplicationId: applicationId, inline: true }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err?.userMessage || err?.error || "Could not initialize payment");
+    }
+
+    const init = await res.json();
+    const inline = init?.inline;
+    if (!inline?.publicKey || !inline?.email || !inline?.reference || !inline?.amount) {
+      throw new Error("Payment system returned invalid data. Please try again.");
+    }
+    return {
+      applicationId,
+      reference: inline.reference as string,
+      accessCode: inline.accessCode as string | undefined,
+      authorizationUrl: init.authorization_url as string | undefined,
+      amountGhs: Number(inline.amount) / 100,
+      publicKey: inline.publicKey as string,
+      email: inline.email as string,
+    };
+  };
+
   const handlePromote = async () => {
     if (!selectedDuration || !user?.email) return;
     const targetId = type === "store" ? myStore?.id : selectedProductId;
@@ -369,10 +397,13 @@ export default function SellerPromotions() {
         const err = await res.json().catch(() => ({}));
         throw new Error(err?.error || "Could not initialize payment");
       }
-      const init = await res.json();
+      const application = await res.json();
+      if (!application?.applicationId) throw new Error("Promotion application could not be created");
+      queryClient.invalidateQueries({ queryKey: ["/api/seller/promotion-applications"] });
+      const init = await initializeRegularPayment(application.applicationId);
 
       // Store reference so we can auto-verify after page reload or popup-close edge cases
-      localStorage.setItem(`promo-ref-${init.applicationId}`, init.reference);
+      localStorage.setItem(`promo-ref-${application.applicationId}`, init.reference);
 
       resetPaystackGuard();
 
@@ -381,7 +412,7 @@ export default function SellerPromotions() {
       try {
         await PaystackInlineService.pay({
           publicKey: init.publicKey,
-          email: user.email,
+          email: init.email,
           amount: Math.round(init.amountGhs * 100),
           currency: "GHS",
           reference: init.reference,
@@ -389,24 +420,24 @@ export default function SellerPromotions() {
         });
         // Popup resolved cleanly — verify immediately to update DB
         try {
-          const vRes = await fetch(`/api/seller/promotions/${init.applicationId}/verify-payment`, {
+          const vRes = await fetch(`/api/seller/promotions/${application.applicationId}/verify-payment`, {
             method: "POST",
             credentials: "include",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ reference: init.reference }),
           });
-          if (vRes.ok) localStorage.removeItem(`promo-ref-${init.applicationId}`);
+          if (vRes.ok) localStorage.removeItem(`promo-ref-${application.applicationId}`);
         } catch { /* webhook is the fallback */ }
         paymentCaptured = true;
       } catch (payErr: any) {
         if (payErr?.message !== "Payment was cancelled before completion.") {
-          localStorage.removeItem(`promo-ref-${init.applicationId}`);
+          localStorage.removeItem(`promo-ref-${application.applicationId}`);
           throw payErr;
         }
         // Popup closed — could be genuine cancel OR payment captured before popup closed.
         // Verify immediately; if captured, proceed as success to avoid double-payment confusion.
         try {
-          const chkRes = await fetch(`/api/seller/promotions/${init.applicationId}/verify-payment`, {
+          const chkRes = await fetch(`/api/seller/promotions/${application.applicationId}/verify-payment`, {
             method: "POST",
             credentials: "include",
             headers: { "Content-Type": "application/json" },
@@ -416,14 +447,14 @@ export default function SellerPromotions() {
             const chkData = await chkRes.json();
             if (chkData.status !== "pending_payment") {
               paymentCaptured = true;
-              localStorage.removeItem(`promo-ref-${init.applicationId}`);
+              localStorage.removeItem(`promo-ref-${application.applicationId}`);
             }
           }
         } catch { /* ignore — auto-verify on next load will catch it */ }
 
         if (!paymentCaptured) {
           // Genuine cancel — clear reference and exit silently
-          localStorage.removeItem(`promo-ref-${init.applicationId}`);
+          localStorage.removeItem(`promo-ref-${application.applicationId}`);
           return;
         }
       }
@@ -432,7 +463,7 @@ export default function SellerPromotions() {
       queryClient.setQueryData(["/api/seller/promotion-applications"], (old: any) => {
         if (!Array.isArray(old)) return old;
         return old.map((a: any) =>
-          a.id === init.applicationId
+          a.id === application.applicationId
             ? { ...a, status: "payment_confirmed", paymentConfirmed: true, paymentConfirmedAt: new Date().toISOString() }
             : a
         );
@@ -443,7 +474,7 @@ export default function SellerPromotions() {
         : (myProducts.find((p) => String(p.id) === selectedProductId)?.name || "your product");
 
       setLastReceipt({
-        applicationId: init.applicationId,
+        applicationId: application.applicationId,
         reference: init.reference,
         amountGhs: init.amountGhs,
         targetName,
@@ -455,7 +486,7 @@ export default function SellerPromotions() {
       });
 
       setSellerNote("");
-      startConfirmationPolling(init.applicationId);
+      startConfirmationPolling(application.applicationId);
       queryClient.invalidateQueries({ queryKey: ["/api/seller/promotion-applications"] });
       queryClient.invalidateQueries({ queryKey: ["/api/homepage/promotional"] });
     } catch (err: any) {
@@ -469,17 +500,7 @@ export default function SellerPromotions() {
     if (!user?.email) return;
     setRetryingId(applicationId);
     try {
-      const res = await fetch(`/api/seller/promotions/${applicationId}/retry-payment`, {
-        method: "POST",
-        credentials: "include",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({}),
-      });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(err?.error || "Could not initialize payment");
-      }
-      const init = await res.json();
+      const init = await initializeRegularPayment(applicationId);
 
       localStorage.setItem(`promo-ref-${applicationId}`, init.reference);
       resetPaystackGuard();
@@ -488,7 +509,7 @@ export default function SellerPromotions() {
       try {
         await PaystackInlineService.pay({
           publicKey: init.publicKey,
-          email: user.email,
+          email: init.email,
           amount: Math.round(init.amountGhs * 100),
           currency: "GHS",
           reference: init.reference,
