@@ -21,11 +21,17 @@ import PaymentStatusScreen from "@/components/mobile/PaymentStatusScreen";
 import { useMobileDevice } from "@/hooks/useMobileDevice";
 import { useAuth } from "@/lib/auth";
 import MobileOrderPlaced from "@/pages/mobile/MobileOrderPlaced";
+import { generateBrandedReceiptPdf } from "@/lib/pdfReceipt";
+import { triggerDownload } from "@/lib/reporting";
 
 interface Order {
   id: string;
   orderNumber: string;
   total: string;
+  subtotal?: string | number;
+  deliveryFee?: string | number;
+  processingFee?: string | number;
+  couponDiscount?: string | number;
   currency: string;
   status: string;
   deliveryMethod?: "pickup" | "bus" | "rider" | string;
@@ -40,7 +46,7 @@ export default function PaymentSuccess() {
   const [, navigate] = useLocation();
   const { formatPrice } = useLanguage();
   const { toast } = useToast();
-  const { logo, platformName, contactEmail, contactPhone, isExternalRiderSystemEnabled } = usePlatformSettings();
+  const { logo, platformName, primaryColor, contactEmail, contactPhone, isExternalRiderSystemEnabled } = usePlatformSettings();
   const { isMobile } = useMobileDevice();
   const { isAuthenticated, isLoading: authLoading } = useAuth();
   const cleanupCompletedRef = useRef(false);
@@ -78,7 +84,7 @@ export default function PaymentSuccess() {
   });
   const isPickupOrder = ((order?.deliveryMethod || "").toLowerCase() === "pickup");
 
-  const { data: orderItems = [] } = useQuery<Array<{
+  const { data: orderItems = [], isLoading: orderItemsLoading } = useQuery<Array<{
     productId: string;
     productName: string;
     quantity: number;
@@ -447,77 +453,44 @@ export default function PaymentSuccess() {
             <Button
               variant="outline"
               size="sm"
-              disabled={generatingPdf}
+              disabled={generatingPdf || (isAuthenticated && orderItemsLoading)}
               onClick={async () => {
                 setGeneratingPdf(true);
                 try {
-                  const { jsPDF } = await import("jspdf");
-                  const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a5" });
-                  const W = doc.internal.pageSize.getWidth();
-                  const H = doc.internal.pageSize.getHeight();
-                  const primaryHex = "#16a34a";
-                  const r = parseInt(primaryHex.slice(1, 3), 16);
-                  const g = parseInt(primaryHex.slice(3, 5), 16);
-                  const b = parseInt(primaryHex.slice(5, 7), 16);
-                  doc.setFillColor(r, g, b);
-                  doc.rect(0, 0, W, 28, "F");
-                  let headerY = 10;
-                  if (logo) {
-                    try {
-                      const img = new Image(); img.crossOrigin = "anonymous";
-                      await new Promise<void>((res, rej) => { img.onload = () => res(); img.onerror = rej; img.src = logo; setTimeout(rej, 3000); });
-                      const canvas = document.createElement("canvas");
-                      canvas.width = img.naturalWidth || 120; canvas.height = img.naturalHeight || 120;
-                      const ctx = canvas.getContext("2d")!; ctx.drawImage(img, 0, 0);
-                      doc.addImage(canvas.toDataURL("image/png"), "PNG", (W - 14) / 2, 5, 14, 14);
-                      headerY = 21;
-                    } catch { /* no logo */ }
-                  }
-                  doc.setTextColor(255, 255, 255); doc.setFontSize(logo ? 9 : 14); doc.setFont("helvetica", "bold");
-                  doc.text(platformName || "KiyuMart", W / 2, headerY + (logo ? 0 : 4), { align: "center" });
-                  doc.setTextColor(r, g, b); doc.setFontSize(13); doc.text("Payment Receipt", W / 2, 38, { align: "center" });
-                  doc.setDrawColor(r, g, b); doc.setLineWidth(0.4); doc.line(14, 41, W - 14, 41);
-                  const rows: [string, string][] = [
-                    ["Order #", order.orderNumber],
-                    ["Date", new Date(order.createdAt).toLocaleDateString("en-GH", { year: "numeric", month: "short", day: "numeric" })],
-                    ["Status", "Paid"],
-                    ...(order.deliveryAddress ? [["Address", order.deliveryAddress] as [string, string]] : []),
-                  ];
-                  let y = 48;
-                  doc.setFontSize(9);
-                  rows.forEach(([label, value]) => {
-                    doc.setFont("helvetica", "normal"); doc.setTextColor(120, 120, 120); doc.text(label, 14, y);
-                    doc.setFont("helvetica", "bold"); doc.setTextColor(30, 30, 30);
-                    const wrapped = doc.splitTextToSize(value, W - 60);
-                    doc.text(wrapped, W - 14, y, { align: "right" });
-                    y += wrapped.length > 1 ? wrapped.length * 5 + 3 : 8;
+                  const blob = await generateBrandedReceiptPdf({
+                    brandColor: primaryColor || "#009688",
+                    brandName: platformName || "KiyuMart",
+                    logoUrl: logo || null,
+                    orderNumber: displayOrderNumber(order),
+                    date: new Date(order.createdAt).toLocaleDateString("en-GH", {
+                      year: "numeric",
+                      month: "short",
+                      day: "numeric",
+                    }),
+                    address: order.deliveryAddress || null,
+                    items: orderItems.map((item) => ({
+                      name: item.productName,
+                      quantity: item.quantity,
+                      price: Number(item.price) || 0,
+                    })),
+                    subtotal: Number(order.subtotal || 0),
+                    deliveryFee: Number(order.deliveryFee || 0),
+                    processingFee: Number(order.processingFee || 0),
+                    couponDiscount: Number(order.couponDiscount || 0),
+                    total: Number(order.total),
+                    currency: order.currency || "GHS",
+                    contactEmail,
+                    contactPhone,
+                    footerLabel: "Secured by Paystack",
                   });
-                  doc.setLineWidth(0.3); doc.setDrawColor(220, 220, 220); doc.line(14, y, W - 14, y); y += 6;
-                  doc.setFontSize(11); doc.setFont("helvetica", "normal"); doc.setTextColor(80, 80, 80); doc.text("Total Paid", 14, y);
-                  doc.setFont("helvetica", "bold"); doc.setTextColor(r, g, b);
-                  doc.text(formatPrice(parseFloat(order.total)), W - 14, y, { align: "right" }); y += 12;
-                  if (contactEmail || contactPhone) {
-                    doc.setFontSize(8); doc.setFont("helvetica", "bold"); doc.setTextColor(120, 120, 120); doc.text("NEED HELP?", 14, y); y += 5;
-                    doc.setFont("helvetica", "normal"); doc.setTextColor(50, 50, 50);
-                    if (contactEmail) { doc.text(contactEmail, 14, y); y += 5; }
-                    if (contactPhone) { doc.text(contactPhone, 14, y); }
-                  }
-                  doc.setFillColor(r, g, b); doc.rect(0, H - 12, W, 12, "F");
-                  doc.setFontSize(7); doc.setFont("helvetica", "normal"); doc.setTextColor(255, 255, 255);
-                  doc.text("Secured by Paystack", W / 2, H - 5, { align: "center" });
-                  const blob = doc.output("blob");
-                  const url = URL.createObjectURL(blob);
-                  const a = document.createElement("a");
-                  a.href = url; a.download = `receipt-${order.orderNumber}.pdf`; a.click();
-                  URL.revokeObjectURL(url);
+                  triggerDownload(blob, `receipt-${displayOrderNumber(order)}.pdf`);
                   toast({ title: "PDF receipt downloaded" });
-                } catch {
-                  const lines = [`Order #${displayOrderNumber(order)}`, `Total: ${formatPrice(parseFloat(order.total))}`, `Status: Paid`].join("\n");
-                  const blob = new Blob([lines], { type: "text/plain" });
-                  const url = URL.createObjectURL(blob);
-                  const a = document.createElement("a");
-                  a.href = url; a.download = `receipt-${order.orderNumber}.txt`; a.click();
-                  URL.revokeObjectURL(url);
+                } catch (error) {
+                  toast({
+                    title: "Couldn't generate PDF receipt",
+                    description: error instanceof Error ? error.message : "Please try again.",
+                    variant: "destructive",
+                  });
                 } finally { setGeneratingPdf(false); }
               }}
             >

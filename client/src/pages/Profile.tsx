@@ -684,7 +684,7 @@ export default function Profile() {
                                 onClick={() => navigate(`/orders/${encodeURIComponent(order.id)}/receipt`)}
                                 data-testid={`button-profile-receipt-${order.id}`}
                               >
-                                Download receipt
+                                PDF receipt
                               </Button>
                             )}
                             <Button

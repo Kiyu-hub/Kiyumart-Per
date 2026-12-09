@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { canAccessOrderReceipt, receiptPayloadFor } from "../receiptPrivacy";
+import { canAccessOrderReceipt, isPaidOrderReceipt, receiptPayloadFor } from "../receiptPrivacy";
 
-const order = { buyerId: "b1", sellerId: "s1", riderId: "r1" };
+const order = { buyerId: "b1", sellerId: "s1", riderId: "r1", paymentStatus: "paid" };
 const payload = {
   order: { id: "o1" },
   financial: { subtotal: 100, total: 112, sellerPaidAmount: 90, platformCommissionAmount: 10, platformAmount: 22, commissionRate: 10, commissionStatus: "paid" },
@@ -52,4 +52,11 @@ test("only people on the order (or staff) can open the receipt; sellers who buy 
   assert.equal(canAccessOrderReceipt({ ...order, buyerId: "s2" }, { id: "s2", role: "seller" }), true);
   assert.equal(canAccessOrderReceipt(order, { id: "x9", role: "agent" }), false);
   assert.equal(canAccessOrderReceipt(order, { id: "a1", role: "admin" }), true);
+});
+
+test("receipt payment status recognizes only successful payments", () => {
+  assert.equal(isPaidOrderReceipt("paid"), true);
+  assert.equal(isPaidOrderReceipt("successful"), true);
+  assert.equal(isPaidOrderReceipt("pending"), false);
+  assert.equal(isPaidOrderReceipt("failed"), false);
 });

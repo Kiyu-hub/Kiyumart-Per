@@ -8,7 +8,7 @@
  * No one but staff sees the IDs of who changed each status.
  */
 type Requester = { id: string; role: string };
-type OrderLike = { buyerId?: string | null; sellerId?: string | null; riderId?: string | null };
+type OrderLike = { buyerId?: string | null; sellerId?: string | null; riderId?: string | null; paymentStatus?: string | null };
 
 const COMMISSION_KEYS = [
   "sellerPaidAmount",
@@ -27,6 +27,9 @@ export const isReceiptStaff = (requester: Requester) => {
   const role = normRole(requester.role);
   return role === "admin" || role === "super_admin";
 };
+
+export const isPaidOrderReceipt = (paymentStatus?: string | null) =>
+  ["paid", "completed", "success", "successful"].includes(String(paymentStatus || "").toLowerCase().trim());
 
 /** True when this person is on the order (or staff). Sellers who buy are buyers too. */
 export const canAccessOrderReceipt = (order: OrderLike, requester: Requester) => {

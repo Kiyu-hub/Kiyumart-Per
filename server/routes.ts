@@ -59,7 +59,7 @@ import {
   productModifiers,
 } from "@shared/schema";
 import { eq, or, isNotNull, isNull, and, desc, sql, inArray, asc, lte, gte, ne } from "drizzle-orm";
-import { canAccessOrderReceipt, isReceiptStaff, receiptPayloadFor } from "./receiptPrivacy";
+import { canAccessOrderReceipt, isPaidOrderReceipt, isReceiptStaff, receiptPayloadFor } from "./receiptPrivacy";
 import { getIceServers } from "./iceServers";
 import { registerCustomOrderRoutes } from "./customOrderRoutes";
 import { cleanVideoUrl, expandVideoLink, isShortVideoLink, parseVideoLink } from "./videoLinks";
@@ -22628,7 +22628,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
         })
         .from(receipts)
         .innerJoin(orders, eq(orders.id, receipts.orderId))
-        .where(staff ? undefined : ownScope)
+        .where(
+          staff
+            ? undefined
+            : and(
+                ownScope,
+                sql`lower(cast(${orders.paymentStatus} as text)) IN ('paid', 'completed', 'success', 'successful')`,
+              ),
+        )
         .orderBy(desc(receipts.updatedAt))
         .limit(limit);
 
@@ -22649,6 +22656,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
       if (!canAccessOrderReceipt(order, req.user!)) {
         return res.status(403).json({ error: "Unauthorized to view this receipt" });
+      }
+      if (!isReceiptStaff(req.user!) && !isPaidOrderReceipt(order.paymentStatus)) {
+        return res.status(403).json({ error: "A receipt is available after successful payment." });
       }
 
       const receipt = await upsertReceiptForOrder({

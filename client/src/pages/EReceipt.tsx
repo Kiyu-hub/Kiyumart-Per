@@ -1,15 +1,17 @@
 import { useMemo, useState } from "react";
 import { useLocation, useParams } from "wouter";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, ChevronDown, Download } from "lucide-react";
+import { ArrowLeft, CheckCircle, ChevronDown, Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { useToast } from "@/hooks/use-toast";
+import { useAuth } from "@/lib/auth";
 import { buildCsv, logReportActivity, triggerDownload } from "@/lib/reporting";
 import { buildExcelXml, downloadTextFile } from "@/lib/dataExport";
 import { generateBrandedReceiptPdf } from "@/lib/pdfReceipt";
+import { displayOrderNumber } from "@/lib/orderNumber";
 import { usePlatformSettings } from "@/hooks/usePlatformSettings";
 import QRCode from "react-qr-code";
 import Header from "@/components/Header";
@@ -88,17 +90,24 @@ export default function EReceipt() {
   const [, navigate] = useLocation();
   const { formatPrice } = useLanguage();
   const { toast } = useToast();
+  const { user } = useAuth();
   const platform = usePlatformSettings();
   const { isMobile } = useMobileDevice();
   const isDark = useSubpageDark();
   const [showExportOptions, setShowExportOptions] = useState(false);
   const [exporting, setExporting] = useState<"none" | "csv" | "excel" | "pdf">("none");
+  const isReceiptAdmin = ["admin", "super_admin"].includes(
+    String(user?.role || "").toLowerCase().trim().replace(/[\s-]+/g, "_"),
+  );
 
-  const { data, isLoading } = useQuery<ReceiptPayload>({
+  const { data, isLoading, error } = useQuery<ReceiptPayload>({
     queryKey: ["/api/receipts", id],
     queryFn: async () => {
       const res = await fetch(`/api/receipts/${id}`, { credentials: "include" });
-      if (!res.ok) throw new Error("Receipt not found");
+      if (!res.ok) {
+        const payload = await res.json().catch(() => ({}));
+        throw new Error(payload?.error || "Receipt not found");
+      }
       return res.json();
     },
     enabled: Boolean(id),
@@ -122,7 +131,9 @@ export default function EReceipt() {
     return (
       <div className="min-h-screen bg-background flex items-center justify-center p-4">
         <div className="text-center">
-          <h2 className="text-xl font-semibold mb-2">Receipt not found</h2>
+          <h2 className="text-xl font-semibold mb-2">
+            {error instanceof Error ? error.message : "Receipt not found"}
+          </h2>
           <Button onClick={() => navigate("/orders")}>View All Orders</Button>
         </div>
       </div>
@@ -130,6 +141,7 @@ export default function EReceipt() {
   }
 
   const exportCsv = async () => {
+    if (!isReceiptAdmin) return;
     await logReportActivity({ action: "request", reportType: "order_receipt", format: "csv", scope: reportScope, status: "success" });
     try {
       setExporting("csv");
@@ -161,6 +173,7 @@ export default function EReceipt() {
   };
 
   const exportExcel = async () => {
+    if (!isReceiptAdmin) return;
     try {
       await logReportActivity({ action: "request", reportType: "order_receipt", format: "excel", scope: reportScope, status: "success" });
       setExporting("excel");
@@ -230,8 +243,8 @@ export default function EReceipt() {
         brandColor: platform.primaryColor || "#009688",
         brandName: platform.platformName || "KiyuMart",
         logoUrl: platform.logoLight || platform.logo || platform.favicon || null,
-        orderNumber: data.order.orderNumber || data.receipt.receiptNumber,
-        date: new Date(data.receipt.updatedAt || data.receipt.createdAt).toLocaleDateString("en-GH", {
+        orderNumber: displayOrderNumber(data.order) || data.receipt.receiptNumber,
+        date: new Date(data.order.createdAt).toLocaleDateString("en-GH", {
           year: "numeric",
           month: "short",
           day: "numeric",
@@ -253,7 +266,7 @@ export default function EReceipt() {
         footerLabel: "Secured by Paystack",
       });
       await logReportActivity({ action: "generate", reportType: "order_receipt", format: "pdf", scope: reportScope, status: "success" });
-      triggerDownload(blob, `${data.receipt.receiptNumber}.pdf`);
+      triggerDownload(blob, `receipt-${displayOrderNumber(data.order)}.pdf`);
       await logReportActivity({ action: "download", reportType: "order_receipt", format: "pdf", scope: reportScope, status: "success" });
       toast({ title: "PDF receipt downloaded" });
     } catch {
@@ -269,21 +282,32 @@ export default function EReceipt() {
   const orderStatusText = stepLabel(statusOrder, internalRiders);
   const orderStatusTone = TONE_COLOUR[stepTone(statusOrder, internalRiders)] || "text-foreground";
   const paidKey = String(data.order.paymentStatus || "pending").toLowerCase();
-  const paymentText = PAYMENT_WORDS[paidKey] || paidKey.charAt(0).toUpperCase() + paidKey.slice(1);
+  const isPaid = ["paid", "completed", "success", "successful"].includes(paidKey);
+  const paymentText = isPaid ? "Paid" : PAYMENT_WORDS[paidKey] || paidKey.charAt(0).toUpperCase() + paidKey.slice(1);
   const provider = data.transaction?.provider ? data.transaction.provider.charAt(0).toUpperCase() + data.transaction.provider.slice(1) : "Not recorded";
   const busStage = data.busDeliveryWorkflow?.stage;
 
   const body = (
         <div className="space-y-6">
-          <Card className="p-6 space-y-4">
-            <div className="text-center">
-              <p className="text-sm text-muted-foreground mb-2">Receipt Number</p>
-              <h2 className="text-xl font-bold" data-testid="text-receipt-number">{data.receipt.receiptNumber}</h2>
-              <p className="text-sm mt-1 mb-4">
-                <span className={paidKey === "paid" || paidKey === "success" ? "text-green-600 dark:text-green-400 font-medium" : "text-amber-600 dark:text-amber-400 font-medium"}>{paymentText}</span>
-                <span className="text-muted-foreground"> · </span>
-                <span className={`${orderStatusTone} font-medium`}>{orderStatusText}</span>
-              </p>
+          <Card className="overflow-hidden">
+            <div className="flex items-center justify-between gap-4 border-b bg-primary/5 p-5">
+              <div className="flex min-w-0 items-center gap-3">
+                <CheckCircle className="h-8 w-8 shrink-0 text-primary" />
+                <div className="min-w-0">
+                  <p className="font-semibold">{isPaid ? "Payment successful" : "Order receipt"}</p>
+                  <p className="truncate text-sm text-muted-foreground">Order #{displayOrderNumber(data.order)}</p>
+                </div>
+              </div>
+              <span className={`shrink-0 text-sm font-semibold ${isPaid ? "text-green-600 dark:text-green-400" : "text-amber-600 dark:text-amber-400"}`}>
+                {paymentText}
+              </span>
+            </div>
+            <div className="space-y-4 p-6 text-center">
+              <div>
+                <p className="mb-1 text-sm text-muted-foreground">Receipt Number</p>
+                <h2 className="text-xl font-bold" data-testid="text-receipt-number">{data.receipt.receiptNumber}</h2>
+                <p className={`mt-1 text-sm font-medium ${orderStatusTone}`}>{orderStatusText}</p>
+              </div>
               <div className="inline-block p-4 bg-white rounded-lg">
                 <QRCode value={`RECEIPT:${data.receipt.receiptNumber}|ORDER:${data.order.id}`} size={200} level="H" data-testid="qr-code-receipt" />
               </div>
@@ -327,30 +351,40 @@ export default function EReceipt() {
             <div className="flex justify-between gap-3 text-sm"><span className="text-muted-foreground">Order status</span><span className={`font-medium text-right ${orderStatusTone}`}>{orderStatusText}</span></div>
           </Card>
 
-          <Card>
-            <button onClick={() => setShowExportOptions(!showExportOptions)} className="w-full flex items-center justify-between p-4 text-left" data-testid="button-export-options">
-              <span className="font-medium">Download receipt</span>
-              <ChevronDown className={`h-5 w-5 transition-transform ${showExportOptions ? "rotate-180" : ""}`} />
-            </button>
-            {showExportOptions && (
-              <div className="px-4 pb-4 space-y-2">
-                <Button variant="outline" className="w-full" data-testid="button-export-pdf" onClick={() => void exportPdf()} disabled={exporting !== "none"}>
-                  <Download className="h-4 w-4 mr-2" />
-                  {exporting === "pdf" ? "Preparing PDF..." : "Download PDF"}
-                </Button>
-                <Button variant="outline" className="w-full" data-testid="button-export-csv" onClick={() => void exportCsv()} disabled={exporting !== "none"}>
-                  <Download className="h-4 w-4 mr-2" />
-                  {exporting === "csv" ? "Preparing CSV..." : "Download spreadsheet (CSV)"}
-                </Button>
-                <Button variant="outline" className="w-full" data-testid="button-export-excel" onClick={() => void exportExcel()} disabled={exporting !== "none"}>
-                  <Download className="h-4 w-4 mr-2" />
-                  {exporting === "excel" ? "Preparing Excel..." : "Download Excel (.xls)"}
-                </Button>
-                <Button variant="secondary" className="w-full" onClick={() => navigate(`/orders/${id}`)}>
-                  View Order Details
-                </Button>
-              </div>
+          <Card className="p-4 space-y-3">
+            <div>
+              <h3 className="font-semibold">Your payment receipt</h3>
+              <p className="mt-1 text-sm text-muted-foreground">
+                Individual PDF for order #{displayOrderNumber(data.order)}.
+              </p>
+            </div>
+            <Button className="w-full" data-testid="button-export-pdf" onClick={() => void exportPdf()} disabled={exporting !== "none"}>
+              <Download className="h-4 w-4 mr-2" />
+              {exporting === "pdf" ? "Preparing PDF..." : "Download PDF receipt"}
+            </Button>
+            {isReceiptAdmin && (
+              <>
+                <button onClick={() => setShowExportOptions(!showExportOptions)} className="w-full flex items-center justify-between border-t pt-3 text-left text-sm" data-testid="button-export-options">
+                  <span className="font-medium">Admin export options</span>
+                  <ChevronDown className={`h-5 w-5 transition-transform ${showExportOptions ? "rotate-180" : ""}`} />
+                </button>
+                {showExportOptions && (
+                  <div className="space-y-2">
+                    <Button variant="outline" className="w-full" data-testid="button-export-csv" onClick={() => void exportCsv()} disabled={exporting !== "none"}>
+                      <Download className="h-4 w-4 mr-2" />
+                      {exporting === "csv" ? "Preparing CSV..." : "Download CSV"}
+                    </Button>
+                    <Button variant="outline" className="w-full" data-testid="button-export-excel" onClick={() => void exportExcel()} disabled={exporting !== "none"}>
+                      <Download className="h-4 w-4 mr-2" />
+                      {exporting === "excel" ? "Preparing Excel..." : "Download Excel (.xls)"}
+                    </Button>
+                  </div>
+                )}
+              </>
             )}
+            <Button variant="secondary" className="w-full" onClick={() => navigate(`/orders/${id}`)}>
+              View Order Details
+            </Button>
           </Card>
 
           <p className="text-xs text-muted-foreground text-center">
