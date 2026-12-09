@@ -2,12 +2,12 @@ import { ShoppingBag } from "lucide-react";
 ﻿import { goBack } from "@/lib/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { useLocation } from "wouter";
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { useMutation, useQueries, useQuery } from "@tanstack/react-query";
 import { useHaptic } from "@/hooks/useHaptic";
 import { usePlatformSettings } from "@/hooks/usePlatformSettings";
 import { useAuth } from "@/lib/auth";
 import { useToast } from "@/hooks/use-toast";
-import { fetchSameOriginJson } from "@/lib/queryClient";
+import { fetchSameOriginJson, queryClient } from "@/lib/queryClient";
 import {
   readPersistedCheckoutCoupons,
   writePersistedCheckoutCoupon,
@@ -18,8 +18,9 @@ import {
   writeExcludedCartIds,
 } from "@/lib/cartSelection";
 import { couponDiscountFor, resolveProcessingFeePercent, summarizeCart } from "@/lib/cartTotals";
-import { priceOf, discountOf, isSoldOut as productSoldOut } from "@/lib/listing";
-import ProductCard from "@/components/ProductCard";
+import { isSoldOut as productSoldOut } from "@/lib/listing";
+import { FashionProductCard, FASHION_CARD_CSS, fashionCardVars } from "@/components/mobile/FashionProductCard";
+import type { CSSProperties } from "react";
 
 /*
  * Phone cart — design "A" (approved 28 Nov 2026, docs/design/cart-redesign-20261128).
@@ -129,6 +130,39 @@ export function MobileCart({ cartItems, isLoading, onQuantityChange, onRemoveIte
   const { trigger: haptic } = useHaptic();
   const isDark = useTheme();
   const userId = user?.id ? String(user.id) : null;
+  const { data: wishlist = [] } = useQuery<Array<{ productId: string }>>({
+    queryKey: ["/api/wishlist"],
+    enabled: Boolean(userId),
+    staleTime: 0,
+    queryFn: () => fetchSameOriginJson("/api/wishlist", { cache: "no-store" }),
+  });
+  const toggleWishlistMutation = useMutation({
+    mutationFn: async (productId: string) => {
+      const isWishlisted = wishlist.some((item) => item.productId === productId);
+      if (isWishlisted) {
+        await fetchSameOriginJson(`/api/wishlist/${encodeURIComponent(productId)}`, { method: "DELETE" });
+      } else {
+        await fetchSameOriginJson("/api/wishlist", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ productId }),
+        });
+      }
+    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["/api/wishlist"] }),
+    onError: (error: any) => toast({
+      title: "Wishlist update failed",
+      description: error?.message || "Please try again.",
+      variant: "destructive",
+    }),
+  });
+  const toggleWishlist = (productId: string) => {
+    if (!userId) {
+      navigate("/auth");
+      return;
+    }
+    toggleWishlistMutation.mutate(productId);
+  };
   // Same delivery wording as the desktop cart/checkout: with external delivery the
   // cost depends on the address and the shops, and is confirmed after checkout.
   const { isExternalRiderSystemEnabled } = usePlatformSettings();
@@ -413,26 +447,15 @@ export function MobileCart({ cartItems, isLoading, onQuantityChange, onRemoveIte
         {picks.length > 0 && (
           <section style={{ marginTop: 22, padding: "0 12px" }}>
             <div style={{ fontSize: 16, fontWeight: 800, padding: "0 4px 10px" }}>Popular right now</div>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+            <style>{FASHION_CARD_CSS}</style>
+            <div style={{ ...fashionCardVars(isDark), display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: "18px 12px" } as CSSProperties}>
               {picks.map((p) => (
-                <ProductCard
+                <FashionProductCard
                   key={p.id}
-                  id={p.id}
-                  name={p.name}
-                  price={priceOf(p)}
-                  costPrice={p.costPrice}
-                  discount={discountOf(p)}
-                  image={p.images[0]}
-                  rating={p.ratings}
-                  reviewCount={p.totalRatings}
-                  inStock={!productSoldOut(p)}
-                  category={p.category}
-                  categoryName={p.categoryName}
-                  categoryId={p.categoryId}
-                  description={p.description}
-                  dynamicFields={p.dynamicFields}
-                  video={p.video}
-                  deliveryDuration={p.deliveryDuration}
+                  product={p}
+                  isWishlisted={wishlist.some((item) => item.productId === String(p.id))}
+                  onToggleWishlist={toggleWishlist}
+                  onClick={() => navigate(`/product/${p.id}`)}
                 />
               ))}
             </div>
