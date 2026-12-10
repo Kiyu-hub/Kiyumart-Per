@@ -36,13 +36,14 @@ export function promoToSlide(p: any): PhoneSlide {
   const store = p?.store || null;
   const product = p?.product || null;
   const uploaded = p?.imageUrl || p?.image || null;
-  const image = uploaded || (Array.isArray(product?.images) ? product.images[0] : null) || store?.banner || store?.coverImage || store?.logo || null;
+  const targetImage = (Array.isArray(product?.images) ? product.images[0] : null) || store?.banner || store?.coverImage || store?.logo || null;
+  const image = uploaded || targetImage;
   const title = p?.title || store?.name || product?.name || "";
   const link = p?.ctaUrl || p?.ctaLink || (p?.type === "store" && p?.targetId ? `/sellers/${store?.sellerId || store?.primarySellerId || p.targetId}` : p?.type === "product" && p?.targetId ? `/product/${p.targetId}` : null);
   return {
     id: `promo-${p?.id}`, image, title, subtitle: p?.description || p?.subtitle || null,
     ctaText: p?.ctaText || "Shop now", ctaLink: link, bannerConfig: p?.bannerConfig || null,
-    autoImage: !uploaded,
+    autoImage: Boolean(image && (!uploaded || uploaded === targetImage)),
   };
 }
 
@@ -50,10 +51,12 @@ export function PhoneBannerSlide({ slide, onOpen, style }: { slide: PhoneSlide |
   if (!slide) return null;
   const cfg = slide.bannerConfig as any;
   const cfgBg = cfg?.background?.type === "image" ? null : cfg?.background?.value || null;
-  // For a promotion with no artwork, a designed colour wins and the shop/product
-  // picture sits beside the words. Uploaded pictures always fill the banner.
-  const designedBg = slide.autoImage ? cfgBg : null;
-  const bgImage: string | null = slide.image && !designedBg ? slide.image : cfg?.background?.type === "image" ? cfg.background.value : null;
+  const targetImageIsOverlay = Boolean(slide.autoImage && slide.image);
+  const configuredBackgroundImage = cfg?.background?.type === "image" ? cfg.background.value : null;
+  const designedBg = targetImageIsOverlay && !configuredBackgroundImage;
+  const bgImage: string | null = targetImageIsOverlay
+    ? configuredBackgroundImage
+    : slide.image || configuredBackgroundImage;
   const solidBg: string = cfgBg || `linear-gradient(135deg, ${TEAL} 0%, #00897B 100%)`;
   const titleText = cfg?.title?.text || slide.title || "";
   const titleColor = cfg?.title?.color || "#ffffff";
@@ -65,7 +68,7 @@ export function PhoneBannerSlide({ slide, onOpen, style }: { slide: PhoneSlide |
   const ctaLabel = cfg?.cta?.text || slide.ctaText || "";
   const extraTexts: any[] = cfg?.extraTexts || [];
   const showSponsored: boolean = cfg?.showSponsored || false;
-  const overlayUrl = cfg?.overlay?.imageUrl || (designedBg && slide.image ? slide.image : null);
+  const overlayUrl = cfg?.overlay?.imageUrl || (targetImageIsOverlay ? slide.image : null);
   const overlayOpacity = cfg?.overlay?.opacity != null ? cfg.overlay.opacity : 1;
   const overlayRotation = cfg?.overlay?.rotation || 0;
   const layout = cfg?.layout || "left";

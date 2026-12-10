@@ -26,6 +26,7 @@ interface HeroBanner {
   isActive: boolean;
   displayOrder: number;
   bannerConfig?: BannerConfig | null;
+  autoImage?: boolean;
 }
 
 interface PlatformSettings {
@@ -91,7 +92,10 @@ export default function HeroCarousel() {
   const PROMO_FALLBACK_IMAGE = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='1200' height='500'%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%236366f1'/%3E%3Cstop offset='1' stop-color='%2310b981'/%3E%3C/linearGradient%3E%3Crect width='1200' height='500' fill='url(%23g)'/%3E%3C/svg%3E";
   const promoBanners: HeroBanner[] = activeBannerPromos.map((promo: any) => {
     const target = promo.product || promo.store || null;
-    const image = promo.imageUrl || (promo.type === "product" ? target?.images?.[0] : target?.logo) || PROMO_FALLBACK_IMAGE;
+    const targetImage = promo.type === "product"
+      ? target?.images?.[0]
+      : target?.banner || target?.coverImage || target?.logo;
+    const image = promo.imageUrl || targetImage || PROMO_FALLBACK_IMAGE;
     const link = promo.ctaUrl || (promo.type === "product" ? (target ? `/product/${target.id}` : "/") : (target ? `/sellers/${target.id}` : "/"));
     return {
       id: `promo-banner-${promo.id}`,
@@ -104,10 +108,11 @@ export default function HeroCarousel() {
       isActive: true,
       displayOrder: 99,
       bannerConfig: promo.bannerConfig || null,
+      autoImage: Boolean(targetImage && (!promo.imageUrl || promo.imageUrl === targetImage)),
     };
   });
 
-  const heroAdFallback =
+  const heroAdFallback: HeroBanner | null =
     platformSettings?.adsEnabled !== false &&
     platformSettings?.heroBannerEnabled === true &&
     String(platformSettings?.heroBannerAdImage || "").trim()
@@ -189,11 +194,16 @@ export default function HeroCarousel() {
                       subtitle:  cfg.positions?.subtitle  ?? layoutDef.subtitle,
                       cta:       cfg.positions?.cta       ?? layoutDef.cta,
                     };
+                    const overlay = cfg.overlay?.imageUrl
+                      ? cfg.overlay
+                      : banner.autoImage && banner.image
+                        ? { imageUrl: banner.image, position: "middle-right", size: 42, opacity: 100 }
+                        : null;
                     return (
                       <div className="w-full h-full" style={bgStyle}>
-                        {cfg.overlay?.imageUrl && (
-                          <div style={{ ...overlayPositionStyle(cfg.overlay.position, cfg.overlay.size), opacity: cfg.overlay.opacity / 100 }}>
-                            <img src={cfg.overlay.imageUrl} alt="" className="w-full h-auto object-contain" />
+                        {overlay?.imageUrl && (
+                          <div style={{ ...overlayPositionStyle(overlay.position, overlay.size), opacity: (overlay.opacity ?? 100) / 100 }}>
+                            <img src={overlay.imageUrl} alt="" className="w-full h-auto object-contain" />
                           </div>
                         )}
                         {hasPositions ? (
@@ -287,7 +297,7 @@ export default function HeroCarousel() {
                     <img
                       src={banner.image}
                       alt={banner.title}
-                      className="w-full h-full object-cover"
+                      className={`w-full h-full ${banner.autoImage ? "object-contain object-right bg-muted" : "object-cover"}`}
                     />
                     <div className="absolute inset-0 bg-gradient-to-r from-black/70 via-black/50 to-transparent" />
                     <div className="absolute inset-0 flex items-center">

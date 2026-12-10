@@ -58,6 +58,7 @@ interface ProductReview {
   rating: number;
   comment?: string | null;
   userName?: string | null;
+  profileImage?: string | null;
 }
 
 function MobileProductReviews({
@@ -98,27 +99,47 @@ function MobileProductReviews({
       ) : reviews.length === 0 ? (
         <p style={{ margin: 0, fontSize: 13, color: subtle }}>No reviews yet.</p>
       ) : (
-        reviews.slice(0, 3).map((review) => (
-          <article
-            key={review.id}
-            data-testid={`pdp-review-${review.id}`}
-            style={{ borderTop: `1px solid ${edge}`, paddingTop: 10, marginTop: 10 }}
-          >
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
-              <strong style={{ minWidth: 0, fontSize: 13, color: ink }}>{review.userName || "Customer"}</strong>
-              <span aria-label={`${review.rating} out of 5 stars`} style={{ flexShrink: 0, color: "#D99A00", letterSpacing: 1 }}>
-                {Array.from({ length: 5 }, (_, index) => (
-                  <span key={index}>{index < Math.round(review.rating) ? "★" : "☆"}</span>
-                ))}
-              </span>
-            </div>
-            {review.comment && (
-              <p style={{ margin: "6px 0 0", fontSize: 13, lineHeight: 1.5, color: subtle, whiteSpace: "pre-wrap" }}>
-                {review.comment}
-              </p>
-            )}
-          </article>
-        ))
+        <div
+          data-testid="pdp-review-list"
+          style={{ display: "flex", gap: 10, overflowX: "auto", paddingBottom: 6, scrollSnapType: "x mandatory", WebkitOverflowScrolling: "touch" }}
+        >
+          {reviews.map((review) => (
+            <article
+              key={review.id}
+              data-testid={`pdp-review-${review.id}`}
+              style={{ boxSizing: "border-box", flex: "0 0 min(82vw, 320px)", minWidth: 0, padding: 12, border: `1px solid ${edge}`, borderRadius: 10, scrollSnapAlign: "start" }}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: 9 }}>
+                <div style={{ position: "relative", width: 38, height: 38, flex: "0 0 38px", overflow: "hidden", borderRadius: "50%", background: edge, display: "grid", placeItems: "center", color: ink, fontWeight: 700, fontSize: 13 }}>
+                  <span>{(review.userName || "Customer").trim().charAt(0).toUpperCase()}</span>
+                  {review.profileImage && (
+                    <img
+                      src={review.profileImage}
+                      alt=""
+                      onError={(event) => { event.currentTarget.style.display = "none"; }}
+                      style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }}
+                    />
+                  )}
+                </div>
+                <div style={{ minWidth: 0, flex: 1 }}>
+                  <strong style={{ display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: 13, color: ink }}>
+                    {review.userName || "Customer"}
+                  </strong>
+                  <span aria-label={`${review.rating} out of 5 stars`} style={{ color: "#D99A00", letterSpacing: 1 }}>
+                    {Array.from({ length: 5 }, (_, index) => (
+                      <span key={index}>{index < Math.round(review.rating) ? "★" : "☆"}</span>
+                    ))}
+                  </span>
+                </div>
+              </div>
+              {review.comment && (
+                <p style={{ margin: "10px 0 0", fontSize: 13, lineHeight: 1.5, color: subtle, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
+                  {review.comment}
+                </p>
+              )}
+            </article>
+          ))}
+        </div>
       )}
     </section>
   );
@@ -841,14 +862,14 @@ export default function MobileProductDetails() {
             <div style={{ display: "flex", gap: 9, flexWrap: "wrap" }}>{sizeOptions.map(size => <button key={size} onClick={() => handleSizeSelect(size)} aria-pressed={size.toLowerCase() === selectedSize.toLowerCase()}
               style={{ minWidth: 51, minHeight: 46, borderRadius: 8, border: size.toLowerCase() === selectedSize.toLowerCase() ? `2px solid ${brand}` : `1px solid ${edge}`, background: size.toLowerCase() === selectedSize.toLowerCase() ? brand : "transparent", color: size.toLowerCase() === selectedSize.toLowerCase() ? "white" : ink, fontWeight: 700, cursor: "pointer", padding: "0 12px" }}>{size}</button>)}</div>
           </div>}
-          <div data-testid="pdp-delivery-duration" style={{ border: `1px solid ${edge}`, borderLeft: `3px solid ${brand}`, borderRadius: 10, padding: "11px 13px", marginBottom: 12 }}>
+          {needsSizeChoice && availableStock > 0 && <div role="status" style={{ fontSize: 12, color: subtle, paddingTop: 2 }}>Please choose your size.</div>}
+          <div style={{ fontSize: 12, color: availableStock > 0 ? brand : "#C64040", padding: "9px 0 20px", fontWeight: 700 }}>{availableStock > 0 ? (availableStock <= 5 ? `Only ${availableStock} remaining` : "Available") : "Sold out"}</div>
+          <div data-testid="pdp-delivery-duration" style={{ border: `1.5px solid ${brand}`, borderRadius: 10, padding: "11px 13px", marginBottom: 12 }}>
             <span style={{ display: "block", fontSize: 11, fontWeight: 700, color: subtle, textTransform: "uppercase", letterSpacing: 0.5 }}>Delivery duration</span>
             <strong style={{ display: "block", marginTop: 4, color: deliveryDuration ? brand : subtle, fontSize: 15, fontWeight: 800 }}>
               {deliveryDuration || "Delivery details are being updated"}
             </strong>
           </div>
-          {needsSizeChoice && availableStock > 0 && <div role="status" style={{ fontSize: 12, color: subtle, paddingTop: 2 }}>Please choose your size.</div>}
-          <div style={{ fontSize: 12, color: availableStock > 0 ? brand : "#C64040", padding: "9px 0 20px", fontWeight: 700 }}>{availableStock > 0 ? (availableStock <= 5 ? `Only ${availableStock} remaining` : "Available") : "Sold out"}</div>
           <button onClick={() => setEditorialDetailsOpen(true)} style={sectionButton}><span>Product details & care</span><span>＋</span></button>
           {(sizeOptions.length > 0 || measurementGuide || legacySizeGuide) && <button onClick={() => setEditorialSizeGuideOpen(true)} style={sectionButton}><span>{measurementGuide || legacySizeGuide ? "Size & measurements" : "Size & fit"}</span><span>↗</span></button>}
           {descText && <div style={{ borderTop: `1px solid ${edge}`, padding: "19px 0 6px", fontSize: 13, lineHeight: 1.7, color: subtle, whiteSpace: "pre-wrap" }}>{descText}</div>}
@@ -1143,7 +1164,7 @@ export default function MobileProductDetails() {
         </div>
       )}
 
-      <div data-testid="pdp-delivery-duration" style={{ margin: "10px 12px 0", background: card, borderRadius: 12, padding: 14, border: `1px solid ${bdr}`, borderLeft: `3px solid ${accent}` }}>
+      <div data-testid="pdp-delivery-duration" style={{ margin: "10px 12px 0", background: card, borderRadius: 12, padding: 14, border: `1.5px solid ${accent}` }}>
         <span style={{ display: "block", fontSize: 11, fontWeight: 700, color: muted, textTransform: "uppercase", letterSpacing: 0.5 }}>Delivery duration</span>
         <strong style={{ display: "block", marginTop: 4, color: deliveryDuration ? accent : muted, fontSize: 15, fontWeight: 800 }}>
           {deliveryDuration || "Delivery details are being updated"}

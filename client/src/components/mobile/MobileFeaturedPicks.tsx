@@ -167,6 +167,7 @@ export function MobileFeaturedPicks() {
                   isWishlisted={wishlist.some((entry) => entry.productId === product.id)}
                   onToggleWishlist={toggleWishlist}
                   onClick={() => navigate(`/product/${product.id}`)}
+                  imageFit="contain"
                 />
               </div>
             ))}

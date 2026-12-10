@@ -6128,6 +6128,43 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
 
       try {
+        const recipients = await db
+          .select({ id: users.id })
+          .from(users)
+          .where(and(
+            and(ne(users.role, "admin"), ne(users.role, "super_admin")),
+            or(eq(users.isActive, true), isNull(users.isActive)),
+          ));
+        let failedCount = 0;
+        const batchSize = 50;
+        for (let offset = 0; offset < recipients.length; offset += batchSize) {
+          const batch = recipients.slice(offset, offset + batchSize);
+          const results = await Promise.allSettled(batch.map((recipient) =>
+            notifyUserDirect(
+              recipient.id,
+              "product",
+              "New product added today",
+              `${product.name} is now available on KiyuMart.`,
+              {
+                productId: product.id,
+                sellerId: req.user!.id,
+                link: `/product/${encodeURIComponent(product.id)}`,
+              },
+            )
+          ));
+          failedCount += results.filter((result) => result.status === "rejected").length;
+        }
+        if (failedCount > 0) {
+          console.error("[PRODUCT CREATE] Failed to notify some non-admin users:", {
+            failedCount,
+            recipientCount: recipients.length,
+          });
+        }
+      } catch (notificationError) {
+        console.error("[PRODUCT CREATE] Failed to notify non-admin users:", notificationError);
+      }
+
+      try {
         await notifyLowStockIfNeeded(null, product);
       } catch (lowStockError) {
         console.error("[PRODUCT CREATE] Failed to send low stock alert:", lowStockError);

@@ -357,7 +357,10 @@ export default function EReceipt() {
   const paymentText = isPaid ? "Paid" : PAYMENT_WORDS[paidKey] || paidKey.charAt(0).toUpperCase() + paidKey.slice(1);
   const provider = data.transaction?.provider ? data.transaction.provider.charAt(0).toUpperCase() + data.transaction.provider.slice(1) : "Not recorded";
   const busStage = data.busDeliveryWorkflow?.stage;
-  const receiptQrUrl = `${window.location.origin}/orders/${encodeURIComponent(data.order.id)}/receipt?download=1`;
+  const receiptQrUrl = new URL(
+    `/orders/${encodeURIComponent(data.order.id)}/receipt?download=1`,
+    window.location.origin,
+  ).toString();
 
   const body = (
         <div className="space-y-6">
@@ -384,8 +387,9 @@ export default function EReceipt() {
                 <h2 className="text-xl font-bold" data-testid="text-receipt-number">{data.receipt.receiptNumber}</h2>
                 <p className={`mt-1 text-sm font-medium ${orderStatusTone}`}>{orderStatusText}</p>
               </div>
-              <div ref={qrCodeRef} className="inline-block p-4 bg-white rounded-lg">
-                <QRCode value={receiptQrUrl} size={200} level="H" data-testid="qr-code-receipt" />
+              <div ref={qrCodeRef} className="inline-block rounded-lg bg-white p-4" aria-label="Scan to download this receipt">
+                <QRCode value={receiptQrUrl} size={240} level="M" bgColor="#FFFFFF" fgColor="#000000" data-testid="qr-code-receipt" />
+                <p className="mt-2 text-xs text-gray-600">Scan to download this receipt</p>
               </div>
             </div>
           </Card>

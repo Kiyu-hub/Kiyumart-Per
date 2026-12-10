@@ -30,6 +30,7 @@ interface ProductCardProps {
   dynamicFields?: Record<string, unknown> | null;
   video?: string;
   deliveryDuration?: string;
+  imageFit?: "cover" | "contain";
 }
 
 const TEAL = '#009688';
@@ -55,6 +56,7 @@ export default function ProductCard({
   dynamicFields,
   video,
   deliveryDuration,
+  imageFit = "cover",
 }: ProductCardProps) {
   const [location, navigate] = useLocation();
   const [localWishlisted, setLocalWishlisted] = useState(initialWishlisted);
@@ -135,10 +137,10 @@ export default function ProductCard({
         }}
       >
         {/* Image section */}
-        <div style={{ position: 'relative', aspectRatio: '1', background: '#2C2C2E' }}>
+        <div style={{ position: 'relative', aspectRatio: '1', background: imageFit === "contain" ? "#FFFFFF" : '#2C2C2E' }}>
           {image
             ? <img src={enhanceCloudinaryThumb(image, 640)} alt={name} loading="lazy" style={{
-                width: '100%', height: '100%', objectFit: 'cover', display: 'block',
+                width: '100%', height: '100%', objectFit: imageFit, display: 'block',
               }} />
             : <div style={{ width: '100%', height: '100%', display: 'grid', placeItems: 'center' }}>
                 <svg width={32} height={32} viewBox="0 0 24 24" fill="none"
@@ -256,7 +258,7 @@ export default function ProductCard({
         <img
           src={enhanceCloudinaryThumb(image, 640)}
           alt={name}
-          className="w-full h-full object-cover object-center transition-transform duration-300 group-hover:scale-[1.04]"
+          className={`w-full h-full object-center transition-transform duration-300 ${imageFit === "contain" ? "object-contain bg-white" : "object-cover group-hover:scale-[1.04]"}`}
           data-testid={`img-product-${id}`}
         />
         {actualDiscount > 0 && (

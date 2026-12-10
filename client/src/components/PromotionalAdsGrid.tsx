@@ -34,6 +34,7 @@ export default function PromotionalAdsGrid() {
             price={p.product.price}
             costPrice={p.product.costPrice || undefined}
             image={p.imageUrl || p.product.images?.[0] || ''}
+            imageFit="contain"
             dynamicFields={p.product.dynamicFields}
             rating={p.product.ratings || '0'}
             reviewCount={p.product.totalRatings || 0}
@@ -57,7 +58,7 @@ function ShopCard({ promo }: { promo: any }) {
       <Card className="group h-full cursor-pointer overflow-hidden hover-elevate transition-all duration-300">
         <div className="relative aspect-square overflow-hidden bg-muted">
           {image ? (
-            <img src={image} alt={store.name} className="h-full w-full object-cover object-center transition-transform duration-300 group-hover:scale-[1.04]" />
+            <img src={image} alt={store.name} className="h-full w-full object-contain object-center" />
           ) : (
             <div className="grid h-full w-full place-items-center text-4xl font-semibold text-muted-foreground">{String(store.name || '?').slice(0, 1)}</div>
           )}

@@ -44,12 +44,13 @@ export function priceInfo(product: any) {
 
 // ── Fashion product card: 3:4 portrait, round heart, store name, real ratings only ──
 export function FashionProductCard({
-  product, storeName, isWishlisted, onToggleWishlist, onClick, tag,
+  product, storeName, isWishlisted, onToggleWishlist, onClick, tag, imageFit = "cover",
 }: {
   product: any; storeName?: string | null; isWishlisted: boolean;
   onToggleWishlist: (id: string) => void; onClick: () => void;
   /** "new": teal NEW tag instead of the discount badge (just-arrived items). */
   tag?: 'new';
+  imageFit?: "cover" | "contain";
 }) {
   const images = Array.isArray(product?.images) ? product.images : [product?.images];
   const { price, disc, was } = priceInfo(product);
@@ -70,10 +71,10 @@ export function FashionProductCard({
       onKeyDown={(e) => { if (e.key === 'Enter') onClick(); }}
       style={{ cursor: 'pointer', WebkitTapHighlightColor: 'transparent', minWidth: 0 }}
     >
-      <div style={{ position: 'relative', aspectRatio: '3 / 4', borderRadius: 14, overflow: 'hidden', background: SHI }}>
+      <div style={{ position: 'relative', aspectRatio: '3 / 4', borderRadius: 14, overflow: 'hidden', background: imageFit === "contain" ? "var(--ms)" : SHI }}>
         {images[0]
           ? <img src={images[0]} alt={product?.name ?? ''} loading="lazy"
-              style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+              style={{ width: '100%', height: '100%', objectFit: imageFit, display: 'block' }} />
           : <div style={{ width: '100%', height: '100%', display: 'grid', placeItems: 'center' }}>
               <svg width={32} height={32} viewBox="0 0 24 24" fill="none" stroke={MM} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 7h14l-1 13H6z"/><path d="M9 7a3 3 0 0 1 6 0"/></svg>
             </div>}
