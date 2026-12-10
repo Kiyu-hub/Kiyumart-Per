@@ -62,9 +62,9 @@ async function generateCartReceiptPdf(order: CompletedOrder, brandColor: string,
   doc.rect(0, 0, W, 28, "F");
 
   let logoLoaded = false;
-  const logoSources = [logoUrl, logoLight].filter((source, index, sources) =>
-    Boolean(source) && sources.indexOf(source) === index,
-  );
+  const logoSources = [logoUrl, logoLight]
+    .filter((source): source is string => Boolean(source))
+    .filter((source, index, sources) => sources.indexOf(source) === index);
   for (const source of logoSources) {
     try {
       const img = new Image();
