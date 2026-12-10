@@ -362,6 +362,46 @@ export default function MobileProductDetails() {
   const [editorialPurchaseOpen, setEditorialPurchaseOpen] = useState(false);
   const editorialTouchStartY = useRef(0);
 
+  const openProductVideo = () => {
+    setVideoOpen(true);
+    if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+      void document.documentElement.requestFullscreen().catch((error) => {
+        console.warn("[product-video] Browser fullscreen unavailable; using the in-page overlay.", error);
+      });
+    }
+  };
+
+  const closeProductVideo = () => {
+    setVideoOpen(false);
+    if (document.fullscreenElement) {
+      void document.exitFullscreen().catch((error) => {
+        console.error("[product-video] Could not exit browser fullscreen:", error);
+      });
+    }
+  };
+
+  useEffect(() => {
+    if (!videoOpen) return;
+    const handleFullscreenChange = () => {
+      if (!document.fullscreenElement) setVideoOpen(false);
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      setVideoOpen(false);
+      if (document.fullscreenElement) {
+        void document.exitFullscreen().catch((error) => {
+          console.error("[product-video] Could not exit browser fullscreen:", error);
+        });
+      }
+    };
+    document.addEventListener("fullscreenchange", handleFullscreenChange);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("fullscreenchange", handleFullscreenChange);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [videoOpen]);
+
 
   // touch swipe for carousel
   const touchStartX = useRef(0);
@@ -766,7 +806,7 @@ export default function MobileProductDetails() {
           )}
           <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, padding: "105px 22px max(28px, env(safe-area-inset-bottom, 28px))", background: "linear-gradient(transparent, rgba(0,0,0,.72))", color: "white", zIndex: 3, pointerEvents: "none" }}>
             {product.video && (
-              <button onClick={() => setVideoOpen(true)} data-testid="pdp-watch-video"
+              <button onClick={openProductVideo} data-testid="pdp-watch-video"
                 style={{ display: "inline-flex", alignItems: "center", gap: 8, height: 38, padding: "0 16px 0 12px", marginBottom: 14, border: 0, borderRadius: 19, background: "rgba(255,255,255,.95)", color: "#181818", fontSize: 14, fontWeight: 700, pointerEvents: "auto", cursor: "pointer" }}>
                 <svg width={18} height={18} viewBox="0 0 24 24" fill="#181818" aria-hidden="true"><path d="M8 5.5v13l11-6.5z" /></svg>
                 Watch the video
@@ -787,7 +827,7 @@ export default function MobileProductDetails() {
         {videoOpen && product.video && createPortal(
           <div role="dialog" data-fullscreen="" aria-modal="true" aria-label="Product video" data-testid="pdp-video-viewer"
             style={{ position: "fixed", inset: 0, zIndex: 70, background: "#000", display: "flex", flexDirection: "column", justifyContent: "center", padding: "max(64px, env(safe-area-inset-top, 64px)) 12px max(24px, env(safe-area-inset-bottom, 24px))" }}>
-            <button onClick={() => setVideoOpen(false)} aria-label="Close video" style={{ position: "absolute", top: "max(16px, env(safe-area-inset-top, 16px))", left: 16, width: 44, height: 44, border: 0, borderRadius: 22, background: "#fff", color: "#181818", fontSize: 24, cursor: "pointer" }}>×</button>
+            <button onClick={closeProductVideo} aria-label="Close video" title="Close video" style={{ position: "absolute", top: "max(16px, env(safe-area-inset-top, 16px))", left: 16, width: 44, height: 44, border: 0, borderRadius: 22, background: "#fff", color: "#181818", fontSize: 24, cursor: "pointer" }}>×</button>
             <CleanVideoPlayer videoUrl={product.video} title={`${product.name} video`} compact />
           </div>,
           document.body,

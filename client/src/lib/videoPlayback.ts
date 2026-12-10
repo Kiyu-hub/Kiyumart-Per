@@ -57,7 +57,19 @@ export const getPlatformEmbedUrl = (value?: string | null): string | null => {
   if (provider === "tiktok") {
     const match = raw.match(/tiktok\.com\/@[^/]+\/video\/(\d+)/);
     if (match?.[1]) {
-      return `https://www.tiktok.com/embed/v2/${match[1]}`;
+      const options = new URLSearchParams({
+        controls: "1",
+        progress_bar: "1",
+        play_button: "1",
+        volume_control: "1",
+        fullscreen_button: "0",
+        timestamp: "0",
+        music_info: "0",
+        description: "0",
+        rel: "0",
+        native_context_menu: "0",
+      });
+      return `https://www.tiktok.com/player/v1/${match[1]}?${options.toString()}`;
     }
   }
 

@@ -174,7 +174,9 @@ export default function CleanVideoPlayer({
             src={embedUrl}
             title={title}
             className="absolute inset-0 w-full h-full border-0"
-            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+            allow={provider === "tiktok"
+              ? "accelerometer; autoplay; encrypted-media; picture-in-picture; fullscreen"
+              : "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"}
             allowFullScreen
             data-testid="platform-embed-player"
           />
