@@ -3404,6 +3404,7 @@ export default function SellerProducts() {
   const [searchQuery, setSearchQuery] = useState("");
   const { isMobile } = useMobileDevice();
   const { formatPrice } = useLanguage();
+  const { toast } = useToast();
   const [phoneFilter, setPhoneFilter] = useState<"all" | "active" | "hidden" | "low" | "out">("all");
   const [phoneMenuFor, setPhoneMenuFor] = useState<string | null>(null);
   const [phoneDialog, setPhoneDialog] = useState<null | { kind: "edit" | "share" | "cart" | "delete"; id: string }>(null);
@@ -3441,6 +3442,21 @@ export default function SellerProducts() {
     enabled: isAuthenticated && user?.role === "seller",
     retry: 2,
     retryDelay: 1000,
+  });
+  const visibilityMutation = useMutation({
+    mutationFn: async (product: Product) =>
+      apiRequest("PATCH", `/api/products/${product.id}/status`, { isActive: !product.isActive }),
+    onSuccess: (_data, product) => {
+      toast({ title: product.isActive ? "Product hidden from your shop" : "Product shown in your shop" });
+      queryClient.invalidateQueries({ queryKey: ["/api/products"] });
+    },
+    onError: (error: any) => {
+      toast({
+        title: "Couldn't change product visibility",
+        description: error?.message || "Please try again.",
+        variant: "destructive",
+      });
+    },
   });
 
   const { data: tierInfo } = useQuery<{
@@ -3658,6 +3674,14 @@ export default function SellerProducts() {
               </div>
               {menuRow(Edit, "Edit product", "Name, photos, price, sizes, stock", () => openDialog("edit", sheetProduct.id), false, "m-product-edit")}
               {menuRow(Eye, "View as a buyer", "Open the product page", () => { setPhoneMenuFor(null); navigate(`/product/${sheetProduct.id}?from=${encodeURIComponent(location)}`); })}
+              {menuRow(
+                sheetProduct.isActive ? EyeOff : Eye,
+                sheetProduct.isActive ? "Hide from shop" : "Show in shop",
+                sheetProduct.isActive ? "Keep it in your catalog, but stop buyers ordering it" : "Make it available to buyers again",
+                () => { setPhoneMenuFor(null); visibilityMutation.mutate(sheetProduct); },
+                false,
+                "m-product-visibility",
+              )}
               {menuRow(Share2, "Share product link", "For Instagram, TikTok or WhatsApp status", () => openDialog("share", sheetProduct.id))}
               {menuRow(ShoppingCart, "Make a cart link", "A ready cart with this product", () => openDialog("cart", sheetProduct.id))}
               {menuRow(Trash2, "Delete product", "", () => openDialog("delete", sheetProduct.id), true, "m-product-delete")}
@@ -3899,6 +3923,19 @@ export default function SellerProducts() {
                     <Badge variant={product.isActive ? "default" : "secondary"} className="text-[10px]">
                       {product.isActive ? "Active" : "Inactive"}
                     </Badge>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="h-6 gap-1 px-2 text-[10px]"
+                      onClick={() => visibilityMutation.mutate(product)}
+                      disabled={visibilityMutation.isPending}
+                      aria-label={`${product.isActive ? "Hide" : "Show"} ${product.name} ${product.isActive ? "from" : "in"} your shop`}
+                      data-testid={`button-product-visibility-${product.id}`}
+                    >
+                      {product.isActive ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
+                      {product.isActive ? "Hide" : "Show"}
+                    </Button>
 
                     {product.dynamicFields?.homepageFeatured && (
                       <Badge variant="outline" className="text-[10px]">Featured</Badge>

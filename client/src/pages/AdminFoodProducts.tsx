@@ -11,7 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { PageLoadingState } from "@/components/ui/loading-state";
-import { Loader2, Search, Edit, ArrowLeft, EyeOff, UtensilsCrossed } from "lucide-react";
+import { Loader2, Search, Edit, ArrowLeft, Eye, EyeOff, UtensilsCrossed } from "lucide-react";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { apiRequest, fetchApiJson, queryClient } from "@/lib/queryClient";
 import { isFoodVendorStore } from "@/lib/foodVendors";
@@ -57,8 +57,9 @@ function HideProductDialog({ product }: { product: Product }) {
   return (
     <AlertDialog>
       <AlertDialogTrigger asChild>
-        <Button variant="ghost" size="icon" title={product.isActive ? "Hide" : "Unhide"}>
-          <EyeOff className="h-4 w-4" />
+        <Button variant="outline" size="sm" className="gap-1.5" title={product.isActive ? "Hide menu item" : "Show menu item"}>
+          {product.isActive ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+          {product.isActive ? "Hide" : "Show"}
         </Button>
       </AlertDialogTrigger>
       <AlertDialogContent>

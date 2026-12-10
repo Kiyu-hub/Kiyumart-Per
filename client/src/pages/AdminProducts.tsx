@@ -77,8 +77,9 @@ function HideProductDialog({ product }: { product: Product }) {
   return (
     <AlertDialog>
       <AlertDialogTrigger asChild>
-        <Button variant="ghost" size="icon" data-testid={`button-hide-${product.id}`} title={product.isActive ? "Hide product" : "Unhide product"}>
-          <EyeOff className="h-4 w-4" />
+        <Button variant="outline" size="sm" className="gap-1.5" data-testid={`button-hide-${product.id}`} title={product.isActive ? "Hide product" : "Show product"}>
+          {product.isActive ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+          {product.isActive ? "Hide" : "Show"}
         </Button>
       </AlertDialogTrigger>
       <AlertDialogContent>
@@ -330,7 +331,7 @@ export default function AdminProducts() {
                         <span style={{ display: "block", marginTop: 4 }}><StatusBadge tone={stock <= 0 ? "no" : stock <= 5 ? "act" : "wait"}>{stock <= 0 ? "Out of stock" : stock <= 5 ? `${stock} left` : `${stock} in stock`}</StatusBadge></span>
                       </span>
                     </button>
-                    <button type="button" role="switch" aria-checked={pr.isActive} aria-label={`Show ${pr.name} in the shop`} disabled={visibilityMutation.isPending}
+                    <button type="button" role="switch" aria-checked={pr.isActive} aria-label={`${pr.isActive ? "Hide" : "Show"} ${pr.name} in the shop`} disabled={visibilityMutation.isPending}
                       onClick={() => visibilityMutation.mutate(pr)}
                       style={{ width: 50, height: 30, borderRadius: 15, border: "none", padding: 3, background: pr.isActive ? MTEAL : "#D6D6D6", cursor: "pointer", flexShrink: 0 }}>
                       <span style={{ display: "block", width: 24, height: 24, borderRadius: 12, background: "#fff", transform: pr.isActive ? "translateX(20px)" : "none", transition: "transform .15s" }} />

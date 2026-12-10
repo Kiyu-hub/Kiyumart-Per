@@ -7171,26 +7171,36 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.patch("/api/products/:id/status", requireAuth, requireRole("admin", "super_admin"), requirePermission("manage_products"), async (req: AuthRequest, res) => {
-    try {
-      if (typeof req.body?.isActive !== "boolean") {
-        return res.status(400).json({ error: "Product visibility must be a boolean value." });
-      }
-      const product = await storage.getProduct(req.params.id);
-      if (!product) {
-        return res.status(404).json({ error: "Product not found" });
-      }
-      if (req.body.isActive === true && !String(product.deliveryDuration || "").trim()) {
-        return res.status(400).json({ error: "Add an exact delivery duration before showing this product in the shop.", code: "DELIVERY_DURATION_REQUIRED" });
-      }
+  app.patch(
+    "/api/products/:id/status",
+    requireAuth,
+    requireRole("admin", "super_admin", "seller"),
+    requirePermissionIfAdmin("manage_products"),
+    requireRoleFeatureIfRole(["seller"], "products.edit"),
+    async (req: AuthRequest, res) => {
+      try {
+        if (typeof req.body?.isActive !== "boolean") {
+          return res.status(400).json({ error: "Product visibility must be a boolean value." });
+        }
+        const product = await storage.getProduct(req.params.id);
+        if (!product) {
+          return res.status(404).json({ error: "Product not found" });
+        }
+        if (req.user!.role === "seller" && product.sellerId !== req.user!.id) {
+          return res.status(403).json({ error: "Not authorized" });
+        }
+        if (req.body.isActive === true && !String(product.deliveryDuration || "").trim()) {
+          return res.status(400).json({ error: "Add an exact delivery duration before showing this product in the shop.", code: "DELIVERY_DURATION_REQUIRED" });
+        }
 
-      const updated = await storage.updateProduct(req.params.id, { isActive: req.body.isActive });
-      clearProductListCache();
-      res.json(updated);
-    } catch (error: any) {
-      sendApiError(res, error);
-    }
-  });
+        const updated = await storage.updateProduct(req.params.id, { isActive: req.body.isActive });
+        clearProductListCache();
+        res.json(updated);
+      } catch (error: any) {
+        sendApiError(res, error);
+      }
+    },
+  );
 
   app.post("/api/products/:id/generate-slug", requireAuth, requireRole("seller", "admin", "super_admin"), async (req: AuthRequest, res) => {
     try {
