@@ -18,7 +18,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { useToast } from "@/hooks/use-toast";
 import { useSocket } from "@/contexts/NotificationContext";
 import { formatLastSeen, useBatchPresence, usePresence } from "@/hooks/usePresence";
-import { AlertCircle, CheckCircle2, Clock, Loader2, MessageCircle, Paperclip, Phone, RefreshCw, Send, ShieldCheck, User, Video } from "lucide-react";
+import { AlertCircle, CheckCircle2, Clock, FileText, Loader2, MessageCircle, Paperclip, Phone, RefreshCw, Send, ShieldCheck, User, Video } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import VoiceRecorderControls from "@/components/VoiceRecorderControls";
 import { MessageStatusTicks } from "@/components/MessageStatusTicks";
@@ -94,6 +94,59 @@ function normalizeSupportStatus(status?: string | null): "open" | "assigned" | "
 const SUPPORT_ATTACHMENT_PREFIX = "__SUPPORT_ATTACHMENT__:";
 const MAX_ATTACHMENT_MB = Number((import.meta.env as any).VITE_SUPPORT_ATTACHMENT_MAX_MB || 5);
 const MAX_ATTACHMENT_SIZE = MAX_ATTACHMENT_MB * 1024 * 1024;
+const SUPPORT_ATTACHMENT_ACCEPT = [
+  "image/*",
+  "video/*",
+  "audio/*",
+  "application/pdf",
+  "application/msword",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "application/vnd.ms-excel",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  "application/vnd.ms-powerpoint",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  "application/vnd.oasis.opendocument.text",
+  "application/vnd.oasis.opendocument.spreadsheet",
+  "application/vnd.oasis.opendocument.presentation",
+  "text/plain",
+  "text/csv",
+  "application/rtf",
+  "text/rtf",
+  ".pdf",
+  ".doc",
+  ".docx",
+  ".xls",
+  ".xlsx",
+  ".ppt",
+  ".pptx",
+  ".odt",
+  ".ods",
+  ".odp",
+  ".txt",
+  ".csv",
+  ".rtf",
+].join(",");
+const SUPPORT_DOCUMENT_MIME_BY_EXTENSION: Record<string, string> = {
+  ".pdf": "application/pdf",
+  ".doc": "application/msword",
+  ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  ".xls": "application/vnd.ms-excel",
+  ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  ".ppt": "application/vnd.ms-powerpoint",
+  ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  ".odt": "application/vnd.oasis.opendocument.text",
+  ".ods": "application/vnd.oasis.opendocument.spreadsheet",
+  ".odp": "application/vnd.oasis.opendocument.presentation",
+  ".txt": "text/plain",
+  ".csv": "text/csv",
+  ".rtf": "application/rtf",
+};
+const SUPPORT_IMAGE_MIME_BY_EXTENSION: Record<string, string> = {
+  ".avif": "image/avif",
+  ".bmp": "image/bmp",
+  ".heic": "image/heic",
+  ".heif": "image/heif",
+};
 
 function buildAttachmentMessage(attachment: SupportAttachment): string {
   return `${SUPPORT_ATTACHMENT_PREFIX}${encodeURIComponent(JSON.stringify(attachment))}`;
@@ -109,6 +162,68 @@ function parseAttachmentMessage(rawMessage: string): SupportAttachment | null {
   } catch {
     return null;
   }
+}
+
+function formatSupportAttachmentSize(size: number): string {
+  if (!Number.isFinite(size) || size <= 0) return "";
+  if (size < 1024) return `${size} B`;
+  if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`;
+  return `${(size / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function SupportAttachmentContent({ attachment, mine }: { attachment: SupportAttachment; mine: boolean }) {
+  if (attachment.kind === "image") {
+    return (
+      <a href={attachment.url} target="_blank" rel="noreferrer" aria-label={`Open ${attachment.name}`}>
+        <img
+          src={attachment.url}
+          alt={attachment.name}
+          style={{ maxWidth: "100%", maxHeight: 260, borderRadius: 10, display: "block", objectFit: "cover" }}
+        />
+      </a>
+    );
+  }
+
+  if (attachment.kind === "video") {
+    return <video src={attachment.url} controls preload="metadata" style={{ maxWidth: "100%", maxHeight: 260, borderRadius: 10 }} />;
+  }
+
+  if (attachment.kind === "audio") {
+    return <audio src={attachment.url} controls preload="metadata" style={{ width: 260, maxWidth: "100%", display: "block" }} />;
+  }
+
+  const formattedSize = formatSupportAttachmentSize(attachment.size);
+
+  return (
+    <a
+      href={attachment.url}
+      target="_blank"
+      rel="noreferrer"
+      style={{
+        display: "flex",
+        alignItems: "center",
+        gap: 10,
+        maxWidth: "100%",
+        padding: 10,
+        borderRadius: 10,
+        background: mine ? "rgba(255,255,255,0.12)" : "rgba(0,0,0,0.06)",
+        color: "inherit",
+        textDecoration: "none",
+      }}
+    >
+      <FileText size={22} aria-hidden="true" />
+      <span style={{ minWidth: 0 }}>
+        <span style={{ display: "block", overflowWrap: "anywhere", fontSize: 13, fontWeight: 600 }}>
+          {attachment.name}
+        </span>
+        {formattedSize && (
+          <span style={{ display: "block", marginTop: 2, fontSize: 11, opacity: 0.75 }}>
+            {formattedSize}
+          </span>
+        )}
+      </span>
+    </a>
+  );
 }
 
 function isSystemIdentityText(value?: string | null): boolean {
@@ -601,20 +716,33 @@ export default function CustomerSupport() {
     const primaryEndpoint = "/api/upload/support-media";
     let kind: SupportAttachment["kind"] = "file";
     let legacyEndpoint = "";
+    const extension = file.name.toLowerCase().match(/\.[^.]+$/)?.[0] || "";
+    const reportedMime = file.type.toLowerCase().split(";")[0].trim();
+    const mimeType =
+      !reportedMime || reportedMime === "application/octet-stream"
+        ? SUPPORT_DOCUMENT_MIME_BY_EXTENSION[extension]
+          || SUPPORT_IMAGE_MIME_BY_EXTENSION[extension]
+          || reportedMime
+        : reportedMime;
+    const uploadFile = mimeType && mimeType !== file.type
+      ? new File([file], file.name, { type: mimeType, lastModified: file.lastModified })
+      : file;
 
-    if (file.type.startsWith("image/")) {
+    if (mimeType.startsWith("image/")) {
       kind = "image";
       legacyEndpoint = "/api/upload/image";
-    } else if (file.type.startsWith("video/")) {
+    } else if (mimeType.startsWith("video/")) {
       kind = "video";
       legacyEndpoint = "/api/upload/video";
-    } else if (file.type.startsWith("audio/")) {
+    } else if (mimeType.startsWith("audio/")) {
       kind = "audio";
       legacyEndpoint = "/api/upload/audio";
+    } else if (Object.values(SUPPORT_DOCUMENT_MIME_BY_EXTENSION).includes(mimeType) || mimeType === "text/rtf") {
+      kind = "file";
     } else {
       toast({
         title: "Unsupported file",
-        description: "Only image, video, or audio files are supported.",
+        description: "Choose an image, video, audio recording, or supported document.",
         variant: "destructive",
       });
       return;
@@ -657,7 +785,7 @@ export default function CustomerSupport() {
         let res: Response;
         try {
           const formData = new FormData();
-          formData.append("file", file);
+          formData.append("file", uploadFile);
           res = await fetch(url, {
             method: "POST",
             body: formData,
@@ -1225,13 +1353,13 @@ export default function CustomerSupport() {
             </div>}
             footer={canWrite ? (
               <>
-                <input ref={attachmentInputRef} type="file" accept="image/*,video/*,audio/*" onChange={handleAttachmentPick} style={{ display: "none" }} />
+                <input ref={attachmentInputRef} type="file" accept={SUPPORT_ATTACHMENT_ACCEPT} onChange={handleAttachmentPick} style={{ display: "none" }} />
                 <ChatComposer value={message} onChange={typing} onSend={handleSendMessage} sending={sendMessageMutation.isPending || uploadingAttachment}
-                  left={<button type="button" aria-label="Attach a photo, video or audio" onClick={() => attachmentInputRef.current?.click()} disabled={uploadingAttachment}
+                  left={<button type="button" aria-label="Attach a file" onClick={() => attachmentInputRef.current?.click()} disabled={uploadingAttachment}
                     style={{ width: 40, height: 44, border: "none", background: "transparent", color: p.soft, display: "grid", placeItems: "center", cursor: "pointer", flexShrink: 0 }}>
                     {uploadingAttachment ? <Spinner /> : <Ico d={MI.paperclip} size={22} color={p.soft} />}
                   </button>}
-                  whenEmpty={<VoiceRecorderControls onSendAudio={handleSendAudio} disabled={uploadingAttachment || sendMessageMutation.isPending} />} />
+                  whenEmpty={<VoiceRecorderControls onSendAudio={handleSendAudio} disabled={uploadingAttachment || sendMessageMutation.isPending} isSending={uploadingAttachment || sendMessageMutation.isPending} />} />
               </>
             ) : <div style={{ textAlign: "center", fontSize: 13, color: p.soft, padding: "6px 0" }}>{st === "resolved" ? "This ticket is resolved." : "Decide the appeal from Actions."}</div>}>
             {messagesLoading ? <Spinner /> : messages.length === 0 ? <Muted>No messages yet</Muted>
@@ -1243,12 +1371,7 @@ export default function CustomerSupport() {
                   <ChatBubble key={msg.id} mine={mine} name={sanitizeSupportDisplayName(msg.senderDisplayName || msg.senderName, "Our Support Team")} when={shortDate(msg.createdAt)}
                     ticks={mine ? <MessageStatusTicks status={msg.pending ? "sent" : msg.isRead || replied ? "read" : "delivered"} variant="primary" /> : undefined}>
                     {attachment ? (
-                      <>
-                        {attachment.kind === "image" && <img src={attachment.url} alt={attachment.name} style={{ maxWidth: "100%", maxHeight: 240, borderRadius: 10, display: "block" }} />}
-                        {attachment.kind === "video" && <video src={attachment.url} controls style={{ maxWidth: "100%", maxHeight: 260, borderRadius: 10 }} />}
-                        {attachment.kind === "audio" && <audio src={attachment.url} controls style={{ width: 230, maxWidth: "100%" }} />}
-                        <a href={attachment.url} target="_blank" rel="noreferrer" style={{ display: "block", fontSize: 12, color: "inherit", textDecoration: "underline", marginTop: 4 }}>{attachment.name}</a>
-                      </>
+                      <SupportAttachmentContent attachment={attachment} mine={mine} />
                     ) : <span style={{ whiteSpace: "pre-wrap" }}>{msg.message}</span>}
                   </ChatBubble>
                 );
@@ -1354,7 +1477,7 @@ export default function CustomerSupport() {
         }
         footer={canReply ? (
           <>
-            <input ref={attachmentInputRef} type="file" accept="image/*,video/*,audio/*" onChange={handleAttachmentPick} style={{ display: "none" }} />
+            <input ref={attachmentInputRef} type="file" accept={SUPPORT_ATTACHMENT_ACCEPT} onChange={handleAttachmentPick} style={{ display: "none" }} />
             <ChatComposer
               value={message}
               onChange={(next) => {
@@ -1380,16 +1503,17 @@ export default function CustomerSupport() {
               onSend={handleSendMessage}
               sending={sendMessageMutation.isPending || uploadingAttachment}
               left={
-                <button type="button" aria-label="Attach media" onClick={() => attachmentInputRef.current?.click()} disabled={uploadingAttachment}
+                <button type="button" aria-label="Attach a file" onClick={() => attachmentInputRef.current?.click()} disabled={uploadingAttachment}
                   style={{ width: 40, height: 44, border: "none", background: "transparent", color: sellerPalette().soft, display: "grid", placeItems: "center", cursor: "pointer", flexShrink: 0 }}>
                   <Ico d={MI.paperclip} size={21} color={sellerPalette().soft} />
                 </button>
               }
               whenEmpty={
-                <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                  <span style={{ fontSize: 12, color: sellerPalette().soft, whiteSpace: "nowrap" }}>Voice note</span>
-                  <VoiceRecorderControls onSendAudio={handleSendAudio} disabled={uploadingAttachment || sendMessageMutation.isPending} />
-                </div>
+                <VoiceRecorderControls
+                  onSendAudio={handleSendAudio}
+                  disabled={uploadingAttachment || sendMessageMutation.isPending}
+                  isSending={uploadingAttachment || sendMessageMutation.isPending}
+                />
               }
             />
           </>
@@ -1416,12 +1540,7 @@ export default function CustomerSupport() {
               ticks={mine ? <MessageStatusTicks status={msg.pending ? "sent" : msg.isRead || replied ? "read" : "delivered"} variant="primary" /> : undefined}
             >
               {attachment ? (
-                <>
-                  {attachment.kind === "image" && <img src={attachment.url} alt={attachment.name} style={{ maxWidth: "100%", maxHeight: 240, borderRadius: 10, display: "block" }} />}
-                  {attachment.kind === "video" && <video src={attachment.url} controls style={{ maxWidth: "100%", maxHeight: 260, borderRadius: 10 }} />}
-                  {attachment.kind === "audio" && <audio src={attachment.url} controls style={{ width: 230, maxWidth: "100%" }} />}
-                  <a href={attachment.url} target="_blank" rel="noreferrer" style={{ display: "block", maxWidth: "100%", overflowWrap: "anywhere", fontSize: 12, color: "inherit", textDecoration: "underline", marginTop: 4 }}>{attachment.name}</a>
-                </>
+                <SupportAttachmentContent attachment={attachment} mine={mine} />
               ) : <span style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{msg.message}</span>}
             </ChatBubble>
           );
@@ -1700,7 +1819,7 @@ export default function CustomerSupport() {
                               if (!attachment) return conv.lastMessage;
                               if (attachment.kind === "image") return "Image attachment";
                               if (attachment.kind === "video") return "Video attachment";
-                              if (attachment.kind === "audio") return "Voice note";
+                              if (attachment.kind === "audio") return "Audio message";
                               return "File attachment";
                             })()}
                           </p>
@@ -1986,33 +2105,7 @@ export default function CustomerSupport() {
                                    <span className="text-xs font-medium">{msg.senderDisplayName || msg.senderName || "Unknown"}</span>
                                  </div>
                                 {attachment ? (
-                                  <div className="space-y-2">
-                                    {attachment.kind === "image" && (
-                                      <img
-                                        src={attachment.url}
-                                        alt={attachment.name}
-                                        className="max-h-56 rounded-md border object-cover"
-                                      />
-                                    )}
-                                    {attachment.kind === "video" && (
-                                      <video
-                                        src={attachment.url}
-                                        controls
-                                        className="max-h-64 rounded-md border"
-                                      />
-                                    )}
-                                    {attachment.kind === "audio" && (
-                                      <audio src={attachment.url} controls className="w-full max-w-xs" />
-                                    )}
-                                    <a
-                                      href={attachment.url}
-                                      target="_blank"
-                                      rel="noreferrer"
-                                      className={`text-xs underline ${isMe ? "text-white/90" : "text-primary"}`}
-                                    >
-                                      {attachment.name}
-                                    </a>
-                                  </div>
+                                  <SupportAttachmentContent attachment={attachment} mine={isMe} />
                                 ) : (
                                   <p className="text-sm whitespace-pre-wrap">{msg.message}</p>
                                 )}
@@ -2047,7 +2140,7 @@ export default function CustomerSupport() {
                       <input
                         ref={attachmentInputRef}
                         type="file"
-                        accept="image/*,video/*,audio/*"
+                        accept={SUPPORT_ATTACHMENT_ACCEPT}
                         onChange={handleAttachmentPick}
                         className="hidden"
                       />
@@ -2057,7 +2150,7 @@ export default function CustomerSupport() {
                         size="icon"
                         onClick={() => attachmentInputRef.current?.click()}
                         disabled={uploadingAttachment || sendMessageMutation.isPending}
-                        title="Upload media"
+                        title="Attach a file"
                       >
                         {uploadingAttachment ? <Loader2 className="h-4 w-4 animate-spin" /> : <Paperclip className="h-4 w-4" />}
                       </Button>
@@ -2114,13 +2207,11 @@ export default function CustomerSupport() {
                         <VoiceRecorderControls
                           onSendAudio={handleSendAudio}
                           disabled={uploadingAttachment || sendMessageMutation.isPending}
+                          isSending={uploadingAttachment || sendMessageMutation.isPending}
                         />
                       )}
                       {uploadingAttachment && (
                         <span className="text-xs text-muted-foreground whitespace-nowrap">Uploading...</span>
-                      )}
-                      {!message.trim() && (
-                        <span className="text-xs text-muted-foreground whitespace-nowrap">Tap mic to record</span>
                       )}
                     </div>
                   )}

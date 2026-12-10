@@ -463,7 +463,6 @@ export default function PaymentSuccess() {
                   const qrCodeDataUrl = await svgElementToPngDataUrl(qrSvg);
                   const blob = await generateBrandedReceiptPdf({
                     brandColor: primaryColor || "#009688",
-                    brandName: platformName || "KiyuMart",
                     logoUrl: logo || logoLight,
                     fallbackLogoUrl: logoLight,
                     qrCodeDataUrl,

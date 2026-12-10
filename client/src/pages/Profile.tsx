@@ -647,11 +647,9 @@ export default function Profile() {
                         View and track your recent orders
                       </CardDescription>
                     </div>
-                    {user?.role === "buyer" && (
-                      <Button variant="outline" size="sm" onClick={() => navigate("/profile/receipts")} data-testid="button-profile-receipts">
-                        Receipts
-                      </Button>
-                    )}
+                    <Button variant="outline" size="sm" onClick={() => navigate("/profile/receipts")} data-testid="button-profile-receipts">
+                      Receipts
+                    </Button>
                   </div>
                 </CardHeader>
                 <CardContent>

@@ -10,9 +10,7 @@
 export interface PdfReceiptInput {
   /** Brand color in hex, e.g. "#16a34a". Falls back to teal. */
   brandColor: string;
-  /** Heading shown inside the header band. */
-  brandName: string;
-  /** Optional logo URL (PNG/JPG). Stays optional — falls back to text. */
+  /** Logo shown inside the header band. */
   logoUrl?: string | null;
   /** Local brand logo used if the configured logo cannot be loaded. */
   fallbackLogoUrl?: string | null;
@@ -131,15 +129,10 @@ export async function generateBrandedReceiptPdf(input: PdfReceiptInput): Promise
       logoLoaded = true;
       break;
     } catch {
-      // Try the fallback logo before using the brand name.
+      // Try the fallback logo before failing receipt generation.
     }
   }
-  if (!logoLoaded) {
-    doc.setTextColor(255, 255, 255);
-    doc.setFontSize(14);
-    doc.setFont("helvetica", "bold");
-    doc.text(input.brandName || "Order Receipt", W / 2, 16, { align: "center" });
-  }
+  if (!logoLoaded) throw new Error("The receipt logo could not be loaded.");
   if (input.qrCodeDataUrl) {
     doc.setFillColor(255, 255, 255);
     doc.roundedRect(W - 27, 2, 25, 24, 1, 1, "F");

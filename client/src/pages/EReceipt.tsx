@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useParams } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, CheckCircle, Download } from "lucide-react";
@@ -93,6 +93,24 @@ type ReceiptPayload = {
   completion?: { isCompleted: boolean; completedAt?: string | null };
   busDeliveryWorkflow?: { stage?: string | null; proofSubmitted?: boolean } | null;
 };
+
+function AutoDownloadReceipt({
+  enabled,
+  onDownload,
+}: {
+  enabled: boolean;
+  onDownload: () => void;
+}) {
+  const startedRef = useRef(false);
+
+  useEffect(() => {
+    if (!enabled || startedRef.current) return;
+    startedRef.current = true;
+    onDownload();
+  }, [enabled, onDownload]);
+
+  return null;
+}
 
 export default function EReceipt() {
   const { id } = useParams();
@@ -253,7 +271,6 @@ export default function EReceipt() {
       // but pulling brand info from platform_settings instead of the store.
       const blob = await generateBrandedReceiptPdf({
         brandColor: platform.primaryColor || "#009688",
-        brandName: platform.platformName || "KiyuMart",
         logoUrl: platform.logoLight || platform.logo || platform.favicon || logoLight,
         fallbackLogoUrl: logoLight,
         qrCodeDataUrl,
@@ -340,9 +357,14 @@ export default function EReceipt() {
   const paymentText = isPaid ? "Paid" : PAYMENT_WORDS[paidKey] || paidKey.charAt(0).toUpperCase() + paidKey.slice(1);
   const provider = data.transaction?.provider ? data.transaction.provider.charAt(0).toUpperCase() + data.transaction.provider.slice(1) : "Not recorded";
   const busStage = data.busDeliveryWorkflow?.stage;
+  const receiptQrUrl = `${window.location.origin}/orders/${encodeURIComponent(data.order.id)}/receipt?download=1`;
 
   const body = (
         <div className="space-y-6">
+          <AutoDownloadReceipt
+            enabled={new URLSearchParams(window.location.search).get("download") === "1"}
+            onDownload={() => void exportPdf()}
+          />
           <Card className="overflow-hidden">
             <div className="flex items-center justify-between gap-4 border-b bg-primary/5 p-5">
               <div className="flex min-w-0 items-center gap-3">
@@ -363,7 +385,7 @@ export default function EReceipt() {
                 <p className={`mt-1 text-sm font-medium ${orderStatusTone}`}>{orderStatusText}</p>
               </div>
               <div ref={qrCodeRef} className="inline-block p-4 bg-white rounded-lg">
-                <QRCode value={`RECEIPT:${data.receipt.receiptNumber}|ORDER:${data.order.id}`} size={200} level="H" data-testid="qr-code-receipt" />
+                <QRCode value={receiptQrUrl} size={200} level="H" data-testid="qr-code-receipt" />
               </div>
             </div>
           </Card>

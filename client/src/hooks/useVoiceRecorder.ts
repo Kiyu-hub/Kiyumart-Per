@@ -88,6 +88,7 @@ export function useVoiceRecorder({ onRecordingReady }: UseVoiceRecorderOptions) 
       recorder.onstop = () => {
         const finalize = async () => {
           try {
+            setIsProcessing(true);
             clearTimer();
             setIsRecording(false);
             setIsPaused(false);
@@ -105,7 +106,6 @@ export function useVoiceRecorder({ onRecordingReady }: UseVoiceRecorderOptions) 
             const file = new File([blob], `voice-note-${Date.now()}.${extension}`, {
               type: blob.type || mimeType,
             });
-            setIsProcessing(true);
             await onRecordingReady(file);
           } catch (err: any) {
             setError(err?.message || "Failed to process recording");

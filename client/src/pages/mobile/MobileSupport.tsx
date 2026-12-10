@@ -21,6 +21,21 @@ interface Props {
 }
 
 const isClosed = (s: string) => ["resolved", "closed"].includes(String(s || "").toLowerCase());
+function ticketMessagePreview(message?: string | null) {
+  if (!message?.startsWith("__SUPPORT_ATTACHMENT__:")) return message;
+  try {
+    const raw = message.slice("__SUPPORT_ATTACHMENT__:".length);
+    const attachment = JSON.parse(decodeURIComponent(raw));
+    if (attachment.kind === "image") return "Photo";
+    if (attachment.kind === "video") return "Video";
+    if (attachment.kind === "audio") return "Audio message";
+    if (attachment.kind === "file") return attachment.name ? `Document · ${attachment.name}` : "Document";
+  } catch {
+    return "Attachment";
+  }
+  return "Attachment";
+}
+
 const when = (v?: string) => {
   if (!v) return "";
   const d = new Date(v);
@@ -63,7 +78,7 @@ export function MobileSupport({ conversations, isLoading, hasOpenTicket, isCreat
           <div style={{ padding: "18px 20px 0" }}>
             <div style={{ padding: 18, border: `1px solid ${c.line}`, borderRadius: 18, background: c.fieldRO }}>
               <div style={{ fontSize: 18, fontWeight: 700 }}>Tell us how we can help</div>
-              <div style={{ marginTop: 5, fontSize: 14, color: c.soft, lineHeight: 1.5 }}>Share the details and our team will reply in your support inbox. Photos can be added after the ticket is created.</div>
+              <div style={{ marginTop: 5, fontSize: 14, color: c.soft, lineHeight: 1.5 }}>Share the details and our team will reply in your support inbox. Photos and documents can be attached after the ticket is created.</div>
             </div>
           </div>
           <div style={{ display: "flex", flexDirection: "column", gap: 18, padding: "22px 20px 0" }}>
@@ -121,7 +136,7 @@ export function MobileSupport({ conversations, isLoading, hasOpenTicket, isCreat
                     </span>
                     <span style={{ flex: 1, minWidth: 0 }}>
                       <span style={{ display: "block", fontSize: 16, fontWeight: t.unreadCount ? 700 : 600, lineHeight: 1.4, overflowWrap: "anywhere" }}>{t.subject || "Support request"}</span>
-                      {t.lastMessage && <span style={{ display: "-webkit-box", fontSize: 14, color: c.soft, marginTop: 6, lineHeight: 1.45, WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden", overflowWrap: "anywhere" }}>{t.lastMessage.startsWith("__SUPPORT_ATTACHMENT__:") ? "Photo attachment" : t.lastMessage}</span>}
+                      {t.lastMessage && <span style={{ display: "-webkit-box", fontSize: 14, color: c.soft, marginTop: 6, lineHeight: 1.45, WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden", overflowWrap: "anywhere" }}>{ticketMessagePreview(t.lastMessage)}</span>}
                       <span style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 8, marginTop: 10 }}>
                         <span style={{ fontSize: 12, fontWeight: 700, color: closed ? c.soft : c.link }}>{closed ? "Resolved" : "Open"}</span>
                         {!!t.unreadCount && <span style={{ fontSize: 12, fontWeight: 700, color: c.link }}>{t.unreadCount} new</span>}

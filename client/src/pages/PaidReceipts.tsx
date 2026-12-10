@@ -14,11 +14,11 @@ import { useAuth } from "@/lib/auth";
 import { displayOrderNumber } from "@/lib/orderNumber";
 
 interface ReceiptOrder {
-  id: string;
+  orderId: string;
   orderNumber?: string | null;
   paymentStatus?: string | null;
   createdAt?: string | null;
-  totalAmount?: string | number | null;
+  total?: string | number | null;
 }
 
 const isPaid = (order: ReceiptOrder) =>
@@ -42,24 +42,24 @@ export default function PaidReceipts() {
   const isDark = useSubpageDark();
   const colors = subpageColors(isDark);
 
-  const { data: orders = [], isLoading, isError, error, refetch } = useQuery<ReceiptOrder[]>({
-    queryKey: ["/api/orders", "buyer-orders"],
+  const { data: receipts = [], isLoading, isError, error, refetch } = useQuery<ReceiptOrder[]>({
+    queryKey: ["/api/receipts", "paid-receipts"],
     queryFn: async () => {
-      const response = await fetch("/api/orders?context=buyer", { credentials: "include" });
+      const response = await fetch("/api/receipts?limit=200", { credentials: "include" });
       if (!response.ok) throw new Error("Failed to load paid receipts");
       return response.json();
     },
-    enabled: user?.role === "buyer",
+    enabled: Boolean(user),
   });
 
-  const receipts = useMemo(
+  const paidReceipts = useMemo(
     () =>
-      orders
+      receipts
         .filter(isPaid)
         .sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()),
-    [orders],
+    [receipts],
   );
-  const loading = authLoading || (user?.role === "buyer" && isLoading);
+  const loading = authLoading || (Boolean(user) && isLoading);
 
   const openReceipt = (orderId: string) =>
     navigate(`/orders/${encodeURIComponent(orderId)}/receipt`);
@@ -103,26 +103,24 @@ export default function PaidReceipts() {
             <p className="py-12 text-center text-sm" style={{ color: colors.soft }}>Loading receipts...</p>
           ) : !user ? (
             signInContent
-          ) : user.role !== "buyer" ? (
-            <p className="py-12 text-center text-sm" style={{ color: colors.soft }}>Receipts are available to buyers.</p>
           ) : isError ? (
             errorContent
-          ) : receipts.length === 0 ? (
+          ) : paidReceipts.length === 0 ? (
             emptyContent
           ) : (
             <div>
-              {receipts.map((order, index) => {
-                const amount = Number(order.totalAmount);
+              {paidReceipts.map((order, index) => {
+                const amount = Number(order.total);
                 return (
                   <button
-                    key={order.id}
+                    key={order.orderId}
                     type="button"
-                    onClick={() => openReceipt(order.id)}
-                    data-testid={`button-paid-receipt-${order.id}`}
+                    onClick={() => openReceipt(order.orderId)}
+                    data-testid={`button-paid-receipt-${order.orderId}`}
                     className="flex w-full items-center gap-3 border-0 bg-transparent py-4 text-left"
                     style={{
                       color: colors.ink,
-                      borderBottom: index === receipts.length - 1 ? "none" : `1px solid ${colors.line}`,
+                      borderBottom: index === paidReceipts.length - 1 ? "none" : `1px solid ${colors.line}`,
                     }}
                   >
                     <FileText size={21} strokeWidth={1.8} color={colors.link} aria-hidden="true" />
@@ -171,18 +169,16 @@ export default function PaidReceipts() {
                 <p className="py-12 text-center text-sm text-muted-foreground">Loading receipts...</p>
               ) : !user ? (
                 signInContent
-              ) : user.role !== "buyer" ? (
-                <p className="py-12 text-center text-sm text-muted-foreground">Receipts are available to buyers.</p>
               ) : isError ? (
                 errorContent
-              ) : receipts.length === 0 ? (
+              ) : paidReceipts.length === 0 ? (
                 emptyContent
               ) : (
                 <div className="divide-y">
-                  {receipts.map((order) => {
-                    const amount = Number(order.totalAmount);
+                  {paidReceipts.map((order) => {
+                    const amount = Number(order.total);
                     return (
-                      <div key={order.id} className="flex items-center gap-4 py-4">
+                      <div key={order.orderId} className="flex items-center gap-4 py-4">
                         <FileText className="h-5 w-5 shrink-0 text-primary" aria-hidden="true" />
                         <div className="min-w-0 flex-1">
                           <p className="truncate font-medium">Order #{displayOrderNumber(order)}</p>
@@ -195,7 +191,7 @@ export default function PaidReceipts() {
                             {formatPrice(amount)}
                           </span>
                         )}
-                        <Button variant="outline" size="sm" onClick={() => openReceipt(order.id)}>
+                        <Button variant="outline" size="sm" onClick={() => openReceipt(order.orderId)}>
                           Open receipt
                         </Button>
                       </div>

@@ -18,10 +18,7 @@ export default function MessageAttachmentContent({ message, className = "" }: Me
 
   if (attachment.kind === "audio") {
     return (
-      <div className="space-y-2">
-        <audio src={attachment.url} controls className="w-full max-w-xs" />
-        <p className="text-xs opacity-80">{attachment.name}</p>
-      </div>
+      <audio src={attachment.url} controls preload="metadata" className="w-full max-w-xs" />
     );
   }
 

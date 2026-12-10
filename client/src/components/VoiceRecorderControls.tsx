@@ -1,10 +1,11 @@
 import { Button } from "@/components/ui/button";
 import { useVoiceRecorder } from "@/hooks/useVoiceRecorder";
-import { Mic, Pause, Play, Send, Trash2 } from "lucide-react";
+import { Loader2, Mic, Pause, Play, Send, Trash2 } from "lucide-react";
 
 interface VoiceRecorderControlsProps {
   onSendAudio: (file: File) => Promise<void> | void;
   disabled?: boolean;
+  isSending?: boolean;
 }
 
 function formatDuration(totalSec: number): string {
@@ -15,10 +16,22 @@ function formatDuration(totalSec: number): string {
   return `${mins}:${secs}`;
 }
 
-export default function VoiceRecorderControls({ onSendAudio, disabled = false }: VoiceRecorderControlsProps) {
+export default function VoiceRecorderControls({
+  onSendAudio,
+  disabled = false,
+  isSending = false,
+}: VoiceRecorderControlsProps) {
   const recorder = useVoiceRecorder({ onRecordingReady: onSendAudio });
 
   if (!recorder.isRecording) {
+    if (recorder.isProcessing || isSending) {
+      return (
+        <Button type="button" size="icon" variant="outline" disabled aria-label="Sending message">
+          <Loader2 className="h-4 w-4 animate-spin" />
+        </Button>
+      );
+    }
+
     return (
       <div className="flex items-center gap-2">
         <Button

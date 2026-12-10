@@ -174,6 +174,16 @@ export function WebRTCCallDialog({
     return () => window.clearInterval(id);
   }, [hasAnyRemote]);
 
+  const remoteAudioPlayers = isGroup
+    ? remoteParticipants
+        .filter((participant) => participant.stream)
+        .map((participant) => (
+          <RemoteAudioPlayer key={participant.userId} stream={participant.stream!} />
+        ))
+    : remoteStream
+      ? <RemoteAudioPlayer stream={remoteStream} />
+      : null;
+
   const toggleMute = useCallback(() => {
     if (!localStream) return;
     localStream.getAudioTracks().forEach((t) => {
@@ -270,27 +280,32 @@ export function WebRTCCallDialog({
   // ─── Active call — minimized to floating PiP ──────────────────────────────
   if (minimized) {
     return (
-      <button
-        type="button"
-        onClick={() => setMinimized(false)}
-        className="fixed bottom-24 right-4 z-[9999] flex items-center gap-2 rounded-full bg-green-500 px-3 py-2 text-white shadow-lg active:scale-95 transition-transform"
-        data-testid="call-restore"
-      >
-        <Phone className="h-4 w-4 animate-pulse" />
-        <span className="text-xs font-medium">
-          {remoteStream ? formatDuration(callDuration) : "Connecting…"}
-        </span>
-      </button>
+      <>
+        {remoteAudioPlayers}
+        <button
+          type="button"
+          onClick={() => setMinimized(false)}
+          className="fixed bottom-24 right-4 z-[9999] flex items-center gap-2 rounded-full bg-green-500 px-3 py-2 text-white shadow-lg active:scale-95 transition-transform"
+          data-testid="call-restore"
+        >
+          <Phone className="h-4 w-4 animate-pulse" />
+          <span className="text-xs font-medium">
+            {remoteStream ? formatDuration(callDuration) : "Connecting…"}
+          </span>
+        </button>
+      </>
     );
   }
 
   // ─── Active call screen ───────────────────────────────────────────────────
   return (
-    <div
-      className="fixed inset-0 z-[9999] flex flex-col bg-black text-white"
-      style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
-      data-testid="call-screen"
-    >
+    <>
+      {remoteAudioPlayers}
+      <div
+        className="fixed inset-0 z-[9999] flex flex-col bg-black text-white"
+        style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
+        data-testid="call-screen"
+      >
       {/* ── Remote video / status ──────────────────────────────────────── */}
       <div className="flex-1 relative overflow-hidden">
         {isGroup ? (
@@ -305,6 +320,7 @@ export function WebRTCCallDialog({
             ref={setRemoteVideo}
             autoPlay
             playsInline
+            muted
             className="absolute inset-0 w-full h-full object-cover"
           />
         ) : (
@@ -445,7 +461,8 @@ export function WebRTCCallDialog({
           onClose={() => setShowBackgroundSheet(false)}
         />
       )}
-    </div>
+      </div>
+    </>
   );
 }
 
@@ -589,6 +606,50 @@ function BackgroundSheet({
   );
 }
 
+function RemoteAudioPlayer({ stream }: { stream: MediaStream }) {
+  const audioRef = useRef<HTMLAudioElement>(null);
+  const [playbackBlocked, setPlaybackBlocked] = useState(false);
+
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    audio.srcObject = stream;
+    void audio.play()
+      .then(() => setPlaybackBlocked(false))
+      .catch(() => setPlaybackBlocked(true));
+
+    return () => {
+      audio.pause();
+      audio.srcObject = null;
+    };
+  }, [stream]);
+
+  const enableAudio = () => {
+    const play = audioRef.current?.play();
+    if (play) {
+      void play
+        .then(() => setPlaybackBlocked(false))
+        .catch(() => setPlaybackBlocked(true));
+    }
+  };
+
+  return (
+    <>
+      <audio ref={audioRef} autoPlay playsInline aria-hidden="true" className="hidden" />
+      {playbackBlocked && (
+        <button
+          type="button"
+          onClick={enableAudio}
+          className="fixed bottom-28 left-1/2 z-[10000] -translate-x-1/2 rounded-full bg-white px-4 py-2 text-sm font-semibold text-black shadow-lg"
+          data-testid="call-enable-audio"
+        >
+          Tap to enable call audio
+        </button>
+      )}
+    </>
+  );
+}
+
 /**
  * Single remote-participant tile — handles its own video/srcObject wiring and
  * fades a name chip across the bottom.
@@ -614,6 +675,7 @@ function ParticipantTile({
           ref={videoRef}
           autoPlay
           playsInline
+          muted
           className="absolute inset-0 w-full h-full object-cover"
         />
       ) : (
