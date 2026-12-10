@@ -1,9 +1,8 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import { displayOrderNumber } from "@/lib/orderNumber";
 import { useParams } from "wouter";
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { fetchApiJson } from "@/lib/queryClient";
-import { apiRequest } from "@/lib/queryClient";
+import { fetchApiJson, fetchSameOriginJson } from "@/lib/queryClient";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -13,6 +12,13 @@ import { useToast } from "@/hooks/use-toast";
 import { usePlatformSettings } from "@/hooks/usePlatformSettings";
 import logoLight from "@assets/kiyumart_logo_light.png";
 import { loadImageAsPngDataUrl } from "@/lib/pdfReceipt";
+import { useMobileDevice } from "@/hooks/useMobileDevice";
+import { useSubpageDark } from "@/components/mobile/MobileSubpage";
+import GuestMobileCheckout, { type GuestMomoSession, type GuestPaymentPrepared } from "@/pages/mobile/GuestMobileCheckout";
+import type { CheckoutShopGroup } from "@/pages/mobile/MobileCheckout";
+import { computeExactProcessingFee, resolveProcessingFeePercent } from "@/lib/cartTotals";
+import type { SavedMobileDelivery } from "@/lib/deliveryLocation";
+import type { MomoProvider } from "@/components/mobile/MobilePayScreens";
 
 interface CartLinkData {
   token: string;
@@ -323,12 +329,16 @@ function ReceiptScreen({
 export default function CartLinkCheckout() {
   const { token } = useParams<{ token: string }>();
   const { toast } = useToast();
+  const { isMobile } = useMobileDevice();
+  const isDarkMobile = useSubpageDark();
+  const { settings: platformSettings, isExternalRiderSystemEnabled } = usePlatformSettings();
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
   const [address, setAddress] = useState("");
   const [locating, setLocating] = useState(false);
   const [completedOrder, setCompletedOrder] = useState<CompletedOrder | null>(null);
+  const [mobileCheckoutOpen, setMobileCheckoutOpen] = useState(false);
   const [paymentSummary, setPaymentSummary] = useState<{
     subtotal: number; processingFee: number; finalTotal: number;
     cfg: any; orderNumber: string;
@@ -384,10 +394,63 @@ export default function CartLinkCheckout() {
   const frontendSubtotal = isBrowseMode
     ? selectedBrowseItems.reduce((sum, e) => sum + e.product.price * e.qty, 0)
     : cart?.items?.reduce((sum, item) => sum + item.price * item.quantity, 0) ?? 0;
+  const canSubmit = Boolean(
+    name.trim() &&
+    phone.trim() &&
+    address.trim() &&
+    (!isBrowseMode || selectedBrowseItems.length > 0),
+  );
+  const processingFeePercent = resolveProcessingFeePercent(platformSettings.processingFeePercent);
+  const mobileProcessingFee = computeExactProcessingFee(frontendSubtotal, processingFeePercent / 100);
+  const mobileDeliveryMethod = isExternalRiderSystemEnabled ? "third_party" : "rider";
+  const mobileDeliveryDetails = useMemo<SavedMobileDelivery | null>(() => {
+    if (!phone.trim() || !address.trim()) return null;
+    return {
+      method: mobileDeliveryMethod,
+      phone: phone.trim(),
+      lat: null,
+      lng: null,
+      street: "",
+      area: address.trim(),
+      region: "",
+      landmark: "",
+      zoneId: "",
+      pickupStationId: "",
+      pickupAtShop: false,
+      savedAt: Date.now(),
+    };
+  }, [phone, address, mobileDeliveryMethod]);
+  const mobileItems = useMemo<CartLinkData["items"]>(() => isBrowseMode
+    ? selectedBrowseItems.map(({ product, qty }) => ({
+        productId: product.id,
+        name: product.name,
+        price: product.price,
+        image: product.image,
+        quantity: qty,
+      }))
+    : cart?.items ?? [], [isBrowseMode, selectedBrowseItems, cart?.items]);
+  const mobileGroups = useMemo<CheckoutShopGroup[]>(() => {
+    if (!cart || mobileItems.length === 0) return [];
+    return [{
+      sellerId: cart.sellerId || cart.storeId || token || "shared-cart",
+      name: cart.storeName,
+      lines: mobileItems.map((item) => ({
+        id: item.productId,
+        name: item.name,
+        image: item.image,
+        quantity: item.quantity,
+        lineTotal: item.price * item.quantity,
+      })),
+      deliveryLocked: true,
+      choice: { method: mobileDeliveryMethod },
+    }];
+  }, [cart, mobileItems, token, mobileDeliveryMethod]);
 
-  const checkoutMutation = useMutation({
-    mutationFn: async () => {
-      const res = await apiRequest("POST", "/api/orders/cart-checkout", {
+  const requestCartCheckout = async (momo?: { provider: MomoProvider; phone: string }) => {
+    return fetchSameOriginJson<any>("/api/orders/cart-checkout", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
         token,
         customerName: name.trim(),
         customerPhone: phone.trim(),
@@ -396,9 +459,13 @@ export default function CartLinkCheckout() {
         selectedItems: isBrowseMode
           ? selectedBrowseItems.map((e) => ({ productId: e.product.id, quantity: e.qty }))
           : undefined,
-      });
-      return res.json();
-    },
+        ...(momo ? { momo } : {}),
+      }),
+    });
+  };
+
+  const checkoutMutation = useMutation({
+    mutationFn: () => requestCartCheckout(),
     onSuccess: (data: any) => {
       if (data?.error) {
         toast({ title: data.error, variant: "destructive" });
@@ -408,7 +475,7 @@ export default function CartLinkCheckout() {
       setPaymentSummary({
         subtotal: parseFloat(data.subtotal ?? String(frontendSubtotal)),
         processingFee: parseFloat(data.processingFee ?? "0"),
-        finalTotal: data.finalTotal,
+        finalTotal: parseFloat(data.finalTotal ?? String(frontendSubtotal)),
         cfg: data.paystackConfig,
         orderNumber: data.orderNumber || "N/A",
       });
@@ -417,6 +484,59 @@ export default function CartLinkCheckout() {
       toast({ title: "Checkout failed", description: error?.message || "Please try again.", variant: "destructive" });
     },
   });
+
+  const prepareMobileCardPayment = async (): Promise<GuestPaymentPrepared> => {
+    if (!canSubmit) throw new Error("Complete your details and choose at least one item.");
+    const data = await requestCartCheckout();
+    const prepared = {
+      orderId: String(data.orderId || ""),
+      orderNumber: String(data.orderNumber || ""),
+      subtotal: Number(data.subtotal),
+      processingFee: Number(data.processingFee),
+      finalTotal: Number(data.finalTotal),
+      paystackConfig: data.paystackConfig,
+    };
+    if (
+      !prepared.orderId ||
+      !prepared.orderNumber ||
+      !prepared.paystackConfig ||
+      !Number.isFinite(prepared.subtotal) ||
+      !Number.isFinite(prepared.processingFee) ||
+      !Number.isFinite(prepared.finalTotal)
+    ) {
+      throw new Error("Checkout returned incomplete payment details. Please try again.");
+    }
+    return prepared;
+  };
+
+  const startMobileMomoPayment = async (provider: MomoProvider, momoPhone: string): Promise<GuestMomoSession> => {
+    if (!canSubmit) throw new Error("Complete your details and choose at least one item.");
+    const data = await requestCartCheckout({ provider, phone: momoPhone });
+    const session = {
+      orderId: String(data.orderId || ""),
+      orderNumber: String(data.orderNumber || ""),
+      subtotal: Number(data.subtotal),
+      processingFee: Number(data.processingFee),
+      finalTotal: Number(data.finalTotal),
+      reference: String(data.reference || ""),
+      phone: String(data.phone || momoPhone),
+      provider,
+      status: String(data.status || "pay_offline"),
+      guestPaymentAccess: data.guestPaymentAccess,
+    };
+    if (
+      !data.momo ||
+      !session.orderId ||
+      !session.orderNumber ||
+      !session.reference ||
+      !session.guestPaymentAccess?.token ||
+      !session.guestPaymentAccess?.orderId ||
+      !Number.isFinite(session.finalTotal)
+    ) {
+      throw new Error(data?.userMessage || "Mobile Money request returned incomplete details.");
+    }
+    return session;
+  };
 
   const handleConfirmPay = async () => {
     if (!paymentSummary) return;
@@ -533,12 +653,36 @@ export default function CartLinkCheckout() {
     );
   }
 
-  const canSubmit = Boolean(
-    name.trim() &&
-    phone.trim() &&
-    address.trim() &&
-    (!isBrowseMode || selectedBrowseItems.length > 0),
-  );
+  if (isMobile && mobileCheckoutOpen && cart && mobileGroups.length > 0) {
+    return (
+      <GuestMobileCheckout
+        isDark={isDarkMobile}
+        details={mobileDeliveryDetails}
+        externalMode={isExternalRiderSystemEnabled}
+        groups={mobileGroups}
+        itemCount={mobileItems.reduce((sum, item) => sum + item.quantity, 0)}
+        subtotal={frontendSubtotal}
+        processingFee={mobileProcessingFee}
+        total={frontendSubtotal + mobileProcessingFee}
+        processingPercent={processingFeePercent}
+        formatPrice={(value) => `GHS ${value.toFixed(2)}`}
+        onBack={() => setMobileCheckoutOpen(false)}
+        onEditDetails={() => setMobileCheckoutOpen(false)}
+        prepareCardPayment={prepareMobileCardPayment}
+        startMomoPayment={startMobileMomoPayment}
+        onComplete={(payment) => {
+          setCompletedOrder({
+            orderNumber: payment.orderNumber,
+            storeName: cart.storeName,
+            items: mobileItems,
+            subtotal: payment.total,
+            address: address.trim(),
+            date: new Date().toLocaleDateString("en-GH", { year: "numeric", month: "short", day: "numeric" }),
+          });
+        }}
+      />
+    );
+  }
 
   return (
     <div className="min-h-screen bg-background pb-10">
@@ -778,12 +922,15 @@ export default function CartLinkCheckout() {
             className="w-full h-12 text-base font-semibold"
             style={{ backgroundColor: brandColor, color: "#fff" }}
             disabled={!canSubmit || checkoutMutation.isPending}
-            onClick={() => checkoutMutation.mutate()}
+            onClick={() => {
+              if (isMobile) setMobileCheckoutOpen(true);
+              else checkoutMutation.mutate();
+            }}
           >
             {checkoutMutation.isPending ? (
               <><Loader2 className="h-5 w-5 mr-2 animate-spin" /> Calculating total…</>
             ) : (
-              `Proceed to Payment`
+              isMobile ? "Continue to Checkout" : "Proceed to Payment"
             )}
           </Button>
         )}

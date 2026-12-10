@@ -101,6 +101,7 @@ import { orderUpdateNotice, orderNo } from "@shared/orderSteps";
 import { getReceiptFollowUp } from "@shared/orderReceiptFollowUp";
 import { isInsufficientFundsReason } from "@shared/paymentFailure";
 import { validateProductAvailabilityFields } from "@shared/productAvailability";
+import { createGuestMomoAccess, verifyGuestMomoAccess } from "./services/guestMomoAccess";
 import { insertUserSchema, insertProductSchema, insertDeliveryZoneSchema, insertOrderSchema, insertWishlistSchema, insertReviewSchema, insertRiderReviewSchema, insertBannerCollectionSchema, insertMarketplaceBannerSchema, insertFooterPageSchema, vehicleInfoSchema, type User } from "@shared/schema";
 import {
   getStoreTypeSchema,
@@ -6822,6 +6823,77 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
 
       const amountKobo = Math.round(finalTotal * 100);
+      if (req.body?.momo && typeof req.body.momo === "object") {
+        const {
+          isValidGhanaMobileMoneyNumber,
+          normalizeGhanaMobileMoneyNumber,
+          normalizeGhanaMobileMoneyProvider,
+        } = await import("./paystack");
+        const provider = normalizeGhanaMobileMoneyProvider(req.body.momo.provider);
+        const phone = normalizeGhanaMobileMoneyNumber(req.body.momo.phone);
+        if (!provider || !isValidGhanaMobileMoneyNumber(phone, provider)) {
+          return res.status(400).json({
+            error: "Invalid Mobile Money number",
+            userMessage: "Check the network and the Mobile Money number, then try again.",
+          });
+        }
+
+        const { startMobileMoneyCharge } = await import("./momoCharge");
+        const charge = await startMobileMoneyCharge({
+          secretKey: keyPair.secretKey,
+          payload: {
+            email: guestEmail,
+            amount: amountKobo,
+            currency: "GHS",
+            metadata: {
+              orderId: order.id,
+              orderIds: [order.id],
+              buyerId: guestUser.id,
+              userId: guestUser.id,
+              customerName: String(customerName).trim(),
+              customerPhone: String(customerPhone).trim(),
+              socialCheckout: true,
+            },
+          },
+          provider,
+          phone,
+        });
+        if (!charge.ok || String(charge.status).toLowerCase() === "failed") {
+          const insufficientFunds = isInsufficientFundsReason(`${charge.message} ${charge.displayText}`);
+          try {
+            await storage.resolveBuyerUnpaidOrders(String(guestUser.id), { orderIds: [order.id], force: true });
+          } catch (restoreError: any) {
+            console.error("[payments/guest-momo] failed charge stock restoration failed:", restoreError?.message || restoreError);
+            return res.status(500).json({
+              error: "Could not release inventory for the failed payment.",
+              userMessage: "We couldn't restore your items yet. Please contact support before retrying.",
+            });
+          }
+          return res.status(400).json({
+            error: charge.message || "Mobile Money charge failed",
+            userMessage: insufficientFunds
+              ? "Insufficient funds. Add money or choose another payment method."
+              : "The payment request failed. Check the number and try again.",
+          });
+        }
+
+        await storage.updateOrder(order.id, { paymentReference: charge.reference, paymentStatus: "pending" });
+        const guestPaymentAccess = createGuestMomoAccess(order.id, charge.reference);
+        return res.json({
+          momo: true,
+          reference: charge.reference,
+          status: charge.status,
+          phone,
+          provider,
+          orderId: order.id,
+          orderNumber: order.orderNumber,
+          subtotal: serverSubtotal.toFixed(2),
+          processingFee: processingFee.toFixed(2),
+          finalTotal: finalTotal.toFixed(2),
+          guestPaymentAccess: { orderId: order.id, token: guestPaymentAccess.token },
+        });
+      }
+
       const reference = `social-${order.id.replace(/-/g, "").slice(-10)}-${Date.now()}`;
 
       const paystackRes = await fetch("https://api.paystack.co/transaction/initialize", {
@@ -17752,6 +17824,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         restaurantsEnabled: false, // fashion-only marketplace
         showCheckoutDeliveryMap: settings.showCheckoutDeliveryMap !== false,
         isMultiVendor: settings.isMultiVendor === true,
+        processingFeePercent: String(settings.processingFeePercent ?? "1.95"),
         allowSellerBankPayouts: settings.allowSellerBankPayouts !== false,
         // Shown to sellers on their payout page ("KiyuMart commission N%").
         sellerCommissionRate: Number.isFinite(parseFloat(String(settings.defaultCommissionRate ?? ""))) ? parseFloat(String(settings.defaultCommissionRate)) : null,
@@ -17790,6 +17863,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         restaurantsEnabled: false,
         showCheckoutDeliveryMap: true,
         isMultiVendor: false,
+        processingFeePercent: "1.95",
         allowSellerBankPayouts: true,
         allowSellerDirectSupportMessages: true,
         allowSellerRegistration: true,
@@ -18140,7 +18214,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
         .where(
           and(
             eq(orders.checkoutSessionId, cartSessionId),
-            eq(orders.paymentStatus, "pending")
+            eq(orders.paymentStatus, "pending"),
+            eq(orders.buyerId, guestUser.id)
           )
         )
         .limit(1)
@@ -18167,8 +18242,80 @@ export async function registerRoutes(app: Express): Promise<Server> {
         } as any, orderItems);
       }
 
-      const reference = `cart-${order.id.replace(/-/g, "").slice(-10)}-${Date.now()}`;
       const amountKobo = Math.round(finalTotal * 100);
+      if (req.body?.momo && typeof req.body.momo === "object") {
+        const {
+          isValidGhanaMobileMoneyNumber,
+          normalizeGhanaMobileMoneyNumber,
+          normalizeGhanaMobileMoneyProvider,
+        } = await import("./paystack");
+        const provider = normalizeGhanaMobileMoneyProvider(req.body.momo.provider);
+        const phone = normalizeGhanaMobileMoneyNumber(req.body.momo.phone);
+        if (!provider || !isValidGhanaMobileMoneyNumber(phone, provider)) {
+          return res.status(400).json({
+            error: "Invalid Mobile Money number",
+            userMessage: "Check the network and the Mobile Money number, then try again.",
+          });
+        }
+
+        const { startMobileMoneyCharge } = await import("./momoCharge");
+        const charge = await startMobileMoneyCharge({
+          secretKey: keyPair.secretKey,
+          payload: {
+            email: guestEmail,
+            amount: amountKobo,
+            currency: "GHS",
+            metadata: {
+              orderId: order.id,
+              orderIds: [order.id],
+              buyerId: guestUser.id,
+              userId: guestUser.id,
+              customerName: String(customerName).trim(),
+              customerPhone: String(customerPhone).trim(),
+              cartCheckout: true,
+              cartToken: token,
+            },
+          },
+          provider,
+          phone,
+        });
+        if (!charge.ok || String(charge.status).toLowerCase() === "failed") {
+          const insufficientFunds = isInsufficientFundsReason(`${charge.message} ${charge.displayText}`);
+          try {
+            await storage.resolveBuyerUnpaidOrders(String(guestUser.id), { orderIds: [order.id], force: true });
+          } catch (restoreError: any) {
+            console.error("[payments/guest-momo] failed charge stock restoration failed:", restoreError?.message || restoreError);
+            return res.status(500).json({
+              error: "Could not release inventory for the failed payment.",
+              userMessage: "We couldn't restore your items yet. Please contact support before retrying.",
+            });
+          }
+          return res.status(400).json({
+            error: charge.message || "Mobile Money charge failed",
+            userMessage: insufficientFunds
+              ? "Insufficient funds. Add money or choose another payment method."
+              : "The payment request failed. Check the number and try again.",
+          });
+        }
+
+        await storage.updateOrder(order.id, { paymentReference: charge.reference, paymentStatus: "pending" });
+        const guestPaymentAccess = createGuestMomoAccess(order.id, charge.reference);
+        return res.json({
+          momo: true,
+          reference: charge.reference,
+          status: charge.status,
+          phone,
+          provider,
+          orderId: order.id,
+          orderNumber: order.orderNumber,
+          subtotal: serverSubtotal.toFixed(2),
+          processingFee: processingFee.toFixed(2),
+          finalTotal: finalTotal.toFixed(2),
+          guestPaymentAccess: { orderId: order.id, token: guestPaymentAccess.token },
+        });
+      }
+
+      const reference = `cart-${order.id.replace(/-/g, "").slice(-10)}-${Date.now()}`;
 
       const paystackRes = await fetch("https://api.paystack.co/transaction/initialize", {
         method: "POST",
@@ -18210,6 +18357,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
           amount: amountKobo,
           currency: "GHS",
           reference,
+          ref: reference,
+          access_code: paystackData.data?.access_code,
+          authorization_url: paystackData.data?.authorization_url,
           channels: ["card", "bank_transfer", "mobile_money"],
         },
         finalTotal: finalTotal.toFixed(2),
@@ -20854,6 +21004,30 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // as the Paystack window / webhook would (idempotent).
   const MOMO_OTP_GRACE_MS = 3 * 60 * 1000;
   const momoOtpGraceUntil = new Map<string, { expiresAt: number; awaitingConfirmation: boolean }>();
+  const getGuestMomoContext = async (req: any, reference: string) => {
+    const orderId = String(req.get("X-Guest-Payment-Order") || "").trim();
+    const token = String(req.get("X-Guest-Payment-Access") || "").trim();
+    if (!orderId || !verifyGuestMomoAccess(orderId, reference, token)) return null;
+
+    const order = await storage.getOrder(orderId);
+    const checkoutSessionId = String(order?.checkoutSessionId || "");
+    if (
+      !order ||
+      order.paymentReference !== reference ||
+      !(checkoutSessionId.startsWith("social-") || checkoutSessionId.startsWith("cart-"))
+    ) {
+      return null;
+    }
+
+    const settings = await storage.getPlatformSettings();
+    const secretKey = resolvePaystackSecretKey(settings as any);
+    if (!secretKey) throw new Error("Payment gateway not configured");
+    const { checkMobileMoneyCharge } = await import("./momoCharge");
+    const charge = await checkMobileMoneyCharge(secretKey, reference);
+    if (charge.buyerId !== String(order.buyerId) || !charge.orderIds.includes(orderId)) return null;
+    return { order, charge, secretKey };
+  };
+
   app.get("/api/payments/momo/:reference", requireAuth, async (req: AuthRequest, res) => {
     try {
       const reference = String(req.params.reference || "");
@@ -20986,6 +21160,86 @@ export async function registerRoutes(app: Express): Promise<Server> {
       return res.json({ status: "pending" });
     } catch (error: any) {
       console.error("[payments/momo] otp failed:", error?.message || error);
+      return res.status(502).json({ userMessage: "We couldn't confirm the code. Please try again." });
+    }
+  });
+
+  app.get("/api/public/payments/momo/:reference", async (req, res) => {
+    try {
+      const reference = String(req.params.reference || "");
+      const context = await getGuestMomoContext(req, reference);
+      if (!context) return res.status(403).json({ error: "Invalid guest payment access" });
+
+      const { order, charge, secretKey } = context;
+      const chargeStatus = String(charge.status || "pending").toLowerCase().trim();
+      if (["completed", "paid", "success"].includes(String(order.paymentStatus || "").toLowerCase().trim())) {
+        return res.json({ status: "success", orderId: order.id, orderIds: [order.id] });
+      }
+
+      const { getMomoStatusDuringOtpGrace } = await import("./momoCharge");
+      if (chargeStatus === "success") {
+        momoOtpGraceUntil.delete(reference);
+        const result: any = await verifyReferenceAndProcess(reference, undefined);
+        return res.json({
+          status: "success",
+          orderId: result?.orderId || result?.orderIds?.[0] || order.id,
+          orderIds: result?.orderIds || [order.id],
+        });
+      }
+
+      const failed = ["failed", "abandoned", "reversed", "cancelled"].includes(chargeStatus);
+      const now = Date.now();
+      let otpGrace = momoOtpGraceUntil.get(reference);
+      if (chargeStatus === "send_otp" && (!otpGrace || (otpGrace.awaitingConfirmation && otpGrace.expiresAt <= now))) {
+        otpGrace = { expiresAt: now + MOMO_OTP_GRACE_MS, awaitingConfirmation: false };
+        momoOtpGraceUntil.set(reference, otpGrace);
+      }
+      const reportedStatus = getMomoStatusDuringOtpGrace(chargeStatus, charge.displayText, otpGrace, now);
+      if (failed && reportedStatus === "failed") {
+        momoOtpGraceUntil.delete(reference);
+        await storage.resolveBuyerUnpaidOrders(String(order.buyerId), { orderIds: [order.id], force: true });
+      }
+      return res.json({ status: reportedStatus, displayText: charge.displayText });
+    } catch (error: any) {
+      console.error("[payments/guest-momo] status check failed:", error?.message || error);
+      return res.status(500).json({ error: "Could not check Mobile Money payment status" });
+    }
+  });
+
+  app.post("/api/public/payments/momo/:reference/otp", async (req, res) => {
+    try {
+      const reference = String(req.params.reference || "");
+      const otp = String(req.body?.otp || "").replace(/\s/g, "");
+      if (!/^\d{4,8}$/.test(otp)) return res.status(400).json({ userMessage: "Enter the code you received." });
+
+      const context = await getGuestMomoContext(req, reference);
+      if (!context) return res.status(403).json({ error: "Invalid guest payment access" });
+      const { order, secretKey } = context;
+      if (["completed", "paid", "success"].includes(String(order.paymentStatus || "").toLowerCase().trim())) {
+        return res.json({ status: "success", orderId: order.id });
+      }
+
+      const { submitMobileMoneyOtp } = await import("./momoCharge");
+      const submitted = await submitMobileMoneyOtp(secretKey, reference, otp);
+      if (!submitted.ok) return res.status(400).json({ userMessage: "That code didn't work. Check it and try again." });
+
+      const submittedStatus = String(submitted.status || "pending").toLowerCase().trim();
+      if (submittedStatus === "failed" && isInsufficientFundsReason(submitted.displayText)) {
+        momoOtpGraceUntil.delete(reference);
+        await storage.resolveBuyerUnpaidOrders(String(order.buyerId), { orderIds: [order.id], force: true });
+        return res.json({ status: "failed", displayText: submitted.displayText });
+      }
+      if (submittedStatus === "send_otp") {
+        if (!momoOtpGraceUntil.has(reference)) {
+          momoOtpGraceUntil.set(reference, { expiresAt: Date.now() + MOMO_OTP_GRACE_MS, awaitingConfirmation: false });
+        }
+        return res.json({ status: "send_otp" });
+      }
+
+      momoOtpGraceUntil.set(reference, { expiresAt: Date.now() + MOMO_OTP_GRACE_MS, awaitingConfirmation: true });
+      return res.json({ status: "pending" });
+    } catch (error: any) {
+      console.error("[payments/guest-momo] otp failed:", error?.message || error);
       return res.status(502).json({ userMessage: "We couldn't confirm the code. Please try again." });
     }
   });

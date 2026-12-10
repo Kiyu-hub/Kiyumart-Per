@@ -27,6 +27,7 @@ export interface PublicPlatformSettings {
   logoDark?: string | null;
   favicon?: string | null;
   primaryColor?: string | null;
+  processingFeePercent?: string | number;
 }
 
 export const publicPlatformSettingsQueryKey = ["/api/public/platform-settings"] as const;
@@ -42,6 +43,7 @@ const defaultPublicPlatformSettings: PublicPlatformSettings = {
   allowSellerRegistration: true,
   allowRiderRegistration: false,
   enable3DAR: true,
+  processingFeePercent: "1.95",
   referralEnabled: false,
   referralEnabledSingleStore: false,
   referralEnabledMultiVendor: false,

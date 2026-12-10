@@ -1,17 +1,23 @@
 import { goBack } from "@/lib/navigation";
 import { displayOrderNumber } from "@/lib/orderNumber";
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import { useParams, useLocation } from "wouter";
 import { useQuery } from "@tanstack/react-query";
-import { fetchApiJson } from "@/lib/queryClient";
+import { apiRequest, fetchApiJson, fetchSameOriginJson } from "@/lib/queryClient";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Loader2, ShoppingBag, ArrowLeft, ChevronLeft, ChevronRight, Star, Download, Share2, X, MapPin, Navigation, Phone, Mail, MessageSquare, CheckCircle2 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
-import { apiRequest } from "@/lib/queryClient";
 import { loadPaystackInlineScript, PaystackInlineService } from "@/lib/paystackInline";
 import { usePlatformSettings } from "@/hooks/usePlatformSettings";
+import { useMobileDevice } from "@/hooks/useMobileDevice";
+import { useSubpageDark } from "@/components/mobile/MobileSubpage";
+import GuestMobileCheckout, { type GuestMomoSession, type GuestPaymentPrepared } from "@/pages/mobile/GuestMobileCheckout";
+import type { CheckoutShopGroup } from "@/pages/mobile/MobileCheckout";
+import { computeExactProcessingFee, resolveProcessingFeePercent } from "@/lib/cartTotals";
+import type { SavedMobileDelivery } from "@/lib/deliveryLocation";
+import type { MomoProvider } from "@/components/mobile/MobilePayScreens";
 import { getPreOrderDeliveryEstimate, isPreOrderProduct } from "@shared/productAvailability";
 import { loadImageAsPngDataUrl } from "@/lib/pdfReceipt";
 import logoLight from "@assets/kiyumart_logo_light.png";
@@ -39,6 +45,7 @@ interface SocialProduct {
   store: {
     id: string;
     name: string;
+    location?: string | null;
     logo: string | null;
     whatsappNumber: string | null;
     socialLinks: { instagram?: string; facebook?: string; tiktok?: string } | null;
@@ -441,6 +448,9 @@ export default function SocialProductPage() {
   const { slug } = useParams<{ slug: string }>();
   const [, navigate] = useLocation();
   const { toast } = useToast();
+  const { settings: platformSettings, isExternalRiderSystemEnabled } = usePlatformSettings();
+  const { isMobile } = useMobileDevice();
+  const isDarkMobile = useSubpageDark();
 
   const { data: product, isLoading, error } = useQuery<SocialProduct>({
     queryKey: ["/api/p", slug],
@@ -457,6 +467,7 @@ export default function SocialProductPage() {
   const [quantity, setQuantity] = useState(1);
   const [selectedModifiers, setSelectedModifiers] = useState<Record<string, string[]>>({});
   const [paying, setPaying] = useState(false);
+  const [mobileCheckoutOpen, setMobileCheckoutOpen] = useState(false);
   const [locating, setLocating] = useState(false);
   const [completedOrder, setCompletedOrder] = useState<CompletedOrder | null>(null);
   const [paymentSummary, setPaymentSummary] = useState<{
@@ -485,6 +496,44 @@ export default function SocialProductPage() {
 
   const unitPrice = Math.max(0, basePrice + modifierAdjustment);
   const totalAmount = unitPrice * quantity;
+  const processingFeePercent = resolveProcessingFeePercent(platformSettings.processingFeePercent);
+  const mobileProcessingFee = computeExactProcessingFee(totalAmount, processingFeePercent / 100);
+  const mobileDeliveryMethod = isExternalRiderSystemEnabled ? "third_party" : "rider";
+  const mobileDeliveryDetails = useMemo<SavedMobileDelivery | null>(() => {
+    if (!phone.trim() || !address.trim()) return null;
+    return {
+      method: mobileDeliveryMethod,
+      phone: phone.trim(),
+      lat: null,
+      lng: null,
+      street: "",
+      area: address.trim(),
+      region: "",
+      landmark: "",
+      zoneId: "",
+      pickupStationId: "",
+      pickupAtShop: false,
+      savedAt: Date.now(),
+    };
+  }, [phone, address, mobileDeliveryMethod]);
+  const mobileGroups = useMemo<CheckoutShopGroup[]>(() => {
+    if (!product) return [];
+    return [{
+      sellerId: product.seller?.id || product.store?.id || product.id,
+      name: product.store?.name || product.seller?.name || "Store",
+      location: product.store?.location,
+      lines: [{
+        id: product.id,
+        name: product.name,
+        image: images[0] || null,
+        option: Object.values(selectedModifiers).flat().join(", ") || undefined,
+        quantity,
+        lineTotal: totalAmount,
+      }],
+      deliveryLocked: true,
+      choice: { method: mobileDeliveryMethod },
+    }];
+  }, [product, images, selectedModifiers, quantity, totalAmount, mobileDeliveryMethod]);
 
   const handleUseLocation = useCallback(() => {
     if (!navigator.geolocation) {
@@ -527,12 +576,12 @@ export default function SocialProductPage() {
     return true;
   };
 
-  const handlePayNow = async () => {
-    if (!validateForm()) return;
-    if (!product) return;
-    setPaying(true);
-    try {
-      const res = await apiRequest("POST", "/api/orders/social-checkout", {
+  const requestSocialCheckout = async (momo?: { provider: MomoProvider; phone: string }) => {
+    if (!product) throw new Error("Product is no longer available.");
+    return fetchSameOriginJson<any>("/api/orders/social-checkout", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
         productId: product.id,
         quantity,
         selectedModifiers,
@@ -541,12 +590,70 @@ export default function SocialProductPage() {
         customerEmail: email.trim() || undefined,
         deliveryAddress: address.trim(),
         amount: totalAmount,
-      });
-      const data = await res.json();
-      if (data?.error) {
-        toast({ title: data.error, variant: "destructive" });
-        return;
-      }
+        ...(momo ? { momo } : {}),
+      }),
+    });
+  };
+
+  const prepareMobileCardPayment = async (): Promise<GuestPaymentPrepared> => {
+    if (!validateForm()) throw new Error("Please complete your delivery details.");
+    const data = await requestSocialCheckout();
+    const prepared = {
+      orderId: String(data.orderId || ""),
+      orderNumber: String(data.orderNumber || ""),
+      subtotal: Number(data.subtotal),
+      processingFee: Number(data.processingFee),
+      finalTotal: Number(data.finalTotal),
+      paystackConfig: data.paystackConfig,
+    };
+    if (
+      !prepared.orderId ||
+      !prepared.orderNumber ||
+      !prepared.paystackConfig ||
+      !Number.isFinite(prepared.subtotal) ||
+      !Number.isFinite(prepared.processingFee) ||
+      !Number.isFinite(prepared.finalTotal)
+    ) {
+      throw new Error("Checkout returned incomplete payment details. Please try again.");
+    }
+    return prepared;
+  };
+
+  const startMobileMomoPayment = async (provider: MomoProvider, momoPhone: string): Promise<GuestMomoSession> => {
+    if (!validateForm()) throw new Error("Please complete your delivery details.");
+    const data = await requestSocialCheckout({ provider, phone: momoPhone });
+    const session = {
+      orderId: String(data.orderId || ""),
+      orderNumber: String(data.orderNumber || ""),
+      subtotal: Number(data.subtotal),
+      processingFee: Number(data.processingFee),
+      finalTotal: Number(data.finalTotal),
+      reference: String(data.reference || ""),
+      phone: String(data.phone || momoPhone),
+      provider,
+      status: String(data.status || "pay_offline"),
+      guestPaymentAccess: data.guestPaymentAccess,
+    };
+    if (
+      !data.momo ||
+      !session.orderId ||
+      !session.orderNumber ||
+      !session.reference ||
+      !session.guestPaymentAccess?.token ||
+      !session.guestPaymentAccess?.orderId ||
+      !Number.isFinite(session.finalTotal)
+    ) {
+      throw new Error(data?.userMessage || "Mobile Money request returned incomplete details.");
+    }
+    return session;
+  };
+
+  const handlePayNow = async () => {
+    if (!validateForm()) return;
+    if (!product) return;
+    setPaying(true);
+    try {
+      const data = await requestSocialCheckout();
       if (data?.paystackConfig) {
         // Show payment breakdown to user BEFORE opening Paystack
         setPaymentSummary({
@@ -627,6 +734,39 @@ export default function SocialProductPage() {
         <p className="text-muted-foreground text-sm">This product link may be expired or the item is no longer available.</p>
         <Button variant="outline" onClick={() => navigate("/")}>Browse Store</Button>
       </div>
+    );
+  }
+
+  if (isMobile && mobileCheckoutOpen) {
+    return (
+      <GuestMobileCheckout
+        isDark={isDarkMobile}
+        details={mobileDeliveryDetails}
+        externalMode={isExternalRiderSystemEnabled}
+        groups={mobileGroups}
+        itemCount={quantity}
+        subtotal={totalAmount}
+        processingFee={mobileProcessingFee}
+        total={totalAmount + mobileProcessingFee}
+        processingPercent={processingFeePercent}
+        formatPrice={(value) => `GHS ${value.toFixed(2)}`}
+        onBack={() => setMobileCheckoutOpen(false)}
+        onEditDetails={() => setMobileCheckoutOpen(false)}
+        prepareCardPayment={prepareMobileCardPayment}
+        startMomoPayment={startMobileMomoPayment}
+        onComplete={(payment) => {
+          setCompletedOrder({
+            orderId: payment.orderId,
+            orderNumber: payment.orderNumber,
+            total: payment.total,
+            productName: product.name,
+            quantity,
+            storeName: product.store?.name ?? "",
+            date: new Date().toLocaleDateString("en-GH", { year: "numeric", month: "short", day: "numeric" }),
+            address: address.trim(),
+          });
+        }}
+      />
     );
   }
 
@@ -818,7 +958,13 @@ export default function SocialProductPage() {
         {/* Pay Now Button */}
         {!paymentSummary && (
           <Button
-            onClick={handlePayNow}
+            onClick={() => {
+              if (isMobile) {
+                if (validateForm()) setMobileCheckoutOpen(true);
+                return;
+              }
+              void handlePayNow();
+            }}
             disabled={paying}
             className="w-full py-6 text-base font-bold rounded-2xl shadow-lg"
             style={{ backgroundColor: primaryColor, borderColor: primaryColor }}
@@ -826,7 +972,7 @@ export default function SocialProductPage() {
             {paying ? (
               <><Loader2 className="h-5 w-5 mr-2 animate-spin" /> Calculating total…</>
             ) : (
-              <>Pay GHS {totalAmount.toFixed(2)}</>
+              <>{isMobile ? "Continue to Checkout" : `Pay GHS ${totalAmount.toFixed(2)}`}</>
             )}
           </Button>
         )}

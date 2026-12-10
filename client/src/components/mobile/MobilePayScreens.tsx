@@ -175,8 +175,9 @@ export function MomoNumberScreen({ isDark, amountLabel, initialNumber, initialNe
 const MOMO_OTP_GRACE_MS = 3 * 60 * 1000;
 
 /* B3 + B4 — Check your phone (polls), and the code screen when the network asks */
-export function MomoApproveScreen({ isDark, reference, phone, amountLabel, initialStatus, provider, onPaid, onFailed, onChangeNumber }: {
+export function MomoApproveScreen({ isDark, reference, phone, amountLabel, initialStatus, provider, guestPaymentAccess, onPaid, onFailed, onChangeNumber }: {
   isDark?: boolean; reference: string; phone: string; amountLabel: string; initialStatus?: string; provider?: string;
+  guestPaymentAccess?: { orderId: string; token: string };
   onPaid: (orderId: string) => void | boolean | Promise<void | boolean>; onFailed: (reason?: string) => void; onChangeNumber: () => void;
 }) {
   const c = colors(Boolean(isDark));
@@ -194,6 +195,18 @@ export function MomoApproveScreen({ isDark, reference, phone, amountLabel, initi
   // Keep the latest callbacks without restarting the polling on every re-render.
   const onPaidRef = useRef(onPaid); onPaidRef.current = onPaid;
   const onFailedRef = useRef(onFailed); onFailedRef.current = onFailed;
+  const guestHeaders = guestPaymentAccess
+    ? {
+        "X-Guest-Payment-Order": guestPaymentAccess.orderId,
+        "X-Guest-Payment-Access": guestPaymentAccess.token,
+      }
+    : undefined;
+  const statusUrl = guestPaymentAccess
+    ? `/api/public/payments/momo/${encodeURIComponent(reference)}`
+    : `/api/payments/momo/${encodeURIComponent(reference)}`;
+  const otpUrl = guestPaymentAccess
+    ? `/api/public/payments/momo/${encodeURIComponent(reference)}/otp`
+    : `/api/payments/momo/${encodeURIComponent(reference)}/otp`;
 
   useEffect(() => {
     const tick = setInterval(() => {
@@ -213,7 +226,7 @@ export function MomoApproveScreen({ isDark, reference, phone, amountLabel, initi
       if (stopped || done.current) return;
       try {
         const r = await fetchSameOriginJson<{ status: string; orderId?: string; orderIds?: string[]; displayText?: string }>(
-          `/api/payments/momo/${encodeURIComponent(reference)}`, { cache: "no-store" },
+          statusUrl, { cache: "no-store", headers: guestHeaders },
         );
         if (stopped || done.current) return;
         if (r.status === "success" && (r.orderId || r.orderIds?.[0])) {
@@ -251,13 +264,13 @@ export function MomoApproveScreen({ isDark, reference, phone, amountLabel, initi
     };
     timer = setTimeout(poll, 6000);
     return () => { stopped = true; clearTimeout(timer); };
-  }, [reference]);
+  }, [reference, statusUrl, guestPaymentAccess?.orderId, guestPaymentAccess?.token]);
 
   const submitCode = async () => {
     setCodeBusy(true); setCodeError("");
     try {
-      const r = await fetchSameOriginJson<{ status: string; displayText?: string }>(`/api/payments/momo/${encodeURIComponent(reference)}/otp`, {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ otp: code }),
+      const r = await fetchSameOriginJson<{ status: string; displayText?: string }>(otpUrl, {
+        method: "POST", headers: { "Content-Type": "application/json", ...(guestHeaders || {}) }, body: JSON.stringify({ otp: code }),
       });
       if (r.status === "failed") {
         done.current = true;

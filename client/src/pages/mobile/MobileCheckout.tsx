@@ -40,6 +40,7 @@ export interface CheckoutShopGroup {
   coupon?: { code: string; amount: number } | null;
   offer?: { code: string; label: string; onApply: () => void } | null;
   onRemoveCoupon?: () => void;
+  deliveryLocked?: boolean;
   choice: ShopChoice;
 }
 
@@ -259,16 +260,17 @@ export default function MobileCheckout({
             return (
               <button
                 type="button"
-                onClick={() => setSheetFor(group.sellerId)}
+                onClick={() => { if (!group.deliveryLocked) setSheetFor(group.sellerId); }}
                 data-testid={`shop-delivery-${group.sellerId}`}
-                style={{ width: "100%", display: "flex", alignItems: "center", gap: 10, padding: "8px 0 12px", border: 0, background: "transparent", textAlign: "left", cursor: "pointer", color: c.ink, fontFamily: SUB_F }}
+                aria-disabled={group.deliveryLocked || undefined}
+                style={{ width: "100%", display: "flex", alignItems: "center", gap: 10, padding: "8px 0 12px", border: 0, background: "transparent", textAlign: "left", cursor: group.deliveryLocked ? "default" : "pointer", color: c.ink, fontFamily: SUB_F }}
               >
                 <Icon size={18} color={c.ink} strokeWidth={1.75} aria-hidden="true" style={{ flexShrink: 0 }} />
                 <span style={{ flex: 1, minWidth: 0 }}>
                   <span style={{ display: "block", fontSize: 14, fontWeight: 600 }}>{choiceLabel(choice)}</span>
                   <span style={{ display: "block", fontSize: 12, color: c.soft, marginTop: 1 }}>{sub}</span>
                 </span>
-                <span style={{ color: SUB_TEAL, fontSize: 14, fontWeight: 700 }}>Change</span>
+                {!group.deliveryLocked && <span style={{ color: SUB_TEAL, fontSize: 14, fontWeight: 700 }}>Change</span>}
               </button>
             );
           })()}
