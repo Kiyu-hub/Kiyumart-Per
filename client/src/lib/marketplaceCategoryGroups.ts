@@ -41,7 +41,7 @@ const MAJOR_GROUPS = [
   {
     key: "kids-baby",
     name: "Kids & Baby",
-    image: "/attached_assets/stock_images/back_to_school_banne_01b85ba3.jpg",
+    image: "/assets/category-groups/kids-baby-fashion.svg",
     match: /\b(kids?|children|baby|babies|toddler|school uniforms?)\b/i,
   },
   {

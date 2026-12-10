@@ -38,6 +38,40 @@ export interface PdfReceiptInput {
   footerLabel?: string;
 }
 
+export async function loadImageAsPngDataUrl(
+  source: string,
+  timeoutMs = 3000,
+): Promise<{ dataUrl: string; width: number; height: number }> {
+  const image = new Image();
+  if (!source.startsWith("data:")) image.crossOrigin = "anonymous";
+  await new Promise<void>((resolve, reject) => {
+    const timeout = window.setTimeout(
+      () => reject(new Error("Image load timed out")),
+      timeoutMs,
+    );
+    image.onload = () => {
+      window.clearTimeout(timeout);
+      resolve();
+    };
+    image.onerror = () => {
+      window.clearTimeout(timeout);
+      reject(new Error("Could not load image"));
+    };
+    image.src = source;
+  });
+
+  const width = image.naturalWidth;
+  const height = image.naturalHeight;
+  if (!width || !height) throw new Error("Image has invalid dimensions");
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("Could not prepare image");
+  context.drawImage(image, 0, 0);
+  return { dataUrl: canvas.toDataURL("image/png"), width, height };
+}
+
 function parseHex(hex: string): [number, number, number] {
   const color = hex && hex.startsWith("#") ? hex : "#16a34a";
   return [
@@ -92,34 +126,15 @@ export async function generateBrandedReceiptPdf(input: PdfReceiptInput): Promise
     .filter((src, index, sources) => sources.indexOf(src) === index);
   for (const logoSource of logoSources) {
     try {
-      const img = new Image();
-      img.crossOrigin = "anonymous";
-      await new Promise<void>((resolve, reject) => {
-        const timeout = window.setTimeout(() => reject(new Error("Logo load timed out")), 3000);
-        img.onload = () => {
-          window.clearTimeout(timeout);
-          resolve();
-        };
-        img.onerror = () => {
-          window.clearTimeout(timeout);
-          reject(new Error("Could not load receipt logo"));
-        };
-        img.src = logoSource;
-      });
-      const canvas = document.createElement("canvas");
-      canvas.width = img.naturalWidth || 120;
-      canvas.height = img.naturalHeight || 120;
-      const ctx = canvas.getContext("2d");
-      if (!ctx) throw new Error("Could not prepare receipt logo");
-      ctx.drawImage(img, 0, 0);
+      const logo = await loadImageAsPngDataUrl(logoSource);
       const maxWidth = input.qrCodeDataUrl ? 74 : 92;
       const maxHeight = 18;
-      const aspectRatio = canvas.width / canvas.height || 1;
+      const aspectRatio = logo.width / logo.height || 1;
       const logoWidth = Math.min(maxWidth, maxHeight * aspectRatio);
       const logoHeight = logoWidth / aspectRatio;
       const logoX = input.qrCodeDataUrl ? 14 : (W - logoWidth) / 2;
       doc.addImage(
-        canvas.toDataURL("image/png"),
+        logo.dataUrl,
         "PNG",
         logoX,
         (28 - logoHeight) / 2,

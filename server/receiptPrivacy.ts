@@ -23,6 +23,20 @@ const normRole = (role: string) => {
   return r === "superadmin" ? "super_admin" : r;
 };
 
+export type ReceiptListScope = "buyer" | "seller_or_buyer" | "rider";
+
+export const receiptListScopeFor = (role: string, personalOnly = false): ReceiptListScope => {
+  if (personalOnly) return "buyer";
+  switch (normRole(role)) {
+    case "seller":
+      return "seller_or_buyer";
+    case "rider":
+      return "rider";
+    default:
+      return "buyer";
+  }
+};
+
 export const isReceiptStaff = (requester: Requester) => {
   const role = normRole(requester.role);
   return role === "admin" || role === "super_admin";

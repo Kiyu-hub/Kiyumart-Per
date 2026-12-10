@@ -43,7 +43,7 @@ import { useQuery } from "@tanstack/react-query";
 import { queryClient } from "@/lib/queryClient";
 import UserAvatar from "@/components/UserAvatar";
 import { usePlatformSettings } from "@/hooks/usePlatformSettings";
-import { getDashboardRoleLabel } from "@/lib/roleLabels";
+import { getCustomerFacingRoleLabel, getDashboardRoleLabel } from "@/lib/roleLabels";
 
 interface MenuItem {
   icon: React.ElementType;
@@ -635,7 +635,7 @@ export default function DashboardSidebar({
           />
           <div className="flex-1 min-w-0">
             <p className="text-sm font-medium truncate">{userName || currentUser?.name}</p>
-            <p className="text-xs text-muted-foreground capitalize">{normalizedRole}</p>
+            <p className="text-xs text-muted-foreground">{getCustomerFacingRoleLabel(normalizedRole)}</p>
           </div>
         </div>
       </div>

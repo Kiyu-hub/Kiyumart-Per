@@ -18,6 +18,7 @@ import { MobileAdminDrawer } from "@/components/mobile/MobileAdminDrawer";
 import { MobileSellerDrawer } from "@/components/mobile/MobileSellerDrawer";
 import { EmptyState, Spinner, Ico, MI, MF, MTEAL, sellerPalette } from "@/components/mobile/MobileSellerShell";
 import { useToast } from "@/hooks/use-toast";
+import { getCustomerFacingRoleLabel } from "@/lib/roleLabels";
 
 interface GroupMessage {
   id: string;
@@ -36,16 +37,6 @@ const GROUP_LABELS: Record<string, string> = {
   staff:   "Staff Chat",
   sellers: "Seller Chat",
   riders:  "Rider Chat",
-};
-
-const ROLE_LABELS: Record<string, string> = {
-  super_admin: "Super Admin",
-  admin: "Admin",
-  agent: "Agent",
-  pickup_agent: "Pickup Agent",
-  seller: "Seller",
-  rider: "Rider",
-  buyer: "Buyer",
 };
 
 const ALLOWED_ROLES: Record<string, string[]> = {
@@ -174,7 +165,14 @@ export default function GroupChatPage({ group }: GroupChatPageProps) {
           <Ico d={Users} size={22} />
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontSize: 16, fontWeight: 700 }}>{groupLabel}</div>
-            <div style={{ fontSize: 12, color: p.soft }}>{ALLOWED_ROLES[group].map((r) => ROLE_LABELS[r]).join(" · ")}</div>
+            <div style={{ fontSize: 12, color: p.soft }}>
+              {group === "sellers"
+                ? "Sellers · Support Staff"
+                : ALLOWED_ROLES[group]
+                    .map((r) => getCustomerFacingRoleLabel(r))
+                    .filter((label, index, labels) => labels.indexOf(label) === index)
+                    .join(" · ")}
+            </div>
           </div>
         </header>
         <div style={{ flex: 1, minHeight: 0, overflowY: "auto", overscrollBehavior: "contain", padding: "12px 0 16px" }}>
@@ -191,7 +189,7 @@ export default function GroupChatPage({ group }: GroupChatPageProps) {
               </div>
             ) : (
               <div key={msg.id} style={{ padding: "5px 16px" }}>
-              <div style={{ fontSize: 12, fontWeight: 700, color: p.soft, margin: "0 0 4px 4px" }}>{msg.senderName} · {ROLE_LABELS[msg.senderRole] || msg.senderRole}</div>
+              <div style={{ fontSize: 12, fontWeight: 700, color: p.soft, margin: "0 0 4px 4px" }}>{msg.senderName} · {getCustomerFacingRoleLabel(msg.senderRole)}</div>
               <div style={{ maxWidth: "86%", display: "inline-block", background: p.chip, border: `1px solid ${p.line}`, borderRadius: "18px 18px 18px 4px", padding: "10px 14px", fontSize: 15, lineHeight: 1.5, wordBreak: "break-word", whiteSpace: "pre-wrap" }}>
                   {msg.message}
                 <div style={{ fontSize: 11, color: p.faint, marginTop: 4 }}>{formatTime(msg.createdAt)}</div>
@@ -227,7 +225,7 @@ export default function GroupChatPage({ group }: GroupChatPageProps) {
           <div>
             <h2 className="font-semibold text-sm">{groupLabel}</h2>
             <p className="text-xs text-muted-foreground">
-              {ALLOWED_ROLES[group]?.map((r) => ROLE_LABELS[r] || r).join(", ")}
+              {ALLOWED_ROLES[group]?.map((r) => getCustomerFacingRoleLabel(r)).filter((label, index, labels) => labels.indexOf(label) === index).join(", ")}
             </p>
           </div>
         </div>
@@ -259,7 +257,7 @@ export default function GroupChatPage({ group }: GroupChatPageProps) {
                         <div className="flex items-center gap-1.5 mb-0.5">
                           <span className="text-xs font-medium">{msg.senderName}</span>
                           <Badge variant="outline" className="text-[10px] px-1 py-0 h-4">
-                            {ROLE_LABELS[msg.senderRole] || msg.senderRole}
+                            {getCustomerFacingRoleLabel(msg.senderRole)}
                           </Badge>
                         </div>
                       )}

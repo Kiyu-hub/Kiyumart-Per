@@ -247,7 +247,7 @@ export default function SellerNotifications() {
             {notifications.map((notification) => (
               <Card
                 key={notification.id}
-                className={`p-4 cursor-pointer hover:shadow-md hover:bg-emerald-500/10 transition-all ${!notification.isRead ? "border-l-4 border-l-emerald-500 bg-emerald-500/5" : ""}`}
+                className={`p-4 cursor-pointer border transition-all hover:shadow-md hover:bg-emerald-500/10 ${!notification.isRead ? "border-2 border-emerald-500/40 bg-emerald-500/5" : "border-border/70"}`}
                 onClick={() => handleNotificationClick(notification)}
                 data-testid={`card-notification-${notification.id}`}
               >

@@ -55,7 +55,7 @@ export function NotificationsPhone({ notifications, isLoading, filters, kindOf, 
                 return (
                   <SwipeableRow key={n.id} className="mb-2 rounded-2xl" rightAction={{ label: "Delete", color: "destructive", icon: <Ico d={MI.trash} size={18} />, onPress: () => onDelete(n.id) }}>
                     <button type="button" onClick={() => onOpen(n)} data-testid={`phone-notification-${n.id}`}
-                      style={{ width: "100%", boxSizing: "border-box", display: "flex", alignItems: "flex-start", gap: 12, padding: "16px", border: `1px solid ${n.isRead ? p.line : (p.dark ? "rgba(77,182,172,.35)" : "rgba(0,121,107,.22)")}`, borderLeft: n.isRead ? undefined : `3px solid ${MTEAL}`, borderRadius: 16, background: n.isRead ? p.bg : unreadBg, textAlign: "left", color: p.ink, cursor: "pointer", fontFamily: "inherit" }}>
+                      style={{ width: "100%", boxSizing: "border-box", display: "flex", alignItems: "flex-start", gap: 12, padding: "16px", border: n.isRead ? `1px solid ${p.line}` : `2px solid ${MTEAL}`, borderRadius: 16, background: n.isRead ? p.bg : unreadBg, textAlign: "left", color: p.ink, cursor: "pointer", fontFamily: "inherit" }}>
                       {pic
                         ? <img src={pic} alt="" style={{ width: 42, height: 42, borderRadius: 12, objectFit: "cover", flexShrink: 0 }} />
                         : <span style={{ width: 42, height: 42, display: "grid", placeItems: "center", flexShrink: 0, color: n.isRead ? p.soft : MTEAL }}><Ico d={iconFor(n.type)} size={22} /></span>}

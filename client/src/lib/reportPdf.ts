@@ -1,3 +1,6 @@
+import logoDark from "@assets/kiyumart_logo_dark.png";
+import { loadImageAsPngDataUrl } from "@/lib/pdfReceipt";
+
 /**
  * Builds a real PDF file in the browser and saves it straight to the device.
  * No pop-up window and no print dialog, so it works on phones and when
@@ -35,6 +38,7 @@ export async function downloadReportPdf(input: ReportPdfInput): Promise<void> {
   const W = doc.internal.pageSize.getWidth();
   const H = doc.internal.pageSize.getHeight();
   const M = 40;
+  const logo = await loadImageAsPngDataUrl(logoDark);
   let y = M;
 
   const footer = () => {
@@ -43,7 +47,7 @@ export async function downloadReportPdf(input: ReportPdfInput): Promise<void> {
       doc.setPage(i);
       doc.setFontSize(8);
       doc.setTextColor(...MUTED);
-      doc.text(`KiyuMart · ${input.title}`, M, H - 20);
+      doc.addImage(logo.dataUrl, "PNG", M, H - 31, 45, 9.2);
       doc.text(`Page ${i} of ${pages}`, W - M, H - 20, { align: "right" });
     }
   };
@@ -64,11 +68,8 @@ export async function downloadReportPdf(input: ReportPdfInput): Promise<void> {
   };
 
   // Header
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(10);
-  doc.setTextColor(...TEAL);
-  doc.text("KIYUMART", M, y);
-  y += 22;
+  doc.addImage(logo.dataUrl, "PNG", M, y - 8, 84, 17.2);
+  y += 28;
   doc.setFontSize(18);
   doc.setTextColor(...INK);
   doc.text(input.title, M, y);

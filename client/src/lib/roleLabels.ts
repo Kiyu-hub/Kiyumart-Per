@@ -27,7 +27,21 @@ export function getRoleDisplayName(role?: string | null): string {
   }
 }
 
+export function getCustomerFacingRoleLabel(role?: string | null): string {
+  const normalized = String(role || "").toLowerCase().trim().replace(/[\s-]+/g, "_");
+  if (["admin", "super_admin", "superadmin", "agent", "support_agent", "pickup_agent"].includes(normalized)) {
+    return "Support Staff";
+  }
+  if (normalized === "seller") return "Seller";
+  if (normalized === "rider") return "Delivery Partner";
+  if (normalized === "buyer" || normalized === "customer") return "Customer";
+  return getRoleDisplayName(normalized);
+}
+
 export function getDashboardRoleLabel(role?: string | null): string {
+  if (["admin", "super_admin", "superadmin"].includes(String(role || "").toLowerCase().trim().replace(/[\s-]+/g, "_"))) {
+    return "Support Staff Dashboard";
+  }
   const base = getRoleDisplayName(role);
   return base ? `${base} Dashboard` : "Dashboard";
 }

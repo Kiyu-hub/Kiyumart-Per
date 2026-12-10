@@ -353,8 +353,8 @@ export default function NotificationPopover({ className }: NotificationPopoverPr
                     key={notification.id}
                     onClick={(e) => handleNotificationClick(notification, e)}
                     className={cn(
-                      "flex items-start gap-3 p-3 hover:bg-emerald-500/10 cursor-pointer transition-colors",
-                      !notification.isRead && "bg-emerald-500/5 border-l-2 border-l-emerald-500"
+                      "flex items-start gap-3 rounded-lg border p-3 hover:bg-emerald-500/10 cursor-pointer transition-colors",
+                      !notification.isRead && "border-emerald-500/40 bg-emerald-500/5"
                     )}
                     data-testid={`notification-item-${notification.id}`}
                   >

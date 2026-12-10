@@ -1,5 +1,6 @@
 import { useState, useRef } from "react";
 import { useAuth } from "@/lib/auth";
+import { getCustomerFacingRoleLabel } from "@/lib/roleLabels";
 import { useMobileDevice } from "@/hooks/useMobileDevice";
 import { MobileProfile } from "@/pages/mobile/MobileProfile";
 import { useLanguage } from "@/contexts/LanguageContext";
@@ -345,7 +346,7 @@ export default function Profile() {
                   {profile?.email}
                 </p>
                 <p className="text-xs text-muted-foreground capitalize mt-1">
-                  {profile?.role || user?.role} Account
+                  {getCustomerFacingRoleLabel(profile?.role || user?.role)} Account
                 </p>
               </div>
               <div className="flex gap-2">

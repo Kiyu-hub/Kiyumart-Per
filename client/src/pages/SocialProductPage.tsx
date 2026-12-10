@@ -13,6 +13,8 @@ import { apiRequest } from "@/lib/queryClient";
 import { loadPaystackInlineScript, PaystackInlineService } from "@/lib/paystackInline";
 import { usePlatformSettings } from "@/hooks/usePlatformSettings";
 import { getPreOrderDeliveryEstimate, isPreOrderProduct } from "@shared/productAvailability";
+import { loadImageAsPngDataUrl } from "@/lib/pdfReceipt";
+import logoLight from "@assets/kiyumart_logo_light.png";
 
 interface ProductModifier {
   id: string;
@@ -105,7 +107,7 @@ function ModifierGroup({ mod, selected, onChange }: {
   );
 }
 
-async function generateReceiptPdf(order: CompletedOrder, primaryColor: string, platformName: string, contactEmail?: string | null, contactPhone?: string | null, logoUrl?: string | null): Promise<Blob> {
+async function generateReceiptPdf(order: CompletedOrder, primaryColor: string, contactEmail?: string | null, contactPhone?: string | null): Promise<Blob> {
   const { jsPDF } = await import("jspdf");
   const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a5" });
   const W = doc.internal.pageSize.getWidth();
@@ -119,33 +121,11 @@ async function generateReceiptPdf(order: CompletedOrder, primaryColor: string, p
   doc.setFillColor(r, g, b);
   doc.rect(0, 0, W, 28, "F");
 
-  // Logo / platform name centred in header
-  let headerY = 10;
-  if (logoUrl) {
-    try {
-      const img = new Image();
-      img.crossOrigin = "anonymous";
-      await new Promise<void>((resolve, reject) => {
-        img.onload = () => resolve();
-        img.onerror = () => reject();
-        img.src = logoUrl;
-        setTimeout(() => reject(), 3000);
-      });
-      const canvas = document.createElement("canvas");
-      canvas.width = img.naturalWidth || 120;
-      canvas.height = img.naturalHeight || 120;
-      const ctx = canvas.getContext("2d")!;
-      ctx.drawImage(img, 0, 0);
-      const dataUrl = canvas.toDataURL("image/png");
-      const logoSize = 14;
-      doc.addImage(dataUrl, "PNG", (W - logoSize) / 2, 5, logoSize, logoSize);
-      headerY = 21;
-    } catch { headerY = 10; }
-  }
-  doc.setTextColor(255, 255, 255);
-  doc.setFontSize(logoUrl ? 9 : 14);
-  doc.setFont("helvetica", "bold");
-  doc.text(platformName || "Order Receipt", W / 2, headerY + (logoUrl ? 0 : 4), { align: "center" });
+  const logo = await loadImageAsPngDataUrl(logoLight);
+  const aspectRatio = logo.width / logo.height;
+  const logoWidth = Math.min(92, 18 * aspectRatio);
+  const logoHeight = logoWidth / aspectRatio;
+  doc.addImage(logo.dataUrl, "PNG", (W - logoWidth) / 2, (28 - logoHeight) / 2, logoWidth, logoHeight);
 
   // Order title
   doc.setTextColor(r, g, b);
@@ -220,12 +200,10 @@ async function generateReceiptPdf(order: CompletedOrder, primaryColor: string, p
 function ReceiptScreen({
   order,
   primaryColor,
-  logoUrl,
   onClose,
 }: {
   order: CompletedOrder;
   primaryColor: string;
-  logoUrl?: string | null;
   onClose: () => void;
 }) {
   const { toast } = useToast();
@@ -256,7 +234,7 @@ function ReceiptScreen({
   const handleDownload = async () => {
     setGeneratingPdf(true);
     try {
-      const blob = await generateReceiptPdf(order, primaryColor, platformName || "KiyuMart", contactEmail, contactPhone, logoUrl);
+      const blob = await generateReceiptPdf(order, primaryColor, contactEmail, contactPhone);
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
@@ -283,7 +261,7 @@ function ReceiptScreen({
     if (navigator.share) {
       try {
         setGeneratingPdf(true);
-        const blob = await generateReceiptPdf(order, primaryColor, platformName || "KiyuMart", contactEmail, contactPhone, logoUrl);
+        const blob = await generateReceiptPdf(order, primaryColor, contactEmail, contactPhone);
         const file = new File([blob], `receipt-${order.orderNumber}.pdf`, { type: "application/pdf" });
         if (navigator.canShare?.({ files: [file] })) {
           await navigator.share({ files: [file], title: `Receipt #${displayOrderNumber(order)}` });
@@ -628,7 +606,6 @@ export default function SocialProductPage() {
       <ReceiptScreen
         order={completedOrder}
         primaryColor={primaryColor}
-        logoUrl={branding?.logoOverride || product?.store?.logo || null}
         onClose={() => navigate("/")}
       />
     );

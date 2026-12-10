@@ -59,7 +59,14 @@ import {
   productModifiers,
 } from "@shared/schema";
 import { eq, or, isNotNull, isNull, and, desc, sql, inArray, asc, lte, gte, ne } from "drizzle-orm";
-import { canAccessOrderReceipt, isPaidOrderReceipt, isReceiptStaff, receiptPayloadFor } from "./receiptPrivacy";
+import {
+  canAccessOrderReceipt,
+  isPaidOrderReceipt,
+  isReceiptStaff,
+  receiptListScopeFor,
+  receiptPayloadFor,
+} from "./receiptPrivacy";
+import { canAccessGroupRole, GROUP_ACCESS } from "./services/groupChatAccess";
 import { getIceServers } from "./iceServers";
 import { registerCustomOrderRoutes } from "./customOrderRoutes";
 import { cleanVideoUrl, expandVideoLink, isShortVideoLink, parseVideoLink } from "./videoLinks";
@@ -22780,14 +22787,44 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const limit = Math.min(200, Math.max(1, Number(req.query.limit || 50)));
       const me = String(req.user!.id);
       const staff = isReceiptStaff(req.user!);
-      const role = String(req.user!.role || "").toLowerCase().trim().replace(/[\s-]+/g, "_");
-      // Only this person's own receipts, fetched directly (not picked out of the newest 200 on the platform).
+      const personalOnly = String(req.query.scope || "").toLowerCase() === "personal";
+      const listScope = receiptListScopeFor(req.user!.role, personalOnly);
       const ownScope =
-        role === "seller"
+        listScope === "seller_or_buyer"
           ? or(eq(orders.sellerId, me), eq(orders.buyerId, me))
-          : role === "rider"
+          : listScope === "rider"
             ? eq(orders.riderId, me)
             : eq(orders.buyerId, me);
+      const paidFilter = sql`lower(cast(${orders.paymentStatus} as text)) IN ('paid', 'completed', 'success', 'successful')`;
+
+      if (personalOnly) {
+        const paidOrders = await db
+          .select({ id: orders.id })
+          .from(orders)
+          .where(and(ownScope, paidFilter))
+          .orderBy(desc(orders.createdAt))
+          .limit(limit);
+        const orderIds = paidOrders.map((order) => order.id);
+
+        if (orderIds.length) {
+          const existingReceipts = await db
+            .select({ orderId: receipts.orderId })
+            .from(receipts)
+            .where(inArray(receipts.orderId, orderIds));
+          const existingOrderIds = new Set(existingReceipts.map((receipt) => receipt.orderId));
+          const missingOrderIds = orderIds.filter((orderId) => !existingOrderIds.has(orderId));
+          if (missingOrderIds.length) {
+            const generatedReceipts = await ensureReceiptsForOrders(missingOrderIds, {
+              trigger: "payment_success",
+              generatedBy: me,
+              generatedByRole: req.user!.role,
+            });
+            if (generatedReceipts.length !== missingOrderIds.length) {
+              return res.status(500).json({ error: "One or more paid receipts could not be generated." });
+            }
+          }
+        }
+      }
 
       const rows = await db
         .select({
@@ -22811,14 +22848,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         })
         .from(receipts)
         .innerJoin(orders, eq(orders.id, receipts.orderId))
-        .where(
-          staff
-            ? undefined
-            : and(
-                ownScope,
-                sql`lower(cast(${orders.paymentStatus} as text)) IN ('paid', 'completed', 'success', 'successful')`,
-              ),
-        )
+        .where(staff && !personalOnly ? undefined : and(ownScope, paidFilter))
         .orderBy(desc(receipts.updatedAt))
         .limit(limit);
 
@@ -27858,26 +27888,21 @@ Analyze this error and provide a specific fix. Respond with ONLY a valid JSON ob
   });
 
   // ─── Group Chat ──────────────────────────────────────────────────────────────
-  const GROUP_ACCESS: Record<string, string[]> = {
-    staff:   ["super_admin", "admin", "agent", "pickup_agent"],
-    sellers: ["super_admin", "admin", "seller"],
-    riders:  ["super_admin", "rider"],
-  };
-
-  function canAccessGroup(role: string, group: string): boolean {
-    return (GROUP_ACCESS[group] || []).includes(role);
-  }
-
   app.get("/api/group-chat/:group/messages", requireAuth, async (req: AuthRequest, res) => {
     const { group } = req.params;
     const role = req.user!.role;
     if (!GROUP_ACCESS[group]) return res.status(404).json({ error: "Unknown group" });
-    if (!canAccessGroup(role, group)) return res.status(403).json({ error: "Access denied" });
 
     const limit = Math.min(Number(req.query.limit) || 50, 100);
     const before = req.query.before ? new Date(String(req.query.before)) : undefined;
 
     try {
+      const sellerChatEnabled =
+        role !== "seller" || (await resolveRoleFeatures(role))["sellerPages.seller-chat"] !== false;
+      if (!canAccessGroupRole(role, group, sellerChatEnabled)) {
+        return res.status(403).json({ error: "Access denied" });
+      }
+
       const rows = await db
         .select({
           id: groupChatMessages.id,
@@ -27911,7 +27936,6 @@ Analyze this error and provide a specific fix. Respond with ONLY a valid JSON ob
     const { group } = req.params;
     const role = req.user!.role;
     if (!GROUP_ACCESS[group]) return res.status(404).json({ error: "Unknown group" });
-    if (!canAccessGroup(role, group)) return res.status(403).json({ error: "Access denied" });
 
     const { message, messageType = "text", fileUrl } = req.body;
     if (!message || typeof message !== "string" || !message.trim()) {
@@ -27922,6 +27946,12 @@ Analyze this error and provide a specific fix. Respond with ONLY a valid JSON ob
     }
 
     try {
+      const sellerChatEnabled =
+        role !== "seller" || (await resolveRoleFeatures(role))["sellerPages.seller-chat"] !== false;
+      if (!canAccessGroupRole(role, group, sellerChatEnabled)) {
+        return res.status(403).json({ error: "Access denied" });
+      }
+
       const [row] = await db
         .insert(groupChatMessages)
         .values({

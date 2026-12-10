@@ -1,6 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { canAccessOrderReceipt, isPaidOrderReceipt, receiptPayloadFor } from "../receiptPrivacy";
+import {
+  canAccessOrderReceipt,
+  isPaidOrderReceipt,
+  receiptListScopeFor,
+  receiptPayloadFor,
+} from "../receiptPrivacy";
 
 const order = { buyerId: "b1", sellerId: "s1", riderId: "r1", paymentStatus: "paid" };
 const payload = {
@@ -52,6 +57,15 @@ test("only people on the order (or staff) can open the receipt; sellers who buy 
   assert.equal(canAccessOrderReceipt({ ...order, buyerId: "s2" }, { id: "s2", role: "seller" }), true);
   assert.equal(canAccessOrderReceipt(order, { id: "x9", role: "agent" }), false);
   assert.equal(canAccessOrderReceipt(order, { id: "a1", role: "admin" }), true);
+});
+
+test("personal receipt lists use buyer orders for every role while work dashboards retain their role scope", () => {
+  for (const role of ["admin", "super_admin", "agent", "seller"]) {
+    assert.equal(receiptListScopeFor(role, true), "buyer");
+  }
+  assert.equal(receiptListScopeFor("seller"), "seller_or_buyer");
+  assert.equal(receiptListScopeFor("rider"), "rider");
+  assert.equal(receiptListScopeFor("agent"), "buyer");
 });
 
 test("receipt payment status recognizes only successful payments", () => {

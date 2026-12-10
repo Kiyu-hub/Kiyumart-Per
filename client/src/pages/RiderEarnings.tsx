@@ -4,7 +4,8 @@ import { useQuery } from "@tanstack/react-query";
 import DashboardLayout from "@/components/DashboardLayout";
 import { useAuth } from "@/lib/auth";
 import { useLanguage } from "@/contexts/LanguageContext";
-import { buildCsv, createSimplePdf, logReportActivity, triggerDownload } from "@/lib/reporting";
+import { buildCsv, logReportActivity, triggerDownload } from "@/lib/reporting";
+import { downloadReportPdf } from "@/lib/reportPdf";
 import { buildExcelXml, downloadTextFile } from "@/lib/dataExport";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
@@ -176,23 +177,29 @@ export default function RiderEarnings() {
     await logReportActivity({ action: "request", reportType, format: "pdf", scope: reportScope, status: "success" });
     try {
       setExporting("pdf");
-      const lines = [
-        `Generated At: ${new Date().toISOString()}`,
-        `Completed Deliveries: ${completedOrders.length}`,
-        `Total Earnings: ${num(earnings?.total).toFixed(2)}`,
-        `BUS Handoffs: ${metrics.busHandoffs}`,
-        `Distance Covered: ${distanceKm.toFixed(1)} km`,
-        " ",
-      ];
-      exportRows.forEach((row, idx) => {
-        lines.push(`${idx + 1}. ${row.order_id}`);
-        lines.push(`Status: ${row.status} | Method: ${row.delivery_method}`);
-        lines.push(`Created: ${row.created_at} | Delivered: ${row.delivered_at || "N/A"}`);
-        lines.push(" ");
+      await downloadReportPdf({
+        title: "Rider analytics",
+        subtitle: `Generated ${new Date().toLocaleString("en-GB")}`,
+        summary: [
+          ["Completed deliveries", String(completedOrders.length)],
+          ["Total earnings", formatPrice(num(earnings?.total))],
+          ["BUS handoffs", String(metrics.busHandoffs)],
+          ["Distance covered", `${distanceKm.toFixed(1)} km`],
+        ],
+        tables: [{
+          title: "Delivery history",
+          columns: ["Order", "Status", "Method", "Created", "Delivered"],
+          rows: exportRows.map((row) => [
+            row.order_id,
+            row.status,
+            row.delivery_method,
+            row.created_at,
+            row.delivered_at || "N/A",
+          ]),
+        }],
+        fileName: `rider-analytics-${new Date().toISOString().slice(0, 10)}.pdf`,
       });
-      const pdfBytes = createSimplePdf("Kiyumart Rider Analytics Report", lines);
       await logReportActivity({ action: "generate", reportType, format: "pdf", scope: reportScope, status: "success" });
-      triggerDownload(new Blob([pdfBytes], { type: "application/pdf" }), `rider-analytics-${new Date().toISOString().slice(0, 10)}.pdf`);
       await logReportActivity({ action: "download", reportType, format: "pdf", scope: reportScope, status: "success" });
     } catch {
       await logReportActivity({ action: "generate", reportType, format: "pdf", scope: reportScope, status: "failed" });

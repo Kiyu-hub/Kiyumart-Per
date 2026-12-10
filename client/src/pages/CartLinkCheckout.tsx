@@ -12,6 +12,7 @@ import { Loader2, ShoppingCart, CheckCircle2, AlertTriangle, Download, Share2, X
 import { useToast } from "@/hooks/use-toast";
 import { usePlatformSettings } from "@/hooks/usePlatformSettings";
 import logoLight from "@assets/kiyumart_logo_light.png";
+import { loadImageAsPngDataUrl } from "@/lib/pdfReceipt";
 
 interface CartLinkData {
   token: string;
@@ -47,7 +48,7 @@ interface CompletedOrder {
   date: string;
 }
 
-async function generateCartReceiptPdf(order: CompletedOrder, brandColor: string, contactEmail?: string | null, contactPhone?: string | null, logoUrl?: string | null): Promise<Blob> {
+async function generateCartReceiptPdf(order: CompletedOrder, brandColor: string, contactEmail?: string | null, contactPhone?: string | null): Promise<Blob> {
   const { jsPDF } = await import("jspdf");
   const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a5" });
   const W = doc.internal.pageSize.getWidth();
@@ -61,36 +62,11 @@ async function generateCartReceiptPdf(order: CompletedOrder, brandColor: string,
   doc.setFillColor(r, g, b);
   doc.rect(0, 0, W, 28, "F");
 
-  let logoLoaded = false;
-  const logoSources = [logoUrl, logoLight]
-    .filter((source): source is string => Boolean(source))
-    .filter((source, index, sources) => sources.indexOf(source) === index);
-  for (const source of logoSources) {
-    try {
-      const img = new Image();
-      img.crossOrigin = "anonymous";
-      await new Promise<void>((resolve, reject) => {
-        const timeout = window.setTimeout(() => reject(new Error("Logo load timed out")), 3000);
-        img.onload = () => { window.clearTimeout(timeout); resolve(); };
-        img.onerror = () => { window.clearTimeout(timeout); reject(new Error("Could not load receipt logo")); };
-        img.src = source;
-      });
-      const canvas = document.createElement("canvas");
-      canvas.width = img.naturalWidth || 120; canvas.height = img.naturalHeight || 120;
-      const ctx = canvas.getContext("2d");
-      if (!ctx) throw new Error("Could not prepare receipt logo");
-      ctx.drawImage(img, 0, 0);
-      const aspectRatio = canvas.width / canvas.height || 1;
-      const logoWidth = Math.min(74, 18 * aspectRatio);
-      const logoHeight = logoWidth / aspectRatio;
-      doc.addImage(canvas.toDataURL("image/png"), "PNG", (W - logoWidth) / 2, (28 - logoHeight) / 2, logoWidth, logoHeight);
-      logoLoaded = true;
-      break;
-    } catch {
-      // Try the KiyuMart logo if the store logo cannot be loaded.
-    }
-  }
-  if (!logoLoaded) throw new Error("The receipt logo could not be loaded.");
+  const logo = await loadImageAsPngDataUrl(logoLight);
+  const aspectRatio = logo.width / logo.height || 1;
+  const logoWidth = Math.min(74, 18 * aspectRatio);
+  const logoHeight = logoWidth / aspectRatio;
+  doc.addImage(logo.dataUrl, "PNG", (W - logoWidth) / 2, (28 - logoHeight) / 2, logoWidth, logoHeight);
 
   doc.setTextColor(r, g, b);
   doc.setFontSize(13);
@@ -149,12 +125,10 @@ async function generateCartReceiptPdf(order: CompletedOrder, brandColor: string,
 function ReceiptScreen({
   order,
   brandColor,
-  logoUrl,
   onClose,
 }: {
   order: CompletedOrder;
   brandColor: string;
-  logoUrl?: string | null;
   onClose: () => void;
 }) {
   const { toast } = useToast();
@@ -179,7 +153,7 @@ function ReceiptScreen({
   const handleDownload = async () => {
     setGeneratingPdf(true);
     try {
-      const blob = await generateCartReceiptPdf(order, brandColor, contactEmail, contactPhone, logoUrl);
+      const blob = await generateCartReceiptPdf(order, brandColor, contactEmail, contactPhone);
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url; a.download = `receipt-${order.orderNumber}.pdf`; a.click();
@@ -199,7 +173,7 @@ function ReceiptScreen({
     if (navigator.share) {
       try {
         setGeneratingPdf(true);
-        const blob = await generateCartReceiptPdf(order, brandColor, contactEmail, contactPhone, logoUrl);
+        const blob = await generateCartReceiptPdf(order, brandColor, contactEmail, contactPhone);
         const file = new File([blob], `receipt-${order.orderNumber}.pdf`, { type: "application/pdf" });
         if (navigator.canShare?.({ files: [file] })) {
           await navigator.share({ files: [file], title: `Receipt #${displayOrderNumber(order)}` });
@@ -528,7 +502,7 @@ export default function CartLinkCheckout() {
   const isExpired = cart ? new Date(cart.expiresAt) < new Date() : false;
 
   if (completedOrder) {
-    return <ReceiptScreen order={completedOrder} brandColor={brandColor} logoUrl={cart?.storeLogo || null} onClose={() => window.location.href = "/"} />;
+    return <ReceiptScreen order={completedOrder} brandColor={brandColor} onClose={() => window.location.href = "/"} />;
   }
 
   if (isLoading) {

@@ -43,9 +43,9 @@ export default function PaidReceipts() {
   const colors = subpageColors(isDark);
 
   const { data: receipts = [], isLoading, isError, error, refetch } = useQuery<ReceiptOrder[]>({
-    queryKey: ["/api/receipts", "paid-receipts"],
+    queryKey: ["/api/receipts", "paid-receipts", "personal"],
     queryFn: async () => {
-      const response = await fetch("/api/receipts?limit=200", { credentials: "include" });
+      const response = await fetch("/api/receipts?limit=200&scope=personal", { credentials: "include" });
       if (!response.ok) throw new Error("Failed to load paid receipts");
       return response.json();
     },

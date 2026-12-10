@@ -235,7 +235,7 @@ function InactiveAccountNotice({
             <div>
               <h1 className="text-2xl font-semibold">Account Deactivated</h1>
               <p className="text-sm text-muted-foreground">
-                Your {role} dashboard is restricted. Use the support ticket section in the sidebar to submit your appeal.
+                Your account dashboard is restricted. Use the support ticket section in the sidebar to submit your appeal.
               </p>
             </div>
           </div>
@@ -306,8 +306,10 @@ export default function DashboardLayout({
     if (activeItem === "dashboard") {
       const roleLabel =
         normalizedRole === "super_admin"
-          ? "Super Admin"
-          : normalizedRole.charAt(0).toUpperCase() + normalizedRole.slice(1);
+          ? "Support Staff"
+          : normalizedRole === "admin"
+            ? "Support Staff"
+            : normalizedRole.charAt(0).toUpperCase() + normalizedRole.slice(1);
       return `${roleLabel} Dashboard`;
     }
 
