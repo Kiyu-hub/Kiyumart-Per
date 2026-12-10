@@ -7,6 +7,8 @@ import type { Socket } from "socket.io-client";
 import { connectRealtime } from "@/lib/realtimeSocket";
 import { subscribeTrackingNotifications } from "@/tracking/notifications/trackingNotificationService";
 import { usageMonitor } from "@/tracking/usage/usageMonitor";
+import { ToastAction } from "@/components/ui/toast";
+import { useLocation } from "wouter";
 
 interface NotificationContextType {
   socket: Socket | null;
@@ -26,8 +28,17 @@ export function useSocket() {
 export function NotificationProvider({ children }: { children: ReactNode }) {
   const { user } = useAuth();
   const { toast } = useToast();
+  const [, navigate] = useLocation();
   const [socket, setSocket] = useState<Socket | null>(null);
   const [isConnected, setIsConnected] = useState(false);
+  const orderToastAction = useCallback((orderId?: string) => {
+    if (user?.role !== "buyer" || !orderId) return undefined;
+    return (
+      <ToastAction altText="Open order details" onClick={() => navigate(`/orders/${encodeURIComponent(orderId)}`)}>
+        View order
+      </ToastAction>
+    );
+  }, [navigate, user?.role]);
   const showDeviceNotification = useCallback((title: string, message: string, tag?: string) => {
     if (typeof window === "undefined") return;
     if (!("Notification" in window)) return;
@@ -207,6 +218,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
       toast({
         title: "Order Status Updated",
         description: `Order #${data.orderNumber} is now ${data.status}`,
+        action: orderToastAction(data.orderId),
         duration: 5000,
       });
 
@@ -214,6 +226,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
         toast({
           title: "🎉 Order Delivered!",
           description: `Order #${data.orderNumber} has been successfully delivered`,
+          action: orderToastAction(data.orderId),
           duration: 7000,
         });
       }
@@ -281,6 +294,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
       timestamp: string;
     }) => {
       console.log("🚚 Rider location updated:", data);
+      if (user?.role !== "buyer") return;
       
       // Only show notification occasionally, not for every location update
       const lastNotification = localStorage.getItem(`rider_notif_${data.orderId}`);
@@ -292,7 +306,8 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
         toast({
           title: "Delivery Update",
           description: `Your delivery for Order #${data.orderNumber} is on the way`,
-          duration: 4000,
+          action: orderToastAction(data.orderId),
+          duration: 8000,
         });
       }
     });
@@ -340,6 +355,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
       toast({
         title: "Order Out for Delivery",
         description: `Order #${data.orderNumber} is out for delivery`,
+        action: orderToastAction(data.orderId),
         duration: 6000,
       });
     };
@@ -486,7 +502,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
       setSocket(null);
       setIsConnected(false);
     };
-  }, [user?.id, user?.role, toast, playNotificationSound, showDeviceNotification, invalidateOrderQueries, invalidatePlatformQueries]);
+  }, [user?.id, user?.role, toast, playNotificationSound, showDeviceNotification, invalidateOrderQueries, invalidatePlatformQueries, orderToastAction]);
 
   return (
     <NotificationContext.Provider value={{ socket, isConnected }}>

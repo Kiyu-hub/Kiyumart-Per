@@ -18,6 +18,7 @@ import { DELIVERY_COPY, formatGhanaPhone } from "@/lib/deliveryLocation";
 import { deliveryCopyKey } from "@/pages/mobile/MobileOrderPlaced";
 import { isPaymentSettled, orderFlow, orderPaymentNotice, stepIndex, STEP_NAMES, buyerStepLines } from "@shared/orderSteps";
 import { apiRequest, queryClient } from "@/lib/queryClient";
+import { canBuyerConfirmOrderReceived } from "@/lib/receiptConfirmation";
 
 /*
  * Phone "Track order" page for shop orders (approved 28 Nov 2026,
@@ -56,6 +57,8 @@ interface TrackOrder {
   deliveryOtp?: string | null;
   pickupOtp?: string | null;
   createdAt: string;
+  updatedAt?: string | null;
+  deliveredAt?: string | null;
   items?: TrackItem[];
   sellerInfo?: { storeName?: string | null; name?: string | null } | null;
   riderInfo?: { name?: string | null; phone?: string | null; vehicleType?: string | null; vehiclePlateNumber?: string | null } | null;
@@ -182,7 +185,7 @@ export default function MobileOrderTracking() {
           ? c.soft
           : "#A35A00";
   // Shop-booked delivery on its way: the buyer confirms they have it.
-  const canConfirmReceived = !cancelled && !waitingForPayment && ["en_route", "delivered"].includes(status) && !finished;
+  const canConfirmReceived = !cancelled && !waitingForPayment && canBuyerConfirmOrderReceived(order);
   // In-app call with the rider during a delivery (KiyuMart riders on). The call
   // screen shows the rider's photo and name only; numbers stay private.
   const riderId = (order as any).riderId as string | undefined;

@@ -1,5 +1,6 @@
 import { canGoBackInApp, goBack } from "@/lib/navigation";
 import { displayOrderNumber } from "@/lib/orderNumber";
+import { canBuyerConfirmOrderReceived } from "@/lib/receiptConfirmation";
 import { lazyWithRetry } from "@/lib/staleChunkReload";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -436,7 +437,7 @@ function OrderTrackingMain() {
   const hasOrders = orders.length > 0;
   // Buyer confirms shop-booked deliveries ("I've got my order"); same as phone.
   const awaitingReceipt = user && user.role === "buyer"
-    ? orders.filter((o: any) => o.buyerId === user.id && ["en_route", "delivered"].includes(String(o.status || "").toLowerCase()) && o.paymentStatus === "completed")
+    ? (isOrderDetailsMode ? filteredOrders : orders).filter((o: any) => o.buyerId === user.id && canBuyerConfirmOrderReceived(o))
     : [];
   const confirmReceived = async (orderId: string) => {
     try {

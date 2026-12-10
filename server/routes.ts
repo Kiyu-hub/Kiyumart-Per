@@ -12966,7 +12966,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
             pickupAgentId: primaryAgent?.id || null,
             pickupAgentName: primaryAgent ? resolveUserDisplayName(primaryAgent) : null,
             pickupAgentPhone: primaryAgent?.phone || null,
-            link: `/track?orderId=${updatedOrder.id}`,
+            link: `/orders/${encodeURIComponent(updatedOrder.id)}`,
           },
         } as any);
 
@@ -13283,7 +13283,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       type: "order",
       title: "Rider on the way",
       message: `A rider will deliver order ${order.orderNumber}. You can follow it on Track order.`,
-      metadata: { link: `/track?orderId=${orderId}` } as any,
+      metadata: { orderId, link: `/orders/${encodeURIComponent(orderId)}` } as any,
     });
 
     io.emit("order_rider_assigned", {

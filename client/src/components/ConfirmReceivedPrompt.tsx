@@ -5,6 +5,7 @@ import { PackageCheck } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { queryClient } from "@/lib/queryClient";
 import { displayOrderNumber } from "@/lib/orderNumber";
+import { canBuyerConfirmOrderReceived } from "@/lib/receiptConfirmation";
 
 /**
  * Asks the buyer "Did you get your order?" once a shop-booked delivery is on
@@ -41,9 +42,7 @@ export default function ConfirmReceivedPrompt() {
   const order = useMemo(() => {
     const s = snoozed();
     return orders.find((o) =>
-      ["en_route", "delivered"].includes(String(o?.status || "").toLowerCase()) &&
-      o.paymentStatus === "completed" &&
-      Date.now() - new Date(o.deliveredAt || o.updatedAt || o.createdAt).getTime() >= 60 * 60 * 1000 &&
+      canBuyerConfirmOrderReceived(o) &&
       o.id !== hidden &&
       Date.now() - Number(s[o.id] || 0) > SNOOZE_MS,
     );

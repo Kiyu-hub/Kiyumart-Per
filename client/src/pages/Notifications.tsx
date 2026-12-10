@@ -46,6 +46,9 @@ export default function Notifications() {
     const isAgent = user?.role === "agent";
     const rolePrefix = isAdmin ? "/admin" : `/${user?.role}`;
 
+    if (notification.type === "order" && isBuyer && metadata.orderId) {
+      return `/orders/${encodeURIComponent(String(metadata.orderId))}`;
+    }
     if (metadata.link) return metadata.link;
     if (metadata.promotionApplicationId && isAdmin) {
       return `/admin/applications?tab=promotions&promotionId=${encodeURIComponent(String(metadata.promotionApplicationId))}`;
