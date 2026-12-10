@@ -21,8 +21,9 @@ import PaymentStatusScreen from "@/components/mobile/PaymentStatusScreen";
 import { useMobileDevice } from "@/hooks/useMobileDevice";
 import { useAuth } from "@/lib/auth";
 import MobileOrderPlaced from "@/pages/mobile/MobileOrderPlaced";
-import { generateBrandedReceiptPdf } from "@/lib/pdfReceipt";
+import { generateBrandedReceiptPdf, svgElementToPngDataUrl } from "@/lib/pdfReceipt";
 import { triggerDownload } from "@/lib/reporting";
+import logoLight from "@assets/kiyumart_logo_light.png";
 
 interface Order {
   id: string;
@@ -457,10 +458,15 @@ export default function PaymentSuccess() {
               onClick={async () => {
                 setGeneratingPdf(true);
                 try {
+                  const qrSvg = document.querySelector<SVGSVGElement>('svg[data-testid="qr-code"]');
+                  if (!qrSvg) throw new Error("The order QR code is not available.");
+                  const qrCodeDataUrl = await svgElementToPngDataUrl(qrSvg);
                   const blob = await generateBrandedReceiptPdf({
                     brandColor: primaryColor || "#009688",
                     brandName: platformName || "KiyuMart",
-                    logoUrl: logo || null,
+                    logoUrl: logo || logoLight,
+                    fallbackLogoUrl: logoLight,
+                    qrCodeDataUrl,
                     orderNumber: displayOrderNumber(order),
                     date: new Date(order.createdAt).toLocaleDateString("en-GH", {
                       year: "numeric",

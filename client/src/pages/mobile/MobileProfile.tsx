@@ -399,7 +399,7 @@ export function MobileProfile() {
 
       <PlainGroup title="Activity" isDark={isDark}>
         <PlainRow icon={ShoppingBag} label="My orders" onClick={() => navigate('/orders')} isDark={isDark} />
-        {isBuyer && <PlainRow icon={FileText} label="Receipts" right={paidOrders.length || undefined} onClick={() => navigate('/orders?tab=receipts')} isDark={isDark} />}
+        {isBuyer && <PlainRow icon={FileText} label="Receipts" right={paidOrders.length || undefined} onClick={() => navigate('/profile/receipts')} isDark={isDark} />}
         <PlainRow icon={Scissors} label="My custom orders" onClick={() => navigate('/custom-orders')} isDark={isDark} />
         <PlainRow icon={Heart} label="Wishlist" onClick={() => navigate('/wishlist')} isDark={isDark} />
         <PlainRow icon={Bell} label="Notifications" right={notifCount > 99 ? '99+' : notifCount} onClick={() => navigate('/notifications')} isDark={isDark} last />

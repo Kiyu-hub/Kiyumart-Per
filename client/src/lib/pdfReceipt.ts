@@ -14,6 +14,10 @@ export interface PdfReceiptInput {
   brandName: string;
   /** Optional logo URL (PNG/JPG). Stays optional — falls back to text. */
   logoUrl?: string | null;
+  /** Local brand logo used if the configured logo cannot be loaded. */
+  fallbackLogoUrl?: string | null;
+  /** QR code already rendered by the receipt page. */
+  qrCodeDataUrl?: string | null;
   /** Order metadata rendered in the meta section. */
   orderNumber: string;
   date: string;
@@ -45,6 +49,33 @@ function parseHex(hex: string): [number, number, number] {
   ];
 }
 
+export async function svgElementToPngDataUrl(svg: SVGSVGElement): Promise<string> {
+  const markup = new XMLSerializer().serializeToString(svg);
+  const objectUrl = URL.createObjectURL(
+    new Blob([markup], { type: "image/svg+xml;charset=utf-8" }),
+  );
+  try {
+    const image = new Image();
+    await new Promise<void>((resolve, reject) => {
+      image.onload = () => resolve();
+      image.onerror = () => reject(new Error("Could not load the receipt QR code."));
+      image.src = objectUrl;
+    });
+
+    const canvas = document.createElement("canvas");
+    canvas.width = 512;
+    canvas.height = 512;
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("Could not prepare the receipt QR code.");
+    context.fillStyle = "#FFFFFF";
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL("image/png");
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
 export async function generateBrandedReceiptPdf(input: PdfReceiptInput): Promise<Blob> {
   const { jsPDF } = await import("jspdf");
   const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a5" });
@@ -57,34 +88,63 @@ export async function generateBrandedReceiptPdf(input: PdfReceiptInput): Promise
   doc.setFillColor(r, g, b);
   doc.rect(0, 0, W, 28, "F");
 
-  let headerY = 10;
-  if (input.logoUrl) {
+  let logoLoaded = false;
+  const logoSources = [input.logoUrl, input.fallbackLogoUrl]
+    .filter((src): src is string => Boolean(src))
+    .filter((src, index, sources) => sources.indexOf(src) === index);
+  for (const logoSource of logoSources) {
     try {
       const img = new Image();
       img.crossOrigin = "anonymous";
       await new Promise<void>((resolve, reject) => {
-        img.onload = () => resolve();
-        img.onerror = () => reject();
-        img.src = input.logoUrl!;
-        setTimeout(() => reject(), 3000);
+        const timeout = window.setTimeout(() => reject(new Error("Logo load timed out")), 3000);
+        img.onload = () => {
+          window.clearTimeout(timeout);
+          resolve();
+        };
+        img.onerror = () => {
+          window.clearTimeout(timeout);
+          reject(new Error("Could not load receipt logo"));
+        };
+        img.src = logoSource;
       });
       const canvas = document.createElement("canvas");
       canvas.width = img.naturalWidth || 120;
       canvas.height = img.naturalHeight || 120;
-      const ctx = canvas.getContext("2d")!;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) throw new Error("Could not prepare receipt logo");
       ctx.drawImage(img, 0, 0);
-      doc.addImage(canvas.toDataURL("image/png"), "PNG", (W - 14) / 2, 5, 14, 14);
-      headerY = 21;
+      const maxWidth = input.qrCodeDataUrl ? 74 : 92;
+      const maxHeight = 18;
+      const aspectRatio = canvas.width / canvas.height || 1;
+      const logoWidth = Math.min(maxWidth, maxHeight * aspectRatio);
+      const logoHeight = logoWidth / aspectRatio;
+      const logoX = input.qrCodeDataUrl ? 14 : (W - logoWidth) / 2;
+      doc.addImage(
+        canvas.toDataURL("image/png"),
+        "PNG",
+        logoX,
+        (28 - logoHeight) / 2,
+        logoWidth,
+        logoHeight,
+      );
+      logoLoaded = true;
+      break;
     } catch {
-      headerY = 10;
+      // Try the fallback logo before using the brand name.
     }
   }
-  doc.setTextColor(255, 255, 255);
-  doc.setFontSize(input.logoUrl ? 9 : 14);
-  doc.setFont("helvetica", "bold");
-  doc.text(input.brandName || "Order Receipt", W / 2, headerY + (input.logoUrl ? 0 : 4), {
-    align: "center",
-  });
+  if (!logoLoaded) {
+    doc.setTextColor(255, 255, 255);
+    doc.setFontSize(14);
+    doc.setFont("helvetica", "bold");
+    doc.text(input.brandName || "Order Receipt", W / 2, 16, { align: "center" });
+  }
+  if (input.qrCodeDataUrl) {
+    doc.setFillColor(255, 255, 255);
+    doc.roundedRect(W - 27, 2, 25, 24, 1, 1, "F");
+    doc.addImage(input.qrCodeDataUrl, "PNG", W - 25, 4, 20, 20);
+  }
 
   doc.setTextColor(r, g, b);
   doc.setFontSize(13);

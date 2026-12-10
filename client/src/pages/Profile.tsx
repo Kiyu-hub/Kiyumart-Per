@@ -648,7 +648,7 @@ export default function Profile() {
                       </CardDescription>
                     </div>
                     {user?.role === "buyer" && (
-                      <Button variant="outline" size="sm" onClick={() => navigate("/orders?tab=receipts")} data-testid="button-profile-receipts">
+                      <Button variant="outline" size="sm" onClick={() => navigate("/profile/receipts")} data-testid="button-profile-receipts">
                         Receipts
                       </Button>
                     )}
@@ -686,16 +686,6 @@ export default function Profile() {
                             </p>
                           </div>
                           <div className="flex flex-wrap justify-end gap-2">
-                            {order.buyerId === user?.id && ["paid", "completed", "success", "successful"].includes(String(order.paymentStatus || "").toLowerCase()) && (
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                onClick={() => navigate(`/orders/${encodeURIComponent(order.id)}/receipt`)}
-                                data-testid={`button-profile-receipt-${order.id}`}
-                              >
-                                Receipt
-                              </Button>
-                            )}
                             <Button
                               variant="outline"
                               size="sm"

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useLocation, useParams } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, CheckCircle, Download } from "lucide-react";
@@ -10,7 +10,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/lib/auth";
 import { buildCsv, logReportActivity, triggerDownload } from "@/lib/reporting";
 import { buildExcelXml, downloadTextFile } from "@/lib/dataExport";
-import { generateBrandedReceiptPdf } from "@/lib/pdfReceipt";
+import { generateBrandedReceiptPdf, svgElementToPngDataUrl } from "@/lib/pdfReceipt";
 import { displayOrderNumber } from "@/lib/orderNumber";
 import { usePlatformSettings } from "@/hooks/usePlatformSettings";
 import QRCode from "react-qr-code";
@@ -20,6 +20,7 @@ import { useMobileDevice } from "@/hooks/useMobileDevice";
 import { SubpageShell, useSubpageDark } from "@/components/mobile/MobileSubpage";
 import { goBack } from "@/lib/navigation";
 import { stepLabel, stepTone } from "@shared/orderSteps";
+import logoLight from "@assets/kiyumart_logo_light.png";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -99,6 +100,7 @@ export default function EReceipt() {
   const { formatPrice } = useLanguage();
   const { toast } = useToast();
   const { user } = useAuth();
+  const qrCodeRef = useRef<HTMLDivElement>(null);
   const platform = usePlatformSettings();
   const { isMobile } = useMobileDevice();
   const isDark = useSubpageDark();
@@ -141,7 +143,7 @@ export default function EReceipt() {
           <h2 className="text-xl font-semibold mb-2">
             {error instanceof Error ? error.message : "Receipt not found"}
           </h2>
-          <Button onClick={() => navigate("/orders")}>View All Orders</Button>
+          <Button onClick={() => navigate("/profile/receipts")}>View Receipts</Button>
         </div>
       </div>
     );
@@ -244,12 +246,17 @@ export default function EReceipt() {
     await logReportActivity({ action: "request", reportType: "order_receipt", format: "pdf", scope: reportScope, status: "success" });
     try {
       setExporting("pdf");
+      const qrSvg = qrCodeRef.current?.querySelector("svg");
+      if (!qrSvg) throw new Error("The receipt QR code is not available.");
+      const qrCodeDataUrl = await svgElementToPngDataUrl(qrSvg);
       // Platform-branded PDF — same A5 layout as the magic-link receipt
       // but pulling brand info from platform_settings instead of the store.
       const blob = await generateBrandedReceiptPdf({
         brandColor: platform.primaryColor || "#009688",
         brandName: platform.platformName || "KiyuMart",
-        logoUrl: platform.logoLight || platform.logo || platform.favicon || null,
+        logoUrl: platform.logoLight || platform.logo || platform.favicon || logoLight,
+        fallbackLogoUrl: logoLight,
+        qrCodeDataUrl,
         orderNumber: displayOrderNumber(data.order) || data.receipt.receiptNumber,
         date: new Date(data.order.createdAt).toLocaleDateString("en-GH", {
           year: "numeric",
@@ -276,9 +283,13 @@ export default function EReceipt() {
       triggerDownload(blob, `receipt-${displayOrderNumber(data.order)}.pdf`);
       await logReportActivity({ action: "download", reportType: "order_receipt", format: "pdf", scope: reportScope, status: "success" });
       toast({ title: "PDF receipt downloaded" });
-    } catch {
+    } catch (error) {
       await logReportActivity({ action: "generate", reportType: "order_receipt", format: "pdf", scope: reportScope, status: "failed" });
-      toast({ title: "Couldn't generate PDF", description: "Please try again.", variant: "destructive" });
+      toast({
+        title: "Couldn't generate PDF",
+        description: error instanceof Error ? error.message : "Please try again.",
+        variant: "destructive",
+      });
     } finally {
       setExporting("none");
     }
@@ -351,7 +362,7 @@ export default function EReceipt() {
                 <h2 className="text-xl font-bold" data-testid="text-receipt-number">{data.receipt.receiptNumber}</h2>
                 <p className={`mt-1 text-sm font-medium ${orderStatusTone}`}>{orderStatusText}</p>
               </div>
-              <div className="inline-block p-4 bg-white rounded-lg">
+              <div ref={qrCodeRef} className="inline-block p-4 bg-white rounded-lg">
                 <QRCode value={`RECEIPT:${data.receipt.receiptNumber}|ORDER:${data.order.id}`} size={200} level="H" data-testid="qr-code-receipt" />
               </div>
             </div>
@@ -408,7 +419,7 @@ export default function EReceipt() {
 
   if (isMobile) {
     return (
-      <SubpageShell title="Receipt" isDark={isDark} right={exportMenu} onBack={() => goBack(`/orders/${id}`)} testId="mobile-receipt">
+      <SubpageShell title="Receipt" isDark={isDark} right={exportMenu} onBack={() => goBack("/profile/receipts")} testId="mobile-receipt">
         <div className="px-4 pb-10 pt-1">{body}</div>
       </SubpageShell>
     );
@@ -421,9 +432,9 @@ export default function EReceipt() {
       <main className="flex-1 container mx-auto px-4 py-8 max-w-3xl">
         <div className="mb-6 flex items-center justify-between gap-4">
           <div>
-            <Button variant="ghost" onClick={() => navigate(`/orders/${id}`)} className="mb-4" data-testid="button-back">
+            <Button variant="ghost" onClick={() => navigate("/profile/receipts")} className="mb-4" data-testid="button-back">
               <ArrowLeft className="h-4 w-4 mr-2" />
-              Back to Order
+              Back to Receipts
             </Button>
             <h1 className="text-3xl font-bold">Receipt</h1>
           </div>

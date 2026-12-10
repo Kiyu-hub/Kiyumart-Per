@@ -134,6 +134,7 @@ const SuperAdminPermissions = lazyWithRetry(() => import("@/pages/SuperAdminPerm
 const DynamicPage = lazyWithRetry(() => import("@/pages/DynamicPage"));
 const SearchPage = lazyWithRetry(() => import("@/pages/SearchPage"));
 const EReceipt = lazyWithRetry(() => import("@/pages/EReceipt"));
+const PaidReceipts = lazyWithRetry(() => import("@/pages/PaidReceipts"));
 const SellerRatings = lazyWithRetry(() => import("@/pages/SellerRatings"));
 const PickupAgentEarnings = lazyWithRetry(() => import("@/pages/PickupAgentEarnings"));
 const PickupAgentShift = lazyWithRetry(() => import("@/pages/PickupAgentShift"));
@@ -619,6 +620,7 @@ function Router() {
       <Route path="/settings" component={Settings} />
       <Route path="/change-password" component={ChangePassword} />
       <Route path="/wishlist" component={Wishlist} />
+      <Route path="/profile/receipts" component={PaidReceipts} />
       <Route path="/orders/:id/receipt" component={EReceipt} />
       <Route path="/orders/:id" component={OrderTracking} />
       <Route path="/orders" component={Orders} />

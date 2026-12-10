@@ -14,7 +14,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
 import ThemeToggle from "@/components/ThemeToggle";
-import { Package, Clock, CheckCircle, XCircle, Truck, CreditCard, AlertCircle, Loader2, MapPin, Headphones, Trash2, AlertTriangle, FileText } from "lucide-react";
+import { Package, Clock, CheckCircle, XCircle, Truck, CreditCard, AlertCircle, Loader2, MapPin, Headphones, Trash2, AlertTriangle } from "lucide-react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -188,12 +188,6 @@ export default function Orders() {
     staleTime: 0,
     refetchInterval: 15000,
   });
-  const isPaidOrder = (order: Order) =>
-    ["paid", "completed", "success", "successful"].includes(normalize(order.paymentStatus));
-  const paidOrders = orders
-    .filter(isPaidOrder)
-    .sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
-
   const formatItemSelection = (item?: { selectedColor?: string | null; selectedSize?: string | null }) => {
     const parts = [
       item?.selectedColor ? `Color: ${item.selectedColor}` : null,
@@ -607,23 +601,6 @@ export default function Orders() {
               >
                 {paymentButtonConfig.label}
               </Button>
-              {/* Receipt — only for paid orders. Opens the platform-branded
-                  E-Receipt with the PDF download. */}
-              {isPaidOrder(order) && (
-                <Button
-                  className="w-full"
-                  variant="ghost"
-                  size="sm"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    navigate(`/orders/${encodeURIComponent(order.id)}/receipt`);
-                  }}
-                  data-testid={`button-receipt-${order.id}`}
-                >
-                  <FileText className="mr-2 h-4 w-4" />
-                  Receipt
-                </Button>
-              )}
               {/* Cancel — only for unpaid/pending orders */}
               {["pending", "created"].includes(normalize(order.status)) &&
                 ["pending", "failed"].includes(normalizePaymentStatus(order.paymentStatus)) && (
@@ -773,7 +750,7 @@ export default function Orders() {
             </p>
           </div>
 
-          <Tabs defaultValue={new URLSearchParams(window.location.search).get("tab") === "receipts" ? "receipts" : "all"} className="w-full">
+          <Tabs defaultValue="all" className="w-full">
             <TabsList className="grid w-full grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-1">
               <TabsTrigger value="all" data-testid="tab-all">
                 {getOrderFlowLabel("all")} ({orders.length})
@@ -789,9 +766,6 @@ export default function Orders() {
               </TabsTrigger>
               <TabsTrigger value="cancelled" data-testid="tab-cancelled">
                 {getOrderFlowLabel("cancelled")} ({filterOrdersByStatus("cancelled").length})
-              </TabsTrigger>
-              <TabsTrigger value="receipts" data-testid="tab-receipts">
-                Receipts ({paidOrders.length})
               </TabsTrigger>
             </TabsList>
 
@@ -821,19 +795,6 @@ export default function Orders() {
                 )}
               </TabsContent>
             ))}
-            <TabsContent value="receipts" className="mt-6">
-              {paidOrders.length === 0 ? (
-                <div className="text-center py-12">
-                  <Package className="h-16 w-16 mx-auto text-muted-foreground mb-4" />
-                  <h3 className="text-lg font-semibold mb-2">No paid receipts yet</h3>
-                  <p className="text-muted-foreground">Receipts for successful payments will appear here.</p>
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                  {paidOrders.map((order) => <OrderCard key={order.id} order={order} />)}
-                </div>
-              )}
-            </TabsContent>
           </Tabs>
         </div>
       </main>
