@@ -23,7 +23,7 @@ import { fetchSameOriginJson } from "@/lib/queryClient";
 import { usePlatformSettings } from "@/hooks/usePlatformSettings";
 import { useToast } from "@/hooks/use-toast";
 import { getMobileNavVariant } from "@/lib/homeVariant";
-import { buildMarketplaceCategoryCollections, type MarketplaceCategoryCollection } from "@/lib/marketplaceCategoryGroups";
+import { buildMarketplaceCategoryCollections } from "@/lib/marketplaceCategoryGroups";
 import { productMatchesCategory } from "@/lib/categoryUtils";
 import UserAvatar from "@/components/UserAvatar";
 import { Button } from "@/components/ui/button";
@@ -200,45 +200,6 @@ function CategoryCircle({ cat, onClick }: { cat: any; onClick: () => void }) {
         overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical',
       } as React.CSSProperties}>
         {cat?.name}
-      </span>
-    </button>
-  );
-}
-
-function CategoryCollectionCard({
-  collection,
-  onClick,
-}: {
-  collection: MarketplaceCategoryCollection<Category>;
-  onClick: () => void;
-}) {
-  const detail = collection.productCount > 0
-    ? `${collection.productCount} ${collection.productCount === 1 ? "item" : "items"}`
-    : `${collection.categoryCount} ${collection.categoryCount === 1 ? "category" : "categories"}`;
-
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="kmf-press"
-      aria-label={`${collection.name}, ${detail}`}
-      style={{
-        flex: "none", width: 148, height: 116, position: "relative", overflow: "hidden",
-        border: `1px solid ${MO}`, borderRadius: 14, padding: 0, background: SHI,
-        textAlign: "left", cursor: "pointer", color: "#fff",
-      }}
-    >
-      <img
-        src={collection.image}
-        alt=""
-        loading="lazy"
-        onError={(event) => { event.currentTarget.style.display = "none"; }}
-        style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }}
-      />
-      <span aria-hidden="true" style={{ position: "absolute", inset: 0, background: "linear-gradient(180deg,rgba(0,0,0,.03) 24%,rgba(0,0,0,.76))" }} />
-      <span style={{ position: "absolute", left: 10, right: 10, bottom: 9 }}>
-        <span style={{ display: "block", fontSize: 13, fontWeight: 750, lineHeight: 1.15 }}>{collection.name}</span>
-        <span style={{ display: "block", fontSize: 10.5, marginTop: 4, opacity: 0.88 }}>{detail}</span>
       </span>
     </button>
   );
@@ -726,7 +687,7 @@ export function MobileHomeFashion({
       {/* Promotional banner (existing admin-managed data) */}
       <FashionBannerSlider />
 
-      {/* Shop by Category OR Shop by Store (admin shopDisplayMode) — same circle style */}
+      {/* Shop by Category OR Shop by Store (admin shopDisplayMode) */}
       {(showCategories || showStores) && (
         <section className="kmf-fade" data-discovery={discoveryByStore ? 'by-store' : 'by-category'}>
           <SectionHeader
@@ -753,11 +714,11 @@ export function MobileHomeFashion({
               ))}
             </div>
           ) : (
-            <div className="kmf-rail" data-testid="mobile-category-collections">
+            <div className="kmf-rail" style={{ gap: 14 }} data-testid="mobile-category-collections">
               {visibleCategoryCollections.map((collection) => (
-                <CategoryCollectionCard
+                <CategoryCircle
                   key={collection.key}
-                  collection={collection}
+                  cat={{ name: collection.name, image: collection.image }}
                   onClick={() => navigate(
                     collection.isMajor
                       ? `/products?categoryGroup=${encodeURIComponent(collection.slug)}`
