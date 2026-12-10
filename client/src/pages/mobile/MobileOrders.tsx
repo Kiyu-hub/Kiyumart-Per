@@ -8,12 +8,11 @@ import { useLocation } from "wouter";
 import { ChevronRight, ShoppingBag } from "lucide-react";
 import { useHaptic } from "@/hooks/useHaptic";
 import { SubpageShell, SubpageTabs, subpageColors, useSubpageDark, SUB_TEAL } from "@/components/mobile/MobileSubpage";
-import { DataExportButtons } from "@/components/DataExportButtons";
 
 /*
  * Phone "My orders" (approved 28 Nov 2026). Plain list, All / Active / Completed /
- * Cancelled. Delivered orders count as Completed. Orders from one checkout are
- * grouped so each multi-shop purchase appears once.
+ * Cancelled / Receipts. Delivered orders count as Completed. Orders from one
+ * checkout are grouped so each multi-shop purchase appears once.
  */
 
 interface OrderItem {
@@ -30,7 +29,7 @@ interface Order {
   seller?: { storeName?: string | null } | null;
 }
 type OrderGroup = CheckoutOrderGroup<Order>;
-type FilterTab = "all" | "active" | "completed" | "cancelled";
+type FilterTab = "all" | "active" | "completed" | "cancelled" | "receipts";
 
 interface MobileOrdersProps {
   orders: Order[];
@@ -42,6 +41,7 @@ const DONE = ["delivered", "completed"];
 const isCompleted = (s: string) => DONE.includes(String(s || "").toLowerCase());
 const isCancelled = (s: string) => String(s || "").toLowerCase() === "cancelled";
 const isTerminal = (o: Order) => isCompleted(o.status) || isCancelled(o.status);
+const isPaidOrder = (order: Order) => ["paid", "completed", "success", "successful"].includes(String(order.paymentStatus || "").toLowerCase());
 const isCancelledGroup = (group: OrderGroup) => group.orders.every((o) => isCancelled(o.status));
 const isCompletedGroup = (group: OrderGroup) =>
   group.orders.every(isTerminal) && group.orders.some((o) => isCompleted(o.status));
@@ -96,27 +96,19 @@ export function MobileOrders({ orders, isLoading, onDeleteOrder }: MobileOrdersP
   const c = subpageColors(isDark);
   const [, navigate] = useLocation();
   const { trigger: haptic } = useHaptic();
-  const [tab, setTab] = useState<FilterTab>("all");
+  const [tab, setTab] = useState<FilterTab>(() => new URLSearchParams(window.location.search).get("tab") === "receipts" ? "receipts" : "all");
   const { isExternalRiderSystemEnabled } = usePlatformSettings();
 
   const groups = useMemo(() => groupOrdersByCheckoutSession(orders || []), [orders]);
+  const paidOrders = (orders || [])
+    .filter(isPaidOrder)
+    .sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
   const internalRiders = !isExternalRiderSystemEnabled;
-  const list = groups.filter((group) =>
-    tab === "all" ? true : tab === "active" ? isActiveGroup(group) : tab === "completed" ? isCompletedGroup(group) : isCancelledGroup(group),
-  );
-  const exportRows = list.flatMap((group) => group.orders.map((order) => ({
-    order_number: displayOrderNumber(order),
-    order_id: order.id,
-    created_at: order.createdAt,
-    status: order.status,
-    payment_status: order.paymentStatus,
-    delivery_method: order.deliveryMethod || "",
-    subtotal: Number(order.subtotal || 0),
-    delivery_fee: Number(order.deliveryFee || 0),
-    processing_fee: Number(order.processingFee || 0),
-    total: Number(order.totalAmount || 0),
-    payment_reference: order.paymentReference || "",
-  })));
+  const list = tab === "receipts"
+    ? groupOrdersByCheckoutSession(paidOrders)
+    : groups.filter((group) =>
+        tab === "all" ? true : tab === "active" ? isActiveGroup(group) : tab === "completed" ? isCompletedGroup(group) : isCancelledGroup(group),
+      );
 
   return (
     <SubpageShell title="My orders" isDark={isDark} testId="mobile-orders">
@@ -129,25 +121,9 @@ export function MobileOrders({ orders, isLoading, onDeleteOrder }: MobileOrdersP
           { key: "active", label: "Active" },
           { key: "completed", label: "Completed" },
           { key: "cancelled", label: "Cancelled" },
+          { key: "receipts", label: `Receipts (${paidOrders.length})` },
         ]}
       />
-      <div style={{ padding: "8px 24px 0" }}>
-        <DataExportButtons
-          title="My orders"
-          fileName="my-orders"
-          reportType="buyer_orders"
-          columns={[
-            { key: "order_number", label: "Order" }, { key: "order_id", label: "Order ID" },
-            { key: "created_at", label: "Created" }, { key: "status", label: "Status" },
-            { key: "payment_status", label: "Payment status" }, { key: "delivery_method", label: "Delivery method" },
-            { key: "subtotal", label: "Subtotal", alignRight: true }, { key: "delivery_fee", label: "Delivery fee", alignRight: true },
-            { key: "processing_fee", label: "Processing fee", alignRight: true }, { key: "total", label: "Total", alignRight: true },
-            { key: "payment_reference", label: "Payment reference" },
-          ]}
-          rows={exportRows}
-          disabled={isLoading}
-        />
-      </div>
 
       {isLoading ? (
         <div style={{ padding: "0 24px" }}>
@@ -164,8 +140,8 @@ export function MobileOrders({ orders, isLoading, onDeleteOrder }: MobileOrdersP
       ) : list.length === 0 ? (
         <div style={{ textAlign: "center", padding: "64px 32px" }}>
           <ShoppingBag size={40} strokeWidth={1.5} color={c.faint} aria-hidden="true" />
-          <div style={{ marginTop: 12, fontSize: 17, fontWeight: 700 }}>{tab === "all" ? "No orders yet" : "Nothing here"}</div>
-          <div style={{ marginTop: 6, fontSize: 14, color: c.soft }}>Your orders will appear here once you shop.</div>
+          <div style={{ marginTop: 12, fontSize: 17, fontWeight: 700 }}>{tab === "all" ? "No orders yet" : tab === "receipts" ? "No paid receipts yet" : "Nothing here"}</div>
+          <div style={{ marginTop: 6, fontSize: 14, color: c.soft }}>{tab === "receipts" ? "Receipts for successful payments will appear here." : "Your orders will appear here once you shop."}</div>
           {tab === "all" && (
             <button onClick={() => navigate("/")} style={{ marginTop: 20, height: 48, padding: "0 28px", border: 0, borderRadius: 24, background: SUB_TEAL, color: "#fff", fontSize: 15, fontWeight: 700, cursor: "pointer" }}>Start shopping</button>
           )}
@@ -222,21 +198,33 @@ export function MobileOrders({ orders, isLoading, onDeleteOrder }: MobileOrdersP
                 </span>
               </>
             );
-            const singleOrderRow = (
-              <button
-                onClick={() => {
-                  haptic("light");
-                  navigate(paymentLabel(first) === "Payment required" || paymentLabel(first) === "Payment failed"
-                    ? `/payment/${encodeURIComponent(first.id)}`
-                    : `/orders/${encodeURIComponent(first.id)}`);
-                }}
-                style={{ width: "100%", display: "flex", gap: 14, alignItems: "center", padding: "14px 0", border: 0, borderBottom: i === list.length - 1 ? "none" : `1px solid ${c.line}`, background: c.bg, textAlign: "left", cursor: "pointer", color: c.ink, fontFamily: "inherit" }}
-              >
-                {summary}
-              </button>
-            );
-
-            if (!multiShop) return <div key={group.key}>{singleOrderRow}</div>;
+            if (!multiShop) {
+              return (
+                <div key={group.key} style={{ borderBottom: i === list.length - 1 ? "none" : `1px solid ${c.line}`, paddingBottom: isPaidOrder(first) ? 8 : 0 }}>
+                  <button
+                    onClick={() => {
+                      haptic("light");
+                      navigate(paymentLabel(first) === "Payment required" || paymentLabel(first) === "Payment failed"
+                        ? `/payment/${encodeURIComponent(first.id)}`
+                        : `/orders/${encodeURIComponent(first.id)}`);
+                    }}
+                    style={{ width: "100%", display: "flex", gap: 14, alignItems: "center", padding: "14px 0", border: 0, background: c.bg, textAlign: "left", cursor: "pointer", color: c.ink, fontFamily: "inherit" }}
+                  >
+                    {summary}
+                  </button>
+                  {isPaidOrder(first) && (
+                    <button
+                      type="button"
+                      onClick={() => navigate(`/orders/${encodeURIComponent(first.id)}/receipt`)}
+                      data-testid={`button-mobile-order-receipt-${first.id}`}
+                      style={{ marginLeft: 70, padding: "4px 0 8px", border: 0, background: "transparent", color: SUB_TEAL, fontSize: 13, fontWeight: 700, cursor: "pointer" }}
+                    >
+                      Receipt
+                    </button>
+                  )}
+                </div>
+              );
+            }
             return (
               <section key={group.key} aria-label={`Checkout with ${shopCount} shops`} style={{ padding: "14px 0", borderBottom: i === list.length - 1 ? "none" : `1px solid ${c.line}` }}>
                 <div style={{ display: "flex", gap: 14, alignItems: "center", color: c.ink, fontFamily: "inherit" }}>{summary}</div>
@@ -247,26 +235,40 @@ export function MobileOrders({ orders, isLoading, onDeleteOrder }: MobileOrdersP
                     const orderPayment = paymentLabel(order);
                     const orderTitle = order.seller?.storeName || `Shop order ${orderIndex + 1}`;
                     return (
-                      <button
+                      <div
                         key={order.id}
-                        type="button"
-                        onClick={() => {
-                          haptic("light");
-                          navigate(orderPayment === "Payment required" || orderPayment === "Payment failed"
-                            ? `/payment/${encodeURIComponent(order.id)}`
-                            : `/orders/${encodeURIComponent(order.id)}`);
-                        }}
-                        style={{ width: "100%", display: "flex", alignItems: "center", gap: 8, padding: "10px 0", textAlign: "left", border: 0, borderBottom: orderIndex === group.orders.length - 1 ? "none" : `1px solid ${c.line}`, background: "transparent", color: c.ink, fontFamily: "inherit", cursor: "pointer" }}
+                        style={{ width: "100%", display: "flex", alignItems: "center", gap: 8, padding: "10px 0", borderBottom: orderIndex === group.orders.length - 1 ? "none" : `1px solid ${c.line}` }}
                       >
-                        <span style={{ flex: 1, minWidth: 0 }}>
-                          <span style={{ display: "block", fontSize: 13, fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                            {orderTitle} · #{displayOrderNumber(order)}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            haptic("light");
+                            navigate(orderPayment === "Payment required" || orderPayment === "Payment failed"
+                              ? `/payment/${encodeURIComponent(order.id)}`
+                              : `/orders/${encodeURIComponent(order.id)}`);
+                          }}
+                          style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 8, padding: 0, textAlign: "left", border: 0, background: "transparent", color: c.ink, fontFamily: "inherit", cursor: "pointer" }}
+                        >
+                          <span style={{ flex: 1, minWidth: 0 }}>
+                            <span style={{ display: "block", fontSize: 13, fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                              {orderTitle} · #{displayOrderNumber(order)}
+                            </span>
+                            <span style={{ display: "inline-flex", marginTop: 4, padding: "3px 8px", borderRadius: 999, fontSize: 11, lineHeight: 1.25, fontWeight: 700, ...orderBadge }}>{orderLabel}</span>
                           </span>
-                          <span style={{ display: "inline-flex", marginTop: 4, padding: "3px 8px", borderRadius: 999, fontSize: 11, lineHeight: 1.25, fontWeight: 700, ...orderBadge }}>{orderLabel}</span>
-                        </span>
-                        <span style={{ fontSize: 13, fontWeight: 600 }}>{money(Number.parseFloat(order.totalAmount) || 0)}</span>
-                        <ChevronRight size={16} color={c.chev} aria-hidden="true" />
-                      </button>
+                          <span style={{ fontSize: 13, fontWeight: 600 }}>{money(Number.parseFloat(order.totalAmount) || 0)}</span>
+                          <ChevronRight size={16} color={c.chev} aria-hidden="true" />
+                        </button>
+                        {isPaidOrder(order) && (
+                          <button
+                            type="button"
+                            onClick={() => navigate(`/orders/${encodeURIComponent(order.id)}/receipt`)}
+                            data-testid={`button-mobile-order-receipt-${order.id}`}
+                            style={{ flexShrink: 0, padding: "6px 8px", border: `1px solid ${c.line}`, borderRadius: 8, background: c.bg, color: SUB_TEAL, fontSize: 12, fontWeight: 700, cursor: "pointer" }}
+                          >
+                            Receipt
+                          </button>
+                        )}
+                      </div>
                     );
                   })}
                 </div>

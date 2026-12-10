@@ -10444,20 +10444,39 @@ export async function registerRoutes(app: Express): Promise<Server> {
     const [items, history, txRows, commissionRows, seller, buyer, rider, store] = await Promise.all([
       storage.getOrderItems(order.id),
       storage.getOrderStatusHistory(order.id),
-      db.execute(
-        sql`select * from order_payments where order_id = ${order.id} order by transaction_created_at desc nulls last limit 1`,
-      ),
-      db.execute(
-        sql`select * from platform_commission where order_id = ${order.id} order by commission_created_at desc nulls last limit 1`,
-      ),
+      db
+        .select({
+          transaction_id: transactions.id,
+          transaction_status: transactions.status,
+          transaction_amount: transactions.amount,
+          payment_provider: transactions.paymentProvider,
+          payment_reference: transactions.paymentReference,
+          transaction_created_at: transactions.createdAt,
+        })
+        .from(transactions)
+        .where(eq(transactions.orderId, order.id))
+        .orderBy(sql`${transactions.createdAt} desc nulls last`)
+        .limit(1),
+      db
+        .select({
+          commission_amount: commissions.commissionAmount,
+          seller_amount: commissions.sellerAmount,
+          platform_amount: commissions.platformAmount,
+          commission_rate: commissions.commissionRate,
+          commission_status: commissions.status,
+        })
+        .from(commissions)
+        .where(eq(commissions.orderId, order.id))
+        .orderBy(sql`${commissions.createdAt} desc nulls last`)
+        .limit(1),
       storage.getUser(order.sellerId),
       storage.getUser(order.buyerId),
       order.riderId ? storage.getUser(order.riderId) : Promise.resolve(null),
       order.storeId ? storage.getStore(order.storeId) : Promise.resolve(null),
     ]);
 
-    const latestTx = ((txRows as any)?.rows || [])[0] || null;
-    const latestCommission = ((commissionRows as any)?.rows || [])[0] || null;
+    const latestTx = txRows[0] || null;
+    const latestCommission = commissionRows[0] || null;
     const busDeliveryWorkflow = isBusMethod(order.deliveryMethod) ? extractBusDeliveryWorkflow(history, order) : null;
 
     return {

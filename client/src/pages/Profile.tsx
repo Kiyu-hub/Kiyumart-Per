@@ -640,10 +640,19 @@ export default function Profile() {
             <TabsContent value="orders" className="mt-6">
               <Card>
                 <CardHeader>
-                  <CardTitle>Order History</CardTitle>
-                  <CardDescription>
-                    View and track your recent orders
-                  </CardDescription>
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <CardTitle>Order History</CardTitle>
+                      <CardDescription>
+                        View and track your recent orders
+                      </CardDescription>
+                    </div>
+                    {user?.role === "buyer" && (
+                      <Button variant="outline" size="sm" onClick={() => navigate("/orders?tab=receipts")} data-testid="button-profile-receipts">
+                        Receipts
+                      </Button>
+                    )}
+                  </div>
                 </CardHeader>
                 <CardContent>
                   {orders.length === 0 ? (
@@ -684,7 +693,7 @@ export default function Profile() {
                                 onClick={() => navigate(`/orders/${encodeURIComponent(order.id)}/receipt`)}
                                 data-testid={`button-profile-receipt-${order.id}`}
                               >
-                                PDF receipt
+                                Receipt
                               </Button>
                             )}
                             <Button

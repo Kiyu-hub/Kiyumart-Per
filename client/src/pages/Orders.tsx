@@ -14,7 +14,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
 import ThemeToggle from "@/components/ThemeToggle";
-import { Package, Clock, CheckCircle, XCircle, Truck, CreditCard, AlertCircle, Loader2, MapPin, Headphones, Trash2, AlertTriangle } from "lucide-react";
+import { Package, Clock, CheckCircle, XCircle, Truck, CreditCard, AlertCircle, Loader2, MapPin, Headphones, Trash2, AlertTriangle, FileText } from "lucide-react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -27,7 +27,6 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { usePlatformSettings } from "@/hooks/usePlatformSettings";
-import { DataExportButtons } from "@/components/DataExportButtons";
 
 interface Order {
   id: string;
@@ -189,19 +188,11 @@ export default function Orders() {
     staleTime: 0,
     refetchInterval: 15000,
   });
-  const orderExportRows = orders.map((order) => ({
-    order_number: displayOrderNumber(order),
-    order_id: order.id,
-    created_at: order.createdAt,
-    status: order.status,
-    payment_status: order.paymentStatus,
-    delivery_method: order.deliveryMethod,
-    subtotal: Number(order.subtotal || 0),
-    delivery_fee: Number(order.deliveryFee || 0),
-    processing_fee: Number(order.processingFee || 0),
-    total: Number(order.totalAmount || 0),
-    payment_reference: order.paymentReference || "",
-  }));
+  const isPaidOrder = (order: Order) =>
+    ["paid", "completed", "success", "successful"].includes(normalize(order.paymentStatus));
+  const paidOrders = orders
+    .filter(isPaidOrder)
+    .sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
 
   const formatItemSelection = (item?: { selectedColor?: string | null; selectedSize?: string | null }) => {
     const parts = [
@@ -618,7 +609,7 @@ export default function Orders() {
               </Button>
               {/* Receipt — only for paid orders. Opens the platform-branded
                   E-Receipt with the PDF download. */}
-              {normalizePaymentStatus(order.paymentStatus) === "paid" && (
+              {isPaidOrder(order) && (
                 <Button
                   className="w-full"
                   variant="ghost"
@@ -629,7 +620,8 @@ export default function Orders() {
                   }}
                   data-testid={`button-receipt-${order.id}`}
                 >
-                  View receipt
+                  <FileText className="mr-2 h-4 w-4" />
+                  Receipt
                 </Button>
               )}
               {/* Cancel — only for unpaid/pending orders */}
@@ -781,25 +773,7 @@ export default function Orders() {
             </p>
           </div>
 
-          <div className="mb-6">
-            <DataExportButtons
-              title="My orders"
-              fileName={`my-orders-${new Date().toISOString().slice(0, 10)}`}
-              reportType="buyer_orders"
-              columns={[
-                { key: "order_number", label: "Order" }, { key: "order_id", label: "Order ID" },
-                { key: "created_at", label: "Created" }, { key: "status", label: "Status" },
-                { key: "payment_status", label: "Payment status" }, { key: "delivery_method", label: "Delivery method" },
-                { key: "subtotal", label: "Subtotal", alignRight: true }, { key: "delivery_fee", label: "Delivery fee", alignRight: true },
-                { key: "processing_fee", label: "Processing fee", alignRight: true }, { key: "total", label: "Total", alignRight: true },
-                { key: "payment_reference", label: "Payment reference" },
-              ]}
-              rows={orderExportRows}
-              disabled={isLoading}
-            />
-          </div>
-
-          <Tabs defaultValue="all" className="w-full">
+          <Tabs defaultValue={new URLSearchParams(window.location.search).get("tab") === "receipts" ? "receipts" : "all"} className="w-full">
             <TabsList className="grid w-full grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-1">
               <TabsTrigger value="all" data-testid="tab-all">
                 {getOrderFlowLabel("all")} ({orders.length})
@@ -815,6 +789,9 @@ export default function Orders() {
               </TabsTrigger>
               <TabsTrigger value="cancelled" data-testid="tab-cancelled">
                 {getOrderFlowLabel("cancelled")} ({filterOrdersByStatus("cancelled").length})
+              </TabsTrigger>
+              <TabsTrigger value="receipts" data-testid="tab-receipts">
+                Receipts ({paidOrders.length})
               </TabsTrigger>
             </TabsList>
 
@@ -844,6 +821,19 @@ export default function Orders() {
                 )}
               </TabsContent>
             ))}
+            <TabsContent value="receipts" className="mt-6">
+              {paidOrders.length === 0 ? (
+                <div className="text-center py-12">
+                  <Package className="h-16 w-16 mx-auto text-muted-foreground mb-4" />
+                  <h3 className="text-lg font-semibold mb-2">No paid receipts yet</h3>
+                  <p className="text-muted-foreground">Receipts for successful payments will appear here.</p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                  {paidOrders.map((order) => <OrderCard key={order.id} order={order} />)}
+                </div>
+              )}
+            </TabsContent>
           </Tabs>
         </div>
       </main>
