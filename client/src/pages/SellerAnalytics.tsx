@@ -8,7 +8,8 @@ import { useLanguage } from "@/contexts/LanguageContext";
 import { usePlatformSettings } from "@/hooks/usePlatformSettings";
 import { useMobileDevice } from "@/hooks/useMobileDevice";
 import type { IconSource } from "@/components/mobile/MobileSellerDrawer";
-import { MobileSellerShell, SectionLabel, Pills, NavRow, PrimaryButton, Spinner, Ico, MI, MTEAL, sellerPalette, shortWhen } from "@/components/mobile/MobileSellerShell";
+import { MobileSellerShell, SectionLabel, Pills, NavRow, Spinner, Ico, MI, MTEAL, sellerPalette, shortWhen } from "@/components/mobile/MobileSellerShell";
+import { ReportDownloadMenu } from "@/components/ReportDownloadMenu";
 import {
   buildCsv,
   logReportActivity,
@@ -21,7 +22,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { ChartContainer, ChartTooltip, ChartTooltipContent } from "@/components/ui/chart";
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
-import { DollarSign, Download, Loader2, ShoppingCart, TrendingUp } from "lucide-react";
+import { DollarSign, Loader2, ShoppingCart, TrendingUp } from "lucide-react";
 import { downloadReportPdf } from "@/lib/reportPdf";
 import { useToast } from "@/hooks/use-toast";
 
@@ -360,7 +361,19 @@ export default function SellerAnalytics() {
       </div>
     );
     return (
-      <MobileSellerShell title="Earnings and sales" testId="m-seller-analytics">
+      <MobileSellerShell
+        title="Earnings and sales"
+        testId="m-seller-analytics"
+        right={
+          <ReportDownloadMenu
+            compact
+            exporting={exporting}
+            onCsv={() => void handleExportCsv()}
+            onExcel={() => void handleExportExcel()}
+            onPdf={() => void handleExportPdf()}
+          />
+        }
+      >
         <Pills items={[{ value: "7d", label: "7 days" }, { value: "30d", label: "30 days" }, { value: "90d", label: "90 days" }, { value: "all", label: "All time" }]}
           value={range} onChange={(v) => setRange(v)} />
         {loading ? <Spinner /> : (
@@ -411,19 +424,6 @@ export default function SellerAnalytics() {
                 </button>
               ))}
             </div>
-            <div style={{ padding: "18px 24px 0" }}>
-              <PrimaryButton outline testId="m-analytics-download" disabled={exporting !== "none" || scoped.length === 0} onClick={handleExportCsv}>
-                <Ico d={Download} size={18} color={MTEAL} /> {exporting === "csv" ? "Preparing…" : "Download CSV"}
-              </PrimaryButton>
-              <div style={{ height: 10 }} />
-              <PrimaryButton outline testId="m-analytics-download-excel" disabled={exporting !== "none"} onClick={() => void handleExportExcel()}>
-                <Ico d={Download} size={18} color={MTEAL} /> {exporting === "excel" ? "Preparing…" : "Download Excel"}
-              </PrimaryButton>
-              <div style={{ height: 10 }} />
-              <PrimaryButton outline testId="m-analytics-download-pdf" disabled={exporting !== "none"} onClick={() => void handleExportPdf()}>
-                <Ico d={Download} size={18} color={MTEAL} /> {exporting === "pdf" ? "Preparing…" : "Download PDF"}
-              </PrimaryButton>
-            </div>
           </>
         )}
       </MobileSellerShell>
@@ -449,18 +449,12 @@ export default function SellerAnalytics() {
                 <option value="30d" className="text-black">Last 30 days</option>
                 <option value="90d" className="text-black">Last 90 days</option>
               </select>
-               <Button variant="outline" size="sm" className="border-border bg-background/90 text-foreground hover:bg-muted dark:border-white/35 dark:bg-transparent dark:text-white dark:hover:bg-white/10" onClick={() => void handleExportCsv()} disabled={exporting !== "none"}>
-                <Download className="h-4 w-4 mr-2" />
-                {exporting === "csv" ? "Preparing..." : "CSV"}
-              </Button>
-              <Button variant="outline" size="sm" className="border-border bg-background/90 text-foreground hover:bg-muted dark:border-white/35 dark:bg-transparent dark:text-white dark:hover:bg-white/10" onClick={() => void handleExportExcel()} disabled={exporting !== "none"}>
-                <Download className="h-4 w-4 mr-2" />
-                {exporting === "excel" ? "Preparing..." : "Excel"}
-              </Button>
-              <Button variant="outline" size="sm" className="border-border bg-background/90 text-foreground hover:bg-muted dark:border-white/35 dark:bg-transparent dark:text-white dark:hover:bg-white/10" onClick={() => void handleExportPdf()} disabled={exporting !== "none"}>
-                <Download className="h-4 w-4 mr-2" />
-                {exporting === "pdf" ? "Preparing..." : "PDF"}
-              </Button>
+              <ReportDownloadMenu
+                exporting={exporting}
+                onCsv={() => void handleExportCsv()}
+                onExcel={() => void handleExportExcel()}
+                onPdf={() => void handleExportPdf()}
+              />
             </div>
           </CardContent>
         </Card>

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Package as PackageIcon, DollarSign as DollarIcon, Store as StoreIcon } from "lucide-react";
 import { useMobileDevice } from "@/hooks/useMobileDevice";
 import { MobileSellerShell, Pills, SectionLabel, MTEAL } from "@/components/mobile/MobileSellerShell";
+import { ReportDownloadMenu } from "@/components/ReportDownloadMenu";
 import { ListRow, StatRow, StatCards } from "@/components/mobile/AdminPhone";
 import { displayOrderNumber } from "@/lib/orderNumber";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -27,7 +28,6 @@ import {
   AlertTriangle,
   Bus,
   Clock3,
-  Download,
   Loader2,
   MapPin,
   RefreshCw,
@@ -913,7 +913,19 @@ export default function AdminAnalytics() {
     const maxDay = Math.max(1, ...revenueTime.map((r: { revenue: number | string }) => num(r.revenue)));
     const mixTotal = revenueByMethod.reduce((sum, r) => sum + num(r.revenue), 0) || 1;
     return (
-      <MobileSellerShell title="Analytics" testId="m-admin-analytics">
+      <MobileSellerShell
+        title="Analytics"
+        testId="m-admin-analytics"
+        right={
+          <ReportDownloadMenu
+            compact
+            exporting={exporting}
+            onCsv={() => void exportCsv()}
+            onExcel={() => void exportExcel()}
+            onPdf={() => void exportPdf()}
+          />
+        }
+      >
         <Pills items={[{ value: "7d", label: "7 days" }, { value: "30d", label: "30 days" }, { value: "90d", label: "90 days" }, { value: "all", label: "All time" }]}
           value={preset === "custom" ? "all" : preset} onChange={(v) => setPreset(v as typeof preset)} />
         <StatCards items={[
@@ -957,9 +969,6 @@ export default function AdminAnalytics() {
         </div>
         <SectionLabel>Reports</SectionLabel>
         <div style={{ padding: "0 24px" }}>
-          <ListRow title={exporting === "csv" ? "Preparing CSV…" : "Download CSV"} onClick={exporting === "none" ? () => void exportCsv() : undefined} />
-          <ListRow title={exporting === "excel" ? "Preparing Excel…" : "Download Excel"} onClick={exporting === "none" ? () => void exportExcel() : undefined} />
-          <ListRow title={exporting === "pdf" ? "Preparing PDF…" : "Download PDF"} onClick={exporting === "none" ? () => void exportPdf() : undefined} />
           <ListRow last title="Tracking & Analytics" sub="Website visits and heatmaps" onClick={() => navigate("/admin/platform-analytics")} right={<span style={{ color: "#8A8A8A" }}>›</span>} />
         </div>
       </MobileSellerShell>
@@ -1008,18 +1017,12 @@ export default function AdminAnalytics() {
                       ? "Request platform update"
                       : "Request zone update"}
                 </Button>
-                <Button variant="outline" size="sm" className="border-border bg-background/90 text-foreground hover:bg-muted dark:border-white/35 dark:bg-transparent dark:text-white dark:hover:bg-white/10" onClick={() => void exportCsv()} disabled={exporting !== "none"}>
-                  <Download className="h-4 w-4 mr-2" />
-                  {exporting === "csv" ? "Preparing..." : "CSV"}
-                </Button>
-                <Button variant="outline" size="sm" className="border-border bg-background/90 text-foreground hover:bg-muted dark:border-white/35 dark:bg-transparent dark:text-white dark:hover:bg-white/10" onClick={() => void exportExcel()} disabled={exporting !== "none"}>
-                  <Download className="h-4 w-4 mr-2" />
-                  {exporting === "excel" ? "Preparing..." : "Excel"}
-                </Button>
-                <Button variant="outline" size="sm" className="border-border bg-background/90 text-foreground hover:bg-muted dark:border-white/35 dark:bg-transparent dark:text-white dark:hover:bg-white/10" onClick={() => void exportPdf()} disabled={exporting !== "none"}>
-                  <Download className="h-4 w-4 mr-2" />
-                  {exporting === "pdf" ? "Preparing..." : "PDF"}
-                </Button>
+                <ReportDownloadMenu
+                  exporting={exporting}
+                  onCsv={() => void exportCsv()}
+                  onExcel={() => void exportExcel()}
+                  onPdf={() => void exportPdf()}
+                />
               </div>
             </div>
 
