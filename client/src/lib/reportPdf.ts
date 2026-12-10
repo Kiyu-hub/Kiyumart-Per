@@ -20,6 +20,7 @@ export interface ReportTable {
 export interface ReportPdfInput {
   title: string;
   subtitle?: string;
+  orientation?: "portrait" | "landscape";
   summary: Array<[string, string]>;
   details?: Array<[string, string]>;
   detailsTitle?: string;
@@ -34,26 +35,31 @@ const LINE: [number, number, number] = [217, 226, 236];
 
 export async function downloadReportPdf(input: ReportPdfInput): Promise<void> {
   const { jsPDF } = await import("jspdf");
-  const doc = new jsPDF({ unit: "pt", format: "a4" });
+  const orientation = input.orientation || (input.tables.some((table) => table.columns.length >= 5) ? "landscape" : "portrait");
+  const doc = new jsPDF({ orientation, unit: "pt", format: "a4" });
   const W = doc.internal.pageSize.getWidth();
   const H = doc.internal.pageSize.getHeight();
   const M = 40;
   const logo = await loadImageAsPngDataUrl(logoDark);
+  const headerLogoHeight = 90 * logo.height / logo.width;
+  const footerLogoHeight = 55 * logo.height / logo.width;
   let y = M;
 
   const footer = () => {
     const pages = doc.getNumberOfPages();
     for (let i = 1; i <= pages; i++) {
       doc.setPage(i);
+      doc.setDrawColor(...LINE);
+      doc.line(M, H - 42, W - M, H - 42);
       doc.setFontSize(8);
       doc.setTextColor(...MUTED);
-      doc.addImage(logo.dataUrl, "PNG", M, H - 31, 45, 9.2);
+      doc.addImage(logo.dataUrl, "PNG", M, H - 35, 55, footerLogoHeight);
       doc.text(`Page ${i} of ${pages}`, W - M, H - 20, { align: "right" });
     }
   };
 
   const ensure = (needed: number) => {
-    if (y + needed > H - 40) {
+    if (y + needed > H - 52) {
       doc.addPage();
       y = M;
     }
@@ -67,9 +73,13 @@ export async function downloadReportPdf(input: ReportPdfInput): Promise<void> {
     return out + "…";
   };
 
-  // Header
-  doc.addImage(logo.dataUrl, "PNG", M, y - 8, 84, 17.2);
-  y += 28;
+  // Keep the report background white, with a restrained teal accent and a
+  // dark wordmark that remains legible in print.
+  doc.setDrawColor(...TEAL);
+  doc.setLineWidth(2);
+  doc.line(M, y - 12, W - M, y - 12);
+  doc.addImage(logo.dataUrl, "PNG", M, y - 4, 90, headerLogoHeight);
+  y += 30;
   doc.setFontSize(18);
   doc.setTextColor(...INK);
   doc.text(input.title, M, y);
@@ -93,8 +103,14 @@ export async function downloadReportPdf(input: ReportPdfInput): Promise<void> {
     if (col === 0 && i > 0) y += cardH + gap;
     if (col === 0) ensure(cardH);
     const x = M + col * (cardW + gap);
+    doc.setFillColor(250, 252, 252);
+    doc.roundedRect(x, y, cardW, cardH, 6, 6, "F");
     doc.setDrawColor(...LINE);
     doc.roundedRect(x, y, cardW, cardH, 6, 6);
+    doc.setDrawColor(...TEAL);
+    doc.setLineWidth(1.5);
+    doc.line(x + 8, y + 7, x + 8, y + cardH - 7);
+    doc.setLineWidth(0.2);
     doc.setFontSize(8);
     doc.setTextColor(...MUTED);
     doc.text(fit(label.toUpperCase(), cardW - 20), x + 10, y + 16);
@@ -141,10 +157,10 @@ export async function downloadReportPdf(input: ReportPdfInput): Promise<void> {
     const colW = weights.map((w) => (tw * w) / totalWeight);
     const colX = colW.map((_, i) => M + colW.slice(0, i).reduce((a, b) => a + b, 0));
     const cellX = (i: number, right: boolean) => (right ? colX[i] + colW[i] - 4 : colX[i] + 4);
-    const rowH = 18;
+    const headerH = 22;
     const drawHead = () => {
       doc.setFillColor(245, 248, 250);
-      doc.rect(M, y, tw, rowH, "F");
+      doc.rect(M, y, tw, headerH, "F");
       doc.setFont("helvetica", "bold");
       doc.setFontSize(8);
       doc.setTextColor(...MUTED);
@@ -153,29 +169,36 @@ export async function downloadReportPdf(input: ReportPdfInput): Promise<void> {
         doc.text(fit(c, colW[i] - 8), cellX(i, !!right), y + 12, right ? { align: "right" } : undefined);
       });
       doc.setFont("helvetica", "normal");
-      y += rowH;
+      y += headerH;
     };
-    ensure(rowH * 2);
+    ensure(headerH + 18);
     drawHead();
     if (!table.rows.length) {
       doc.setFontSize(9);
       doc.setTextColor(...MUTED);
       doc.text(table.empty || "Nothing in this range.", M + 4, y + 13);
-      y += rowH + 14;
+      y += 32;
       continue;
     }
     doc.setFontSize(8.5);
-    for (const row of table.rows) {
-      if (y + rowH > H - 40) {
+    for (let rowIndex = 0; rowIndex < table.rows.length; rowIndex += 1) {
+      const row = table.rows[rowIndex];
+      const wrapped = row.map((cell, i) => doc.splitTextToSize(String(cell ?? ""), Math.max(12, colW[i] - 8)) as string[]);
+      const rowH = Math.max(18, ...wrapped.map((lines) => lines.length * 10 + 6));
+      if (y + rowH > H - 52) {
         doc.addPage();
         y = M;
         drawHead();
         doc.setFontSize(8.5);
       }
+      if (rowIndex % 2 === 0) {
+        doc.setFillColor(248, 251, 251);
+        doc.rect(M, y, tw, rowH, "F");
+      }
       doc.setTextColor(...INK);
-      row.forEach((cell, i) => {
+      wrapped.forEach((lines, i) => {
         const right = table.alignRight?.includes(i);
-        doc.text(fit(cell, colW[i] - 8), cellX(i, !!right), y + 12, right ? { align: "right" } : undefined);
+        doc.text(lines, cellX(i, !!right), y + 12, right ? { align: "right" } : undefined);
       });
       y += rowH;
       doc.setDrawColor(...LINE);

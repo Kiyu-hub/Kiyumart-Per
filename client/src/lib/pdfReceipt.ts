@@ -10,7 +10,7 @@
 export interface PdfReceiptInput {
   /** Brand color in hex, e.g. "#16a34a". Falls back to teal. */
   brandColor: string;
-  /** Logo shown inside the header band. */
+  /** Dark logo shown on the white receipt header. */
   logoUrl?: string | null;
   /** Local brand logo used if the configured logo cannot be loaded. */
   fallbackLogoUrl?: string | null;
@@ -113,14 +113,14 @@ export async function generateBrandedReceiptPdf(input: PdfReceiptInput): Promise
   const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a5" });
   const W = doc.internal.pageSize.getWidth();
   const H = doc.internal.pageSize.getHeight();
+  const M = 14;
   const [r, g, b] = parseHex(input.brandColor);
   const currency = input.currency || "GHS";
 
-  // ── Header band ─────────────────────────────────────────────────────────
-  doc.setFillColor(r, g, b);
-  doc.rect(0, 0, W, 28, "F");
-
   let logoLoaded = false;
+  let logoDataUrl = "";
+  let logoWidth = 0;
+  let logoHeight = 0;
   const logoSources = [input.logoUrl, input.fallbackLogoUrl]
     .filter((src): src is string => Boolean(src))
     .filter((src, index, sources) => sources.indexOf(src) === index);
@@ -130,17 +130,9 @@ export async function generateBrandedReceiptPdf(input: PdfReceiptInput): Promise
       const maxWidth = input.qrCodeDataUrl ? 74 : 92;
       const maxHeight = 18;
       const aspectRatio = logo.width / logo.height || 1;
-      const logoWidth = Math.min(maxWidth, maxHeight * aspectRatio);
-      const logoHeight = logoWidth / aspectRatio;
-      const logoX = input.qrCodeDataUrl ? 14 : (W - logoWidth) / 2;
-      doc.addImage(
-        logo.dataUrl,
-        "PNG",
-        logoX,
-        (28 - logoHeight) / 2,
-        logoWidth,
-        logoHeight,
-      );
+      logoDataUrl = logo.dataUrl;
+      logoWidth = Math.min(maxWidth, maxHeight * aspectRatio);
+      logoHeight = logoWidth / aspectRatio;
       logoLoaded = true;
       break;
     } catch {
@@ -148,21 +140,56 @@ export async function generateBrandedReceiptPdf(input: PdfReceiptInput): Promise
     }
   }
   if (!logoLoaded) throw new Error("The receipt logo could not be loaded.");
-  if (input.qrCodeDataUrl) {
+  const drawHeader = (continued = false, includeQr = false) => {
     doc.setFillColor(255, 255, 255);
-    doc.roundedRect(W - 27, 2, 25, 24, 1, 1, "F");
-    doc.addImage(input.qrCodeDataUrl, "PNG", W - 25, 4, 20, 20);
-  }
+    doc.rect(0, 0, W, H, "F");
+    doc.setDrawColor(224, 238, 236);
+    doc.setLineWidth(0.35);
+    doc.line(M, 25, W - M, 25);
+    doc.setDrawColor(r, g, b);
+    doc.setLineWidth(1.2);
+    doc.line(M, 25, M + 28, 25);
+    const logoX = includeQr ? M : (W - logoWidth) / 2;
+    doc.addImage(logoDataUrl, "PNG", logoX, 5, logoWidth, logoHeight);
+    if (includeQr && input.qrCodeDataUrl) {
+      doc.setFillColor(255, 255, 255);
+      doc.setDrawColor(224, 238, 236);
+      doc.roundedRect(W - 29, 3, 25, 23, 1, 1, "FD");
+      doc.addImage(input.qrCodeDataUrl, "PNG", W - 27, 5, 21, 19);
+    }
+    doc.setTextColor(30, 45, 54);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(13);
+    doc.text(continued ? "Payment Receipt (continued)" : "Payment Receipt", W / 2, 36, { align: "center" });
+    doc.setDrawColor(224, 238, 236);
+    doc.setLineWidth(0.3);
+    doc.line(M, 40, W - M, 40);
+  };
+  drawHeader(false, true);
 
-  doc.setTextColor(r, g, b);
-  doc.setFontSize(13);
-  doc.text("Payment Receipt", W / 2, 38, { align: "center" });
-  doc.setDrawColor(r, g, b);
-  doc.setLineWidth(0.4);
-  doc.line(14, 41, W - 14, 41);
+  const drawFooter = () => {
+    const pages = doc.getNumberOfPages();
+    for (let page = 1; page <= pages; page += 1) {
+      doc.setPage(page);
+      doc.setDrawColor(224, 232, 232);
+      doc.setLineWidth(0.3);
+      doc.line(M, H - 15, W - M, H - 15);
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(7);
+      doc.setTextColor(90, 105, 112);
+      doc.text(input.footerLabel || "Secured by Paystack", M, H - 8);
+      doc.text(`Page ${page} of ${pages}`, W - M, H - 8, { align: "right" });
+    }
+  };
 
   // ── Meta ────────────────────────────────────────────────────────────────
   let y = 48;
+  const ensureSpace = (height: number) => {
+    if (y + height <= H - 19) return;
+    doc.addPage();
+    drawHeader(true);
+    y = 48;
+  };
   doc.setFontSize(9);
   const meta: Array<[string, string]> = [
     ["Order #", input.orderNumber],
@@ -172,50 +199,62 @@ export async function generateBrandedReceiptPdf(input: PdfReceiptInput): Promise
   if (input.address) meta.push(["Address", input.address]);
 
   meta.forEach(([label, value]) => {
+    const wrapped = doc.splitTextToSize(value, W - 60) as string[];
+    const rowHeight = Math.max(8, wrapped.length * 4.5 + 3);
+    ensureSpace(rowHeight + 1);
     doc.setFont("helvetica", "normal");
     doc.setTextColor(120, 120, 120);
     doc.text(label, 14, y);
     doc.setFont("helvetica", "bold");
     doc.setTextColor(30, 30, 30);
-    const wrapped = doc.splitTextToSize(value, W - 60);
     doc.text(wrapped, W - 14, y, { align: "right" });
-    y += wrapped.length > 1 ? wrapped.length * 5 + 3 : 8;
+    y += rowHeight;
+    doc.setDrawColor(235, 239, 239);
+    doc.line(M, y - 1, W - M, y - 1);
   });
 
   // ── Items ───────────────────────────────────────────────────────────────
-  doc.setDrawColor(220, 220, 220);
+  ensureSpace(18);
+  doc.setFillColor(243, 248, 247);
+  doc.roundedRect(M, y - 3, W - M * 2, 10, 1.5, 1.5, "F");
+  doc.setDrawColor(220, 232, 230);
   doc.setLineWidth(0.3);
-  doc.line(14, y, W - 14, y);
-  y += 5;
   doc.setFont("helvetica", "bold");
   doc.setFontSize(8);
-  doc.setTextColor(100, 100, 100);
-  doc.text("ITEMS", 14, y);
-  y += 5;
+  doc.setTextColor(50, 75, 78);
+  doc.text("ITEMS", M + 3, y + 4);
+  y += 12;
 
   input.items.forEach((item) => {
+    const itemLine = doc.splitTextToSize(`${item.name} × ${item.quantity}`, W - 60) as string[];
+    const rowHeight = Math.max(6, itemLine.length * 4.5 + 1);
+    ensureSpace(rowHeight + 1);
     doc.setFont("helvetica", "normal");
     doc.setTextColor(40, 40, 40);
     doc.setFontSize(8.5);
-    const itemLine = doc.splitTextToSize(`${item.name} × ${item.quantity}`, W - 60);
     doc.text(itemLine, 14, y);
     doc.setFont("helvetica", "bold");
     doc.text(`${currency} ${(item.price * item.quantity).toFixed(2)}`, W - 14, y, { align: "right" });
-    y += itemLine.length > 1 ? itemLine.length * 5 + 1 : 6;
+    y += rowHeight;
+    doc.setDrawColor(238, 241, 241);
+    doc.line(M, y, W - M, y);
   });
 
   // ── Financial breakdown (optional rows) ─────────────────────────────────
+  ensureSpace(18);
   doc.setLineWidth(0.3);
-  doc.setDrawColor(220, 220, 220);
-  doc.line(14, y, W - 14, y);
-  y += 5;
+  doc.setDrawColor(220, 232, 230);
+  doc.line(M, y, W - M, y);
+  y += 6;
 
   const writeRow = (label: string, amount: number, bold = false) => {
+    ensureSpace(bold ? 14 : 9);
     doc.setFont("helvetica", bold ? "bold" : "normal");
     doc.setFontSize(bold ? 11 : 9);
-    doc.setTextColor(bold ? r : 80, bold ? g : 80, bold ? b : 80);
+    doc.setTextColor(bold ? r : 65, bold ? g : 75, bold ? b : 80);
     doc.text(label, 14, y);
     doc.setFont("helvetica", "bold");
+    doc.setTextColor(30, 45, 54);
     doc.text(`${currency} ${amount.toFixed(2)}`, W - 14, y, { align: "right" });
     y += bold ? 8 : 6;
   };
@@ -229,21 +268,21 @@ export async function generateBrandedReceiptPdf(input: PdfReceiptInput): Promise
     writeRow("Coupon Discount", -input.couponDiscount);
 
   // Total
-  doc.setLineWidth(0.3);
-  doc.setDrawColor(220, 220, 220);
-  doc.line(14, y, W - 14, y);
-  y += 6;
+  ensureSpace(22);
+  doc.setFillColor(243, 248, 247);
+  doc.roundedRect(M, y - 5, W - M * 2, 18, 2, 2, "F");
   doc.setFontSize(11);
-  doc.setFont("helvetica", "normal");
-  doc.setTextColor(80, 80, 80);
-  doc.text("Total Paid", 14, y);
+  doc.setFont("helvetica", "bold");
+  doc.setTextColor(30, 45, 54);
+  doc.text("Total Paid", M + 4, y + 1);
   doc.setFont("helvetica", "bold");
   doc.setTextColor(r, g, b);
-  doc.text(`${currency} ${input.total.toFixed(2)}`, W - 14, y, { align: "right" });
-  y += 12;
+  doc.text(`${currency} ${input.total.toFixed(2)}`, W - M - 4, y + 1, { align: "right" });
+  y += 18;
 
   // ── Contact ─────────────────────────────────────────────────────────────
   if (input.contactEmail || input.contactPhone) {
+    ensureSpace(22);
     doc.setFontSize(8);
     doc.setFont("helvetica", "bold");
     doc.setTextColor(120, 120, 120);
@@ -252,22 +291,18 @@ export async function generateBrandedReceiptPdf(input: PdfReceiptInput): Promise
     doc.setFont("helvetica", "normal");
     doc.setTextColor(50, 50, 50);
     if (input.contactEmail) {
+      ensureSpace(8);
       doc.text(input.contactEmail, 14, y);
       y += 5;
     }
     if (input.contactPhone) {
+      ensureSpace(8);
       doc.text(input.contactPhone, 14, y);
       y += 5;
     }
   }
 
-  // Footer band
-  doc.setFillColor(r, g, b);
-  doc.rect(0, H - 12, W, 12, "F");
-  doc.setFontSize(7);
-  doc.setFont("helvetica", "normal");
-  doc.setTextColor(255, 255, 255);
-  doc.text(input.footerLabel || "Secured by Paystack", W / 2, H - 5, { align: "center" });
+  drawFooter();
 
   return doc.output("blob");
 }

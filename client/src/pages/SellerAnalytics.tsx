@@ -315,7 +315,7 @@ export default function SellerAnalytics() {
             columns: ["Order", "Date", "Status", "Payment", "Total"],
             widths: [1.9, 1.4, 1.1, 0.8, 0.9],
             alignRight: [4],
-            rows: scoped.slice(0, 300).map((o) => [
+            rows: scoped.map((o) => [
               displayOrderNumber(o as any),
               formatDateTime(o.createdAt),
               String(o.status || ""),

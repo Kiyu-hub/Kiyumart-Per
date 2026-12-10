@@ -23,7 +23,7 @@ import { useAuth } from "@/lib/auth";
 import MobileOrderPlaced from "@/pages/mobile/MobileOrderPlaced";
 import { generateBrandedReceiptPdf, svgElementToPngDataUrl } from "@/lib/pdfReceipt";
 import { triggerDownload } from "@/lib/reporting";
-import logoLight from "@assets/kiyumart_logo_light.png";
+import logoDarkAsset from "@assets/kiyumart_logo_dark.png";
 
 interface Order {
   id: string;
@@ -47,7 +47,7 @@ export default function PaymentSuccess() {
   const [, navigate] = useLocation();
   const { formatPrice } = useLanguage();
   const { toast } = useToast();
-  const { logo, platformName, primaryColor, contactEmail, contactPhone, isExternalRiderSystemEnabled } = usePlatformSettings();
+  const { logo, logoDark, platformName, primaryColor, contactEmail, contactPhone, isExternalRiderSystemEnabled } = usePlatformSettings();
   const { isMobile } = useMobileDevice();
   const { isAuthenticated, isLoading: authLoading } = useAuth();
   const cleanupCompletedRef = useRef(false);
@@ -463,8 +463,8 @@ export default function PaymentSuccess() {
                   const qrCodeDataUrl = await svgElementToPngDataUrl(qrSvg);
                   const blob = await generateBrandedReceiptPdf({
                     brandColor: primaryColor || "#009688",
-                    logoUrl: logo || logoLight,
-                    fallbackLogoUrl: logoLight,
+                    logoUrl: logoDark || logo || logoDarkAsset,
+                    fallbackLogoUrl: logoDarkAsset,
                     qrCodeDataUrl,
                     orderNumber: displayOrderNumber(order),
                     date: new Date(order.createdAt).toLocaleDateString("en-GH", {

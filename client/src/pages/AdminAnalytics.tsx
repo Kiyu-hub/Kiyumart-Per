@@ -851,7 +851,7 @@ export default function AdminAnalytics() {
             columns: ["Order", "Date", "Store", "Status", "Payment", "Total"],
             widths: [1.9, 1.3, 1.4, 1.1, 0.7, 0.9],
             alignRight: [5],
-            rows: rows.slice(0, 300).map((row) => [
+            rows: rows.map((row) => [
               displayOrderNumber({ orderNumber: row.order_number, id: row.order_id }),
               formatDateTime(row.order_created_at),
               String(row.store_name || "Unknown store"),

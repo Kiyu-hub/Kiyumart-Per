@@ -20,7 +20,7 @@ import { useMobileDevice } from "@/hooks/useMobileDevice";
 import { SubpageShell, useSubpageDark } from "@/components/mobile/MobileSubpage";
 import { goBack } from "@/lib/navigation";
 import { stepLabel, stepTone } from "@shared/orderSteps";
-import logoLight from "@assets/kiyumart_logo_light.png";
+import logoDark from "@assets/kiyumart_logo_dark.png";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -271,8 +271,8 @@ export default function EReceipt() {
       // but pulling brand info from platform_settings instead of the store.
       const blob = await generateBrandedReceiptPdf({
         brandColor: platform.primaryColor || "#009688",
-        logoUrl: platform.logoLight || platform.logo || platform.favicon || logoLight,
-        fallbackLogoUrl: logoLight,
+        logoUrl: platform.logoDark || platform.logo || logoDark,
+        fallbackLogoUrl: logoDark,
         qrCodeDataUrl,
         orderNumber: displayOrderNumber(data.order) || data.receipt.receiptNumber,
         date: new Date(data.order.createdAt).toLocaleDateString("en-GH", {
