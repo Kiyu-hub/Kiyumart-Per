@@ -13,28 +13,30 @@ export default function PWAUpdateNotifier() {
   const [visible, setVisible] = React.useState(false);
   const [updating, setUpdating] = React.useState(false);
   const [updateError, setUpdateError] = React.useState("");
-  const shownRef = React.useRef(false);
-  const updateAvailableRef = React.useRef(false);
-  const applyingRef = React.useRef(false);
+  const registrationRef = React.useRef<ServiceWorkerRegistration | null>(null);
+  const waitingWorkerRef = React.useRef<ServiceWorker | null>(null);
+  const promptedWorkerRef = React.useRef<ServiceWorker | null>(null);
+  const dismissedWorkerRef = React.useRef<ServiceWorker | null>(null);
+  const applyingWorkerRef = React.useRef<ServiceWorker | null>(null);
   const authRef = React.useRef({ isAuthenticated, authLoading });
 
   React.useEffect(() => {
     authRef.current = { isAuthenticated, authLoading };
     if (authLoading) return;
     if (!isAuthenticated) setVisible(false);
-    if (!updateAvailableRef.current) return;
+    const waitingWorker = waitingWorkerRef.current;
+    if (!waitingWorker) return;
     if (isAuthenticated) {
-      if (!shownRef.current) {
-        shownRef.current = true;
-        setVisible(true);
-      }
+      if (dismissedWorkerRef.current === waitingWorker || promptedWorkerRef.current === waitingWorker) return;
+      promptedWorkerRef.current = waitingWorker;
+      setVisible(true);
       return;
     }
 
-    if (applyingRef.current) return;
-    applyingRef.current = true;
+    if (applyingWorkerRef.current === waitingWorker) return;
+    applyingWorkerRef.current = waitingWorker;
     void applyAvailableServiceWorkerUpdate().catch((error) => {
-      applyingRef.current = false;
+      applyingWorkerRef.current = null;
       console.error("Failed to apply the app update automatically:", error);
     });
   }, [isAuthenticated, authLoading]);
@@ -42,21 +44,26 @@ export default function PWAUpdateNotifier() {
   React.useEffect(() => {
     if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return;
 
-    const handleUpdateAvailable = () => {
-      updateAvailableRef.current = true;
+    const handleUpdateAvailable = async () => {
+      const registration = registrationRef.current || await navigator.serviceWorker.getRegistration() || null;
+      const waitingWorker = registration?.waiting;
+      if (!waitingWorker) return;
+      registrationRef.current = registration;
+      waitingWorkerRef.current = waitingWorker;
+
       const auth = authRef.current;
       if (auth.authLoading) return;
       if (auth.isAuthenticated) {
-        if (shownRef.current) return;
-        shownRef.current = true;
+        if (dismissedWorkerRef.current === waitingWorker || promptedWorkerRef.current === waitingWorker) return;
+        promptedWorkerRef.current = waitingWorker;
         setVisible(true);
         return;
       }
       setVisible(false);
-      if (applyingRef.current) return;
-      applyingRef.current = true;
+      if (applyingWorkerRef.current === waitingWorker) return;
+      applyingWorkerRef.current = waitingWorker;
       void applyAvailableServiceWorkerUpdate().catch((error) => {
-        applyingRef.current = false;
+        applyingWorkerRef.current = null;
         console.error("Failed to apply the app update automatically:", error);
       });
     };
@@ -64,6 +71,7 @@ export default function PWAUpdateNotifier() {
     const checkRegistration = async () => {
       try {
         const registration = await navigator.serviceWorker.ready;
+        registrationRef.current = registration;
         await registration.update();
         if (registration.waiting && navigator.serviceWorker.controller) handleUpdateAvailable();
         registration.addEventListener("updatefound", () => {
@@ -124,7 +132,10 @@ export default function PWAUpdateNotifier() {
         <div className="mt-3 flex gap-2">
           <button
             type="button"
-            onClick={() => setVisible(false)}
+            onClick={() => {
+              dismissedWorkerRef.current = waitingWorkerRef.current;
+              setVisible(false);
+            }}
             disabled={updating}
             className="h-11 flex-1 rounded-full border border-border text-sm font-semibold text-foreground disabled:opacity-50"
           >
