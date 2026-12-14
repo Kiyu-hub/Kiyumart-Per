@@ -49,27 +49,12 @@ export function promoToSlide(p: any): PhoneSlide {
 
 export function BannerImageArtwork({ src }: { src: string }) {
   return (
-    <>
-      <div
-        aria-hidden="true"
-        style={{
-          position: "absolute",
-          inset: -16,
-          overflow: "hidden",
-          filter: "blur(16px) brightness(0.72)",
-          transform: "scale(1.04)",
-          zIndex: 0,
-        }}
-      >
-        <img src={src} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
-      </div>
-      <img
-        src={src}
-        alt=""
-        aria-hidden="true"
-        style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "contain", display: "block", zIndex: 1 }}
-      />
-    </>
+    <img
+      src={src}
+      alt=""
+      aria-hidden="true"
+      style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", objectPosition: "center", display: "block", zIndex: 1 }}
+    />
   );
 }
 
