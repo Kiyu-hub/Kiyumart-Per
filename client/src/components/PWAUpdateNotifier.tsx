@@ -5,8 +5,8 @@ import { applyAvailableServiceWorkerUpdate } from "@/serviceWorkerRegistration";
 import { useAuth } from "@/lib/auth";
 
 /**
- * The waiting service worker contains the latest release, so applying it once
- * replaces any number of releases missed while this device was offline.
+ * Visitors receive available releases automatically; authenticated users can
+ * choose when to apply one.
  */
 export default function PWAUpdateNotifier() {
   const { isAuthenticated, isLoading: authLoading } = useAuth();
@@ -20,7 +20,9 @@ export default function PWAUpdateNotifier() {
 
   React.useEffect(() => {
     authRef.current = { isAuthenticated, authLoading };
-    if (!updateAvailableRef.current || authLoading) return;
+    if (authLoading) return;
+    if (!isAuthenticated) setVisible(false);
+    if (!updateAvailableRef.current) return;
     if (isAuthenticated) {
       if (!shownRef.current) {
         shownRef.current = true;
@@ -50,6 +52,7 @@ export default function PWAUpdateNotifier() {
         setVisible(true);
         return;
       }
+      setVisible(false);
       if (applyingRef.current) return;
       applyingRef.current = true;
       void applyAvailableServiceWorkerUpdate().catch((error) => {
@@ -84,7 +87,7 @@ export default function PWAUpdateNotifier() {
     };
   }, []);
 
-  if (!visible) return null;
+  if (!visible || authLoading || !isAuthenticated) return null;
 
   const onUpdate = async () => {
     if (updating) return;
