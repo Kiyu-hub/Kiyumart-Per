@@ -5473,10 +5473,6 @@ export async function registerRoutes(app: Express): Promise<Server> {
           await tx.delete(products).where(inArray(products.id, productIds));
         }
 
-        if (sellerStoreIds.length > 0) {
-          await tx.delete(stores).where(inArray(stores.id, sellerStoreIds));
-        }
-
         // Order dependency clean-up.
         if (orderIds.length > 0) {
           await tx.delete(orderItems).where(inArray(orderItems.orderId, orderIds));
@@ -5490,6 +5486,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
           await tx.delete(commissions).where(inArray(commissions.orderId, orderIds));
           await tx.delete(riderPayouts).where(inArray(riderPayouts.orderId, orderIds));
           await tx.delete(orders).where(inArray(orders.id, orderIds));
+        }
+
+        if (sellerStoreIds.length > 0) {
+          await tx.delete(stores).where(inArray(stores.id, sellerStoreIds));
         }
 
         // Remove status history entries authored by this user on orders not owned by the user.
