@@ -5417,15 +5417,17 @@ export async function registerRoutes(app: Express): Promise<Server> {
         }
         await tx.delete(promotionalAds).where(eq(promotionalAds.createdBy, userId));
         await tx.delete(coupons).where(eq(coupons.sellerId, userId));
-        const sellerCommissionRows = await tx
+        const commissionsToDelete = await tx
           .select({ id: commissions.id })
           .from(commissions)
-          .where(eq(commissions.sellerId, userId));
-        const sellerCommissionIds = sellerCommissionRows.map((commission) => commission.id);
-        if (sellerCommissionIds.length > 0) {
+          .where(orderIds.length > 0
+            ? or(eq(commissions.sellerId, userId), inArray(commissions.orderId, orderIds))
+            : eq(commissions.sellerId, userId));
+        const commissionIdsToDelete = commissionsToDelete.map((commission) => commission.id);
+        if (commissionIdsToDelete.length > 0) {
           await tx.update(platformEarnings)
             .set({ commissionId: null })
-            .where(inArray(platformEarnings.commissionId, sellerCommissionIds));
+            .where(inArray(platformEarnings.commissionId, commissionIdsToDelete));
         }
         await tx.delete(commissions).where(eq(commissions.sellerId, userId));
         await tx.delete(sellerPayouts).where(or(eq(sellerPayouts.sellerId, userId), eq(sellerPayouts.processedBy, userId)));
