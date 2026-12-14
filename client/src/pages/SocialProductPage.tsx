@@ -7,7 +7,7 @@ import { apiRequest, fetchApiJson, fetchSameOriginJson } from "@/lib/queryClient
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { Loader2, ShoppingBag, ArrowLeft, ChevronLeft, ChevronRight, Star, Download, Share2, X, MapPin, Navigation, Phone, Mail, MessageSquare, CheckCircle2 } from "lucide-react";
+import { Loader2, ShoppingBag, ArrowLeft, ChevronLeft, ChevronRight, Star, Download, Share2, X, MapPin, Navigation, Phone, Mail, MessageSquare, CheckCircle2, Store, Truck } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { loadPaystackInlineScript, PaystackInlineService } from "@/lib/paystackInline";
 import { usePlatformSettings } from "@/hooks/usePlatformSettings";
@@ -150,7 +150,7 @@ async function generateReceiptPdf(order: CompletedOrder, primaryColor: string, c
     ["Date", order.date],
     ["Item", `${order.productName} × ${order.quantity}`],
     ["Store", order.storeName],
-    ["Delivery Address", order.address],
+    ["Delivery / pickup", order.address],
   ];
 
   doc.setFontSize(9);
@@ -230,7 +230,7 @@ function ReceiptScreen({
     `Item: ${order.productName}`,
     `Qty: ${order.quantity}`,
     `Store: ${order.storeName}`,
-    `Delivery Address: ${order.address}`,
+    `Delivery / pickup: ${order.address}`,
     ``,
     `Total Paid: GHS ${order.total.toFixed(2)}`,
     ``,
@@ -464,6 +464,7 @@ export default function SocialProductPage() {
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
   const [address, setAddress] = useState("");
+  const [fulfillment, setFulfillment] = useState<"delivery" | "pickup">("delivery");
   const [quantity, setQuantity] = useState(1);
   const [selectedModifiers, setSelectedModifiers] = useState<Record<string, string[]>>({});
   const [paying, setPaying] = useState(false);
@@ -498,24 +499,30 @@ export default function SocialProductPage() {
   const totalAmount = unitPrice * quantity;
   const processingFeePercent = resolveProcessingFeePercent(platformSettings.processingFeePercent);
   const mobileProcessingFee = computeExactProcessingFee(totalAmount, processingFeePercent / 100);
-  const mobileDeliveryMethod = isExternalRiderSystemEnabled ? "third_party" : "rider";
+  const mobileDeliveryMethod = fulfillment === "pickup"
+    ? "pickup"
+    : isExternalRiderSystemEnabled
+      ? "third_party"
+      : "rider";
   const mobileDeliveryDetails = useMemo<SavedMobileDelivery | null>(() => {
-    if (!phone.trim() || !address.trim()) return null;
+    if (!phone.trim() || (fulfillment === "delivery" && !address.trim())) return null;
     return {
       method: mobileDeliveryMethod,
       phone: phone.trim(),
       lat: null,
       lng: null,
       street: "",
-      area: address.trim(),
+      area: fulfillment === "pickup"
+        ? `Pickup at ${product?.store?.location || product?.store?.name || "the store"}`
+        : address.trim(),
       region: "",
       landmark: "",
       zoneId: "",
       pickupStationId: "",
-      pickupAtShop: false,
+      pickupAtShop: fulfillment === "pickup",
       savedAt: Date.now(),
     };
-  }, [phone, address, mobileDeliveryMethod]);
+  }, [phone, address, fulfillment, mobileDeliveryMethod, product?.store?.location, product?.store?.name]);
   const mobileGroups = useMemo<CheckoutShopGroup[]>(() => {
     if (!product) return [];
     return [{
@@ -531,9 +538,9 @@ export default function SocialProductPage() {
         lineTotal: totalAmount,
       }],
       deliveryLocked: true,
-      choice: { method: mobileDeliveryMethod },
+      choice: { method: mobileDeliveryMethod, pickupAtShop: fulfillment === "pickup" },
     }];
-  }, [product, images, selectedModifiers, quantity, totalAmount, mobileDeliveryMethod]);
+  }, [product, images, selectedModifiers, quantity, totalAmount, mobileDeliveryMethod, fulfillment]);
 
   const handleUseLocation = useCallback(() => {
     if (!navigator.geolocation) {
@@ -566,7 +573,7 @@ export default function SocialProductPage() {
   const validateForm = () => {
     if (!name.trim()) { toast({ title: "Please enter your name", variant: "destructive" }); return false; }
     if (!phone.trim()) { toast({ title: "Please enter your phone number", variant: "destructive" }); return false; }
-    if (!address.trim()) { toast({ title: "Please enter your delivery address", variant: "destructive" }); return false; }
+    if (fulfillment === "delivery" && !address.trim()) { toast({ title: "Please enter your delivery address", variant: "destructive" }); return false; }
     for (const mod of product?.modifiers ?? []) {
       if (mod.required && !(selectedModifiers[mod.id]?.length)) {
         toast({ title: `Please select ${mod.name}`, variant: "destructive" });
@@ -588,7 +595,10 @@ export default function SocialProductPage() {
         customerName: name.trim(),
         customerPhone: phone.trim(),
         customerEmail: email.trim() || undefined,
-        deliveryAddress: address.trim(),
+        deliveryAddress: fulfillment === "pickup"
+          ? `Pickup at ${product.store?.location || product.store?.name || "the store"}`
+          : address.trim(),
+        deliveryMethod: mobileDeliveryMethod,
         amount: totalAmount,
         ...(momo ? { momo } : {}),
       }),
@@ -694,7 +704,9 @@ export default function SocialProductPage() {
         quantity,
         storeName: product.store?.name ?? "",
         date: new Date().toLocaleDateString("en-GH", { year: "numeric", month: "short", day: "numeric" }),
-        address: address.trim(),
+        address: fulfillment === "pickup"
+          ? `Pickup at ${product.store?.location || product.store?.name || "the store"}`
+          : address.trim(),
       });
     } catch {
       if (cfg.authorization_url) {
@@ -763,7 +775,9 @@ export default function SocialProductPage() {
             quantity,
             storeName: product.store?.name ?? "",
             date: new Date().toLocaleDateString("en-GH", { year: "numeric", month: "short", day: "numeric" }),
-            address: address.trim(),
+            address: fulfillment === "pickup"
+              ? `Pickup at ${product.store?.location || product.store?.name || "the store"}`
+              : address.trim(),
           });
         }}
       />
@@ -877,30 +891,60 @@ export default function SocialProductPage() {
             <Input placeholder="Full name *" value={name} onChange={(e) => setName(e.target.value)} />
             <Input placeholder="Phone number *" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} />
             <Input placeholder="Email (optional)" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
-            {/* Address with geolocation */}
-            <div className="space-y-1.5">
-              <div className="flex gap-2">
-                <Input
-                  placeholder="Delivery address *"
-                  value={address}
-                  onChange={(e) => setAddress(e.target.value)}
-                  className="flex-1"
-                />
+            <fieldset className="space-y-2">
+              <legend className="text-sm font-medium">How would you like to receive your order?</legend>
+              <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
-                  onClick={handleUseLocation}
-                  disabled={locating}
-                  title="Use my current location"
-                  className="shrink-0 flex items-center justify-center h-10 w-10 rounded-lg border hover:bg-muted transition-colors disabled:opacity-50"
+                  aria-pressed={fulfillment === "delivery"}
+                  onClick={() => setFulfillment("delivery")}
+                  className={`flex items-center justify-center gap-2 rounded-lg border px-3 py-3 text-sm font-medium transition-colors ${fulfillment === "delivery" ? "border-primary bg-primary/5 text-primary" : "border-border hover:bg-muted"}`}
+                  data-testid="social-fulfillment-delivery"
                 >
-                  {locating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Navigation className="h-4 w-4" />}
+                  <Truck className="h-4 w-4" />
+                  Delivery
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={fulfillment === "pickup"}
+                  onClick={() => setFulfillment("pickup")}
+                  className={`flex items-center justify-center gap-2 rounded-lg border px-3 py-3 text-sm font-medium transition-colors ${fulfillment === "pickup" ? "border-primary bg-primary/5 text-primary" : "border-border hover:bg-muted"}`}
+                  data-testid="social-fulfillment-pickup"
+                >
+                  <Store className="h-4 w-4" />
+                  Pick up
                 </button>
               </div>
-              <p className="text-xs text-muted-foreground flex items-center gap-1">
-                <MapPin className="h-3 w-3 shrink-0" />
-                Tap <Navigation className="h-3 w-3 inline mx-0.5" /> to use your GPS location for accurate delivery.
+            </fieldset>
+            {fulfillment === "delivery" ? (
+              <div className="space-y-1.5">
+                <div className="flex gap-2">
+                  <Input
+                    placeholder="Delivery address *"
+                    value={address}
+                    onChange={(e) => setAddress(e.target.value)}
+                    className="flex-1"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleUseLocation}
+                    disabled={locating}
+                    title="Use my current location"
+                    className="shrink-0 flex items-center justify-center h-10 w-10 rounded-lg border hover:bg-muted transition-colors disabled:opacity-50"
+                  >
+                    {locating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Navigation className="h-4 w-4" />}
+                  </button>
+                </div>
+                <p className="text-xs text-muted-foreground flex items-center gap-1">
+                  <MapPin className="h-3 w-3 shrink-0" />
+                  Tap <Navigation className="h-3 w-3 inline mx-0.5" /> to use your GPS location for accurate delivery.
+                </p>
+              </div>
+            ) : (
+              <p className="rounded-lg bg-muted/50 px-3 py-2 text-sm text-muted-foreground">
+                Collect your order from {product.store?.location || product.store?.name || "the store"}.
               </p>
-            </div>
+            )}
           </div>
         </div>
 

@@ -12,18 +12,19 @@ import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { useToast } from "@/hooks/use-toast";
-import { Loader2, Search, MessageSquare, Send, ArrowLeft, User, Phone, Video, PhoneOff, X, RefreshCw, ShieldCheck, Wifi, Pencil, Trash2 } from "lucide-react";
+import { Loader2, Search, MessageSquare, Send, ArrowLeft, User, Users, Phone, PhoneOff, Video, X, RefreshCw, ShieldCheck, Wifi, Pencil, Trash2 } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import { MessageStatusTicks } from "@/components/MessageStatusTicks";
 import { TypingIndicator } from "@/components/TypingIndicator";
 import { useSocket } from "@/contexts/NotificationContext";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ParticipantSelectorDialog } from "@/components/ParticipantSelectorDialog";
 import { useJitsiCall } from "@/hooks/useJitsiCall";
 import { usePresence, useBatchPresence, formatLastSeen } from "@/hooks/usePresence";
 import VoiceRecorderControls from "@/components/VoiceRecorderControls";
+import ChatAttachmentButton from "@/components/ChatAttachmentButton";
 import MessageAttachmentContent from "@/components/MessageAttachmentContent";
 import { buildChatAttachmentMessage, parseChatAttachmentMessage } from "@/lib/chatAttachments";
+import { uploadAndSendChatAttachment } from "@/lib/chatAttachmentUpload";
 import UserAvatar from "@/components/UserAvatar";
 import { usePlatformSettings } from "@/hooks/usePlatformSettings";
 import { PageLoadingState } from "@/components/ui/loading-state";
@@ -53,6 +54,7 @@ interface Message {
   isDeleted?: boolean;
   isEdited?: boolean;
   editedAt?: string | null;
+  pending?: boolean;
 }
 
 interface ProductContextData {
@@ -91,20 +93,32 @@ export default function AdminMessages() {
   const { isExternalRiderSystemEnabled } = usePlatformSettings();
   const showInternalRiderFeatures = !isExternalRiderSystemEnabled;
   
-  // 1-on-1 Call state management
-  const [incomingCall, setIncomingCall] = useState<{ callerId: string; callerName: string; callType: 'voice' | 'video'; offer: any } | null>(null);
-  const [ongoingCall, setOngoingCall] = useState<{ targetUserId: string; targetName: string; callType: 'voice' | 'video' } | null>(null);
-  const localVideoRef = useRef<HTMLVideoElement>(null);
-  const remoteVideoRef = useRef<HTMLVideoElement>(null);
-  const peerConnectionRef = useRef<RTCPeerConnection | null>(null);
-  const localStreamRef = useRef<MediaStream | null>(null);
-
   // Group call management — driven globally by JitsiCallProvider. AdminMessages
   // only needs the ParticipantSelectorDialog launcher; incoming invites and
   // the active-call UI are owned by the provider's WebRTCCallDialog.
 
   // Jitsi Meet integration for video/voice calls
   const jitsiCall = useJitsiCall(user?.id || '');
+
+  useEffect(() => {
+    if (!socket) return;
+    const handleSupportCallRequest = (data: {
+      requesterId: string;
+      requesterName: string;
+      callType: "voice" | "video";
+    }) => {
+      if (!data?.requesterId) return;
+      toast({
+        title: `Support call requested`,
+        description: `${data.requesterName || "A seller"} requested a ${data.callType || "voice"} call.`,
+      });
+      setSelectedUserId((current) => current || data.requesterId);
+    };
+    socket.on("support_call_request", handleSupportCallRequest);
+    return () => {
+      socket.off("support_call_request", handleSupportCallRequest);
+    };
+  }, [socket, toast]);
   
   // Selected user presence status
   const selectedUserPresence = usePresence(selectedUserId || undefined);
@@ -198,65 +212,6 @@ export default function AdminMessages() {
       socket.off("message_read", handleMessageRead);
     };
   }, [socket, selectedUserId]);
-
-  // Socket.IO event listeners for WebRTC calls
-  useEffect(() => {
-    if (!socket) return;
-
-    const handleCallOffer = (data: { callerId: string; callerName: string; callType: 'voice' | 'video'; offer: RTCSessionDescriptionInit }) => {
-      setIncomingCall({
-        callerId: data.callerId,
-        callerName: data.callerName,
-        callType: data.callType,
-        offer: data.offer
-      });
-    };
-
-    const handleCallAnswer = async (data: { answer: RTCSessionDescriptionInit }) => {
-      try {
-        if (peerConnectionRef.current) {
-          await peerConnectionRef.current.setRemoteDescription(new RTCSessionDescription(data.answer));
-        }
-      } catch {
-        // no-op
-      }
-    };
-
-    const handleIceCandidate = async (data: { candidate: RTCIceCandidateInit }) => {
-      try {
-        if (peerConnectionRef.current) {
-          await peerConnectionRef.current.addIceCandidate(new RTCIceCandidate(data.candidate));
-        }
-      } catch {
-        // no-op
-      }
-    };
-
-    const handleCallEnd = () => {
-      endCall();
-    };
-
-    socket.on('call_offer', handleCallOffer);
-    socket.on('call_answer', handleCallAnswer);
-    socket.on('ice_candidate', handleIceCandidate);
-    socket.on('call_end', handleCallEnd);
-
-    return () => {
-      socket.off('call_offer', handleCallOffer);
-      socket.off('call_answer', handleCallAnswer);
-      socket.off('ice_candidate', handleIceCandidate);
-      socket.off('call_end', handleCallEnd);
-    };
-  }, [socket]);
-
-  // Cleanup on component unmount
-  useEffect(() => {
-    return () => {
-      if (ongoingCall || incomingCall) {
-        endCall();
-      }
-    };
-  }, []);
 
   // The user-management list leaves out the Super Admin; add the team (Super
   // Admin, admins, support agents) so staff can always message each other.
@@ -526,33 +481,29 @@ export default function AdminMessages() {
   };
 
   const handleSendAudio = async (file: File) => {
-    if (!selectedUserId) return;
+    await handleSendAttachment(file, "Voice note failed");
+  };
+
+  const handleSendAttachment = async (file: File, title = "Attachment failed") => {
+    if (!selectedUserId || !user?.id) return;
     try {
       setUploadingAudio(true);
-      const formData = new FormData();
-      formData.append("file", file);
-      const uploadRes = await fetch("/api/upload/audio", {
-        method: "POST",
-        credentials: "include",
-        body: formData,
-      });
-      const payload = await uploadRes.json().catch(() => ({}));
-      if (!uploadRes.ok || !payload?.url) {
-        throw new Error(payload?.error || "Failed to upload voice note");
-      }
-      await sendMessageMutation.mutateAsync({
+      await uploadAndSendChatAttachment({
+        file,
+        senderId: user.id,
         receiverId: selectedUserId,
-        message: buildChatAttachmentMessage({
-          kind: "audio",
-          url: payload.url,
-          name: file.name,
-          size: file.size,
+        queryClient,
+        queryKey: ["/api/messages", selectedUserId],
+        send: (attachmentMessage, messageType) => apiRequest("POST", "/api/messages", {
+          receiverId: selectedUserId,
+          message: attachmentMessage,
+          messageType,
         }),
       });
     } catch (error: any) {
       toast({
-        title: "Voice note failed",
-        description: error?.message || "Could not send voice note",
+        title,
+        description: error?.message || "Could not send attachment",
         variant: "destructive",
       });
     } finally {
@@ -722,41 +673,7 @@ export default function AdminMessages() {
     messagesLoading,
   ]);
 
-  // WebRTC Helper Functions
-  const initPeerConnection = (targetUserId: string) => {
-    const pc = new RTCPeerConnection({
-      iceServers: [{ urls: 'stun:stun.l.google.com:19302' }]
-    });
-
-    // Add local tracks to peer connection
-    if (localStreamRef.current) {
-      localStreamRef.current.getTracks().forEach(track => {
-        pc.addTrack(track, localStreamRef.current!);
-      });
-    }
-
-    // Handle remote stream
-    pc.ontrack = (event) => {
-      if (remoteVideoRef.current) {
-        remoteVideoRef.current.srcObject = event.streams[0];
-      }
-    };
-
-    // Handle ICE candidates (use parameter instead of state to avoid stale closure)
-    pc.onicecandidate = (event) => {
-      if (event.candidate && socket) {
-        socket.emit('ice_candidate', {
-          targetUserId: targetUserId,
-          candidate: event.candidate
-        });
-      }
-    };
-
-    peerConnectionRef.current = pc;
-    return pc;
-  };
-
-  // Use Jitsi Meet for video/voice calls (more reliable than WebRTC)
+  // Use the shared call provider so incoming calls are handled once globally.
   const startCall = async (callType: 'voice' | 'video') => {
     if (!selectedUserId || !selectedUser) {
       toast({
@@ -780,139 +697,6 @@ export default function AdminMessages() {
         variant: "destructive"
       });
     }
-  };
-
-  // Legacy WebRTC startCall (kept for reference)
-  const startCallWebRTC = async (callType: 'voice' | 'video') => {
-    try {
-      
-      const constraints = callType === 'video' 
-        ? { video: true, audio: true }
-        : { video: false, audio: true };
-      
-      const stream = await navigator.mediaDevices.getUserMedia(constraints);
-      localStreamRef.current = stream;
-      
-      if (localVideoRef.current && callType === 'video') {
-        localVideoRef.current.srcObject = stream;
-      }
-      
-      const pc = initPeerConnection(selectedUserId!);
-      const offer = await pc.createOffer();
-      await pc.setLocalDescription(offer);
-      
-      socket?.emit('call_offer', {
-        targetUserId: selectedUserId,
-        offer: offer,
-        callType
-      });
-      
-      setOngoingCall({ 
-        targetUserId: selectedUserId!, 
-        targetName: selectedUser?.name || 'User',
-        callType 
-      });
-
-      toast({
-        title: `${callType === 'video' ? 'Video' : 'Voice'} Call Started`,
-        description: `Calling ${selectedUser?.name}...`
-      });
-    } catch (error) {
-      toast({
-        title: "Call Failed",
-        description: error instanceof Error ? error.message : "Could not access camera/microphone",
-        variant: "destructive"
-      });
-    }
-  };
-
-  const acceptCall = async () => {
-    if (!incomingCall) return;
-    
-    try {
-      
-      const constraints = incomingCall.callType === 'video'
-        ? { video: true, audio: true }
-        : { video: false, audio: true };
-      
-      const stream = await navigator.mediaDevices.getUserMedia(constraints);
-      localStreamRef.current = stream;
-      
-      if (localVideoRef.current && incomingCall.callType === 'video') {
-        localVideoRef.current.srcObject = stream;
-      }
-      
-      const pc = initPeerConnection(incomingCall.callerId);
-      await pc.setRemoteDescription(new RTCSessionDescription(incomingCall.offer));
-      const answer = await pc.createAnswer();
-      await pc.setLocalDescription(answer);
-      
-      socket?.emit('call_answer', {
-        targetUserId: incomingCall.callerId,
-        answer: answer
-      });
-      
-      setOngoingCall({
-        targetUserId: incomingCall.callerId,
-        targetName: incomingCall.callerName,
-        callType: incomingCall.callType
-      });
-      setIncomingCall(null);
-
-      toast({
-        title: "Call Connected",
-        description: `Connected with ${incomingCall.callerName}`
-      });
-    } catch (error) {
-      toast({
-        title: "Call Failed",
-        description: error instanceof Error ? error.message : "Could not accept call",
-        variant: "destructive"
-      });
-      setIncomingCall(null);
-    }
-  };
-
-  const rejectCall = () => {
-    if (incomingCall) {
-      socket?.emit('call_end', { targetUserId: incomingCall.callerId });
-      setIncomingCall(null);
-      toast({
-        title: "Call Rejected",
-        description: `Declined call from ${incomingCall.callerName}`
-      });
-    }
-  };
-
-  const endCall = () => {
-    localStreamRef.current?.getTracks().forEach(track => {
-      track.stop();
-    });
-    
-    // Close peer connection
-    peerConnectionRef.current?.close();
-    
-    // Emit call end to other party
-    if (ongoingCall) {
-      socket?.emit('call_end', { targetUserId: ongoingCall.targetUserId });
-    }
-    
-    // Clear refs and state
-    setOngoingCall(null);
-    localStreamRef.current = null;
-    peerConnectionRef.current = null;
-    
-    if (localVideoRef.current) {
-      localVideoRef.current.srcObject = null;
-    }
-    if (remoteVideoRef.current) {
-      remoteVideoRef.current.srcObject = null;
-    }
-
-    toast({
-      title: "Call Ended",
-      description: "The call has been disconnected"
-    });
   };
 
   const getRoleBadgeColor = (role: string) => {
@@ -1096,11 +880,18 @@ export default function AdminMessages() {
               </div>
               
               <Tabs value={selectedRole} onValueChange={setSelectedRole} className="mb-3">
-                <TabsList className="grid w-full grid-cols-3 h-auto">
-                  <TabsTrigger value="all" className="text-xs py-1">All</TabsTrigger>
-                  <TabsTrigger value="seller" className="text-xs py-1">Sellers</TabsTrigger>
-                  <TabsTrigger value="buyer" className="text-xs py-1">Buyers</TabsTrigger>
-                </TabsList>
+                <div className="-mx-4 overflow-x-auto px-4">
+                  <TabsList className="h-auto w-max min-w-full justify-start">
+                    <TabsTrigger value="all" className="shrink-0 text-xs py-1">All ({rolesCounts.all})</TabsTrigger>
+                    <TabsTrigger value="seller" className="shrink-0 text-xs py-1">Sellers ({rolesCounts.seller})</TabsTrigger>
+                    <TabsTrigger value="buyer" className="shrink-0 text-xs py-1">Buyers ({rolesCounts.buyer})</TabsTrigger>
+                    {showInternalRiderFeatures && (
+                      <TabsTrigger value="rider" className="shrink-0 text-xs py-1">Riders ({rolesCounts.rider})</TabsTrigger>
+                    )}
+                    <TabsTrigger value="admin" className="shrink-0 text-xs py-1">Admins ({rolesCounts.admin})</TabsTrigger>
+                    <TabsTrigger value="agent" className="shrink-0 text-xs py-1">Agents ({rolesCounts.agent})</TabsTrigger>
+                  </TabsList>
+                </div>
               </Tabs>
 
               <ScrollArea className="flex-1">
@@ -1198,11 +989,25 @@ export default function AdminMessages() {
                        selectedUserPresence.presence?.lastSeen ? formatLastSeen(selectedUserPresence.presence.lastSeen) : selectedUser.role}
                   </p>
                 </div>
+                <ParticipantSelectorDialog
+                  currentUserId={user?.id || ""}
+                  onStartCall={async (participantIds, callType) => {
+                    try {
+                      await jitsiCall.startGroupCall(participantIds, callType);
+                    } catch (error) {
+                      toast({
+                        title: "Group call failed",
+                        description: error instanceof Error ? error.message : "Could not start group call",
+                        variant: "destructive",
+                      });
+                    }
+                  }}
+                />
                 <Button
                   variant="ghost"
                   size="icon"
                   onClick={() => startCall('voice')}
-                  disabled={!!ongoingCall || !!incomingCall || jitsiCall.inCall}
+                  disabled={jitsiCall.inCall || jitsiCall.isStarting || !!jitsiCall.incomingCall}
                   className="h-8 w-8"
                 >
                   <Phone className="h-4 w-4" />
@@ -1211,7 +1016,7 @@ export default function AdminMessages() {
                   variant="ghost"
                   size="icon"
                   onClick={() => startCall('video')}
-                  disabled={!!ongoingCall || !!incomingCall || jitsiCall.inCall}
+                  disabled={jitsiCall.inCall || jitsiCall.isStarting || !!jitsiCall.incomingCall}
                   className="h-8 w-8 text-primary"
                 >
                   <Video className="h-4 w-4" />
@@ -1324,7 +1129,7 @@ export default function AdminMessages() {
                             <div className="flex items-center gap-2 px-4 py-2 bg-red-100 dark:bg-red-900/20 rounded-full text-red-600 dark:text-red-400 text-sm">
                               <PhoneOff className="h-4 w-4" />
                               <span>{msg.message}</span>
-                              <span className="text-xs opacity-70">{formatDistanceToNow(new Date(msg.createdAt), { addSuffix: true })}</span>
+                              <span className="text-xs opacity-70">{msg.pending ? "Sending…" : formatDistanceToNow(new Date(msg.createdAt), { addSuffix: true })}</span>
                             </div>
                           ) : (
                             <div className="relative">
@@ -1353,7 +1158,7 @@ export default function AdminMessages() {
                                   </div>
                                   <span className="flex items-center gap-0.5 flex-shrink-0">
                                     {msg.isEdited && !msg.isDeleted && <span className="text-[9px] opacity-50 italic">edited</span>}
-                                    <span className="text-[10px] opacity-70 whitespace-nowrap">{formatDistanceToNow(new Date(msg.createdAt), { addSuffix: true })}</span>
+                                    <span className="text-[10px] opacity-70 whitespace-nowrap">{msg.pending ? "Sending…" : formatDistanceToNow(new Date(msg.createdAt), { addSuffix: true })}</span>
                                     {isSender && <MessageStatusTicks status={msg.status || "sent"} deliveredAt={msg.deliveredAt} readAt={msg.readAt} />}
                                   </span>
                                 </div>
@@ -1375,6 +1180,11 @@ export default function AdminMessages() {
 
               {/* Mobile Input */}
               <div className="p-3 border-t flex gap-2">
+                <ChatAttachmentButton
+                  onSelect={(file) => handleSendAttachment(file)}
+                  disabled={uploadingAudio || sendMessageMutation.isPending}
+                  className="shrink-0"
+                />
                 <Input
                   placeholder="Type a message..."
                   value={message}
@@ -1584,7 +1394,7 @@ export default function AdminMessages() {
                       variant="ghost"
                       size="icon"
                       onClick={() => startCall('voice')}
-                      disabled={!selectedUserId || !!ongoingCall || !!incomingCall || jitsiCall.inCall}
+                      disabled={!selectedUserId || jitsiCall.inCall || jitsiCall.isStarting || !!jitsiCall.incomingCall}
                       data-testid="button-voice-call"
                     >
                       <Phone className="h-5 w-5" />
@@ -1593,7 +1403,7 @@ export default function AdminMessages() {
                       variant="ghost"
                       size="icon"
                       onClick={() => startCall('video')}
-                      disabled={!selectedUserId || !!ongoingCall || !!incomingCall || jitsiCall.inCall}
+                      disabled={!selectedUserId || jitsiCall.inCall || jitsiCall.isStarting || !!jitsiCall.incomingCall}
                       data-testid="button-video-call"
                     >
                       <Video className="h-5 w-5" />
@@ -1707,7 +1517,7 @@ export default function AdminMessages() {
                             <div className="flex items-center gap-2 px-4 py-2 bg-red-100 dark:bg-red-900/20 rounded-full text-red-600 dark:text-red-400 text-sm">
                               <PhoneOff className="h-4 w-4" />
                               <span>{msg.message}</span>
-                              <span className="text-xs opacity-70">{formatDistanceToNow(new Date(msg.createdAt), { addSuffix: true })}</span>
+                              <span className="text-xs opacity-70">{msg.pending ? "Sending…" : formatDistanceToNow(new Date(msg.createdAt), { addSuffix: true })}</span>
                             </div>
                           </div>
                         ) : (
@@ -1741,7 +1551,7 @@ export default function AdminMessages() {
                                   </div>
                                   <span className="flex items-center gap-0.5 flex-shrink-0">
                                     {msg.isEdited && !msg.isDeleted && <span className="text-[9px] opacity-50 italic">edited</span>}
-                                    <span className={`text-[10px] whitespace-nowrap ${isSender ? 'opacity-70' : 'text-muted-foreground'}`}>{formatDistanceToNow(new Date(msg.createdAt), { addSuffix: true })}</span>
+                                    <span className={`text-[10px] whitespace-nowrap ${isSender ? 'opacity-70' : 'text-muted-foreground'}`}>{msg.pending ? "Sending…" : formatDistanceToNow(new Date(msg.createdAt), { addSuffix: true })}</span>
                                     {isSender && <MessageStatusTicks status={msg.status || "sent"} deliveredAt={msg.deliveredAt} readAt={msg.readAt} />}
                                   </span>
                                 </div>
@@ -1761,6 +1571,11 @@ export default function AdminMessages() {
                 </ScrollArea>
 
                 <div className="flex gap-2 flex-shrink-0 pt-2 border-t">
+                  <ChatAttachmentButton
+                    onSelect={(file) => handleSendAttachment(file)}
+                    disabled={uploadingAudio || sendMessageMutation.isPending}
+                    className="shrink-0"
+                  />
                   <Input
                     placeholder="Type a message..."
                     value={message}
@@ -1806,121 +1621,6 @@ export default function AdminMessages() {
           </div>
         </div>
       </div>
-
-      {/* Incoming Call Dialog */}
-      {incomingCall && (
-        <Dialog open={!!incomingCall} onOpenChange={() => rejectCall()}>
-          <DialogContent className="sm:max-w-md">
-            <DialogHeader>
-              <DialogTitle className="text-center text-xl">
-                Incoming {incomingCall.callType === 'video' ? 'Video' : 'Voice'} Call
-              </DialogTitle>
-            </DialogHeader>
-            <div className="space-y-6 py-4">
-              <div className="text-center">
-                <div className="h-16 w-16 rounded-full bg-primary/10 flex items-center justify-center mx-auto mb-4">
-                  {incomingCall.callType === 'video' ? (
-                    <Video className="h-8 w-8 text-primary" />
-                  ) : (
-                    <Phone className="h-8 w-8 text-primary" />
-                  )}
-                </div>
-                <p className="text-lg font-semibold mb-2">{incomingCall.callerName}</p>
-                <p className="text-sm text-muted-foreground">
-                  is calling you...
-                </p>
-              </div>
-              <div className="flex gap-4">
-                <Button
-                  onClick={acceptCall}
-                  className="flex-1"
-                  size="lg"
-                  data-testid="button-accept-call"
-                >
-                  <Phone className="h-5 w-5 mr-2" />
-                  Accept
-                </Button>
-                <Button
-                  onClick={rejectCall}
-                  variant="destructive"
-                  className="flex-1"
-                  size="lg"
-                  data-testid="button-reject-call"
-                >
-                  <PhoneOff className="h-5 w-5 mr-2" />
-                  Decline
-                </Button>
-              </div>
-            </div>
-          </DialogContent>
-        </Dialog>
-      )}
-
-      {/* Ongoing Call Dialog */}
-      {ongoingCall && (
-        <Dialog open={!!ongoingCall} onOpenChange={endCall}>
-          <DialogContent className="max-w-4xl">
-            <DialogHeader>
-              <DialogTitle className="text-center text-xl">
-                {ongoingCall.callType === 'video' ? 'Video' : 'Voice'} Call with {ongoingCall.targetName}
-              </DialogTitle>
-            </DialogHeader>
-            <div className="space-y-4 py-4">
-              {ongoingCall.callType === 'video' ? (
-                <div className="grid grid-cols-2 gap-4">
-                  <div className="relative bg-black rounded-lg overflow-hidden aspect-video">
-                    <video
-                      ref={remoteVideoRef}
-                      autoPlay
-                      playsInline
-                      className="w-full h-full object-cover"
-                      data-testid="video-remote"
-                    />
-                    <div className="absolute bottom-3 left-3 bg-black/70 px-3 py-1 rounded-md">
-                      <p className="text-white text-sm font-medium">{ongoingCall.targetName}</p>
-                    </div>
-                  </div>
-                  <div className="relative bg-black rounded-lg overflow-hidden aspect-video">
-                    <video
-                      ref={localVideoRef}
-                      autoPlay
-                      playsInline
-                      muted
-                      className="w-full h-full object-cover"
-                      data-testid="video-local"
-                    />
-                    <div className="absolute bottom-3 left-3 bg-black/70 px-3 py-1 rounded-md">
-                      <p className="text-white text-sm font-medium">You</p>
-                    </div>
-                  </div>
-                </div>
-              ) : (
-                <div className="text-center py-12">
-                  <div className="h-24 w-24 rounded-full bg-primary/10 flex items-center justify-center mx-auto mb-6 animate-pulse">
-                    <Phone className="h-12 w-12 text-primary" />
-                  </div>
-                  <p className="text-lg font-semibold mb-2">Voice Call in Progress</p>
-                  <p className="text-sm text-muted-foreground">
-                    Connected with {ongoingCall.targetName}
-                  </p>
-                </div>
-              )}
-              <div className="flex justify-center gap-4">
-                <Button
-                  onClick={endCall}
-                  variant="destructive"
-                  size="lg"
-                  className="min-w-[150px]"
-                  data-testid="button-end-call"
-                >
-                  <PhoneOff className="h-5 w-5 mr-2" />
-                  End Call
-                </Button>
-              </div>
-            </div>
-          </DialogContent>
-        </Dialog>
-      )}
 
       {/* Group call invitation + active UI live on JitsiCallProvider's global
           WebRTCCallDialog so the screen is the same across every page. */}

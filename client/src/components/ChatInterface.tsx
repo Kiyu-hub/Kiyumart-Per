@@ -3,11 +3,12 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { Send, Phone, MoreVertical, Paperclip } from "lucide-react";
+import { Send } from "lucide-react";
 import { useState } from "react";
 import { MessageStatusTicks } from "./MessageStatusTicks";
 import VoiceRecorderControls from "./VoiceRecorderControls";
 import MessageAttachmentContent from "./MessageAttachmentContent";
+import ChatAttachmentButton from "./ChatAttachmentButton";
 
 interface Message {
   id: string;
@@ -18,6 +19,7 @@ interface Message {
   deliveredAt?: string | null;
   readAt?: string | null;
   status?: 'sent' | 'delivered' | 'read';
+  pending?: boolean;
 }
 
 interface ChatInterfaceProps {
@@ -30,6 +32,7 @@ interface ChatInterfaceProps {
   onSendMessage?: (message: string) => void;
   onTypingChange?: (value: string) => void;
   onSendAudio?: (file: File) => Promise<void> | void;
+  onSendAttachment?: (file: File) => Promise<void> | void;
   isSendingAudio?: boolean;
 }
 
@@ -43,6 +46,7 @@ export default function ChatInterface({
   onSendMessage,
   onTypingChange,
   onSendAudio,
+  onSendAttachment,
   isSendingAudio = false,
 }: ChatInterfaceProps) {
   const [newMessage, setNewMessage] = useState("");
@@ -83,14 +87,6 @@ export default function ChatInterface({
             </p>
           </div>
         </div>
-        <div className="flex items-center gap-2">
-          <Button variant="ghost" size="icon" data-testid="button-call">
-            <Phone className="h-5 w-5" />
-          </Button>
-          <Button variant="ghost" size="icon" data-testid="button-more">
-            <MoreVertical className="h-5 w-5" />
-          </Button>
-        </div>
       </div>
 
       <ScrollArea className="flex-1 p-4">
@@ -117,7 +113,7 @@ export default function ChatInterface({
                         : "text-muted-foreground"
                     }`}
                   >
-                    {message.timestamp}
+                    {message.pending ? "Sending…" : message.timestamp}
                   </p>
                   {message.sender === "user" && (
                     <MessageStatusTicks 
@@ -137,9 +133,9 @@ export default function ChatInterface({
 
       <div className="p-4 border-t">
         <div className="flex items-center gap-2">
-          <Button variant="ghost" size="icon" data-testid="button-attach">
-            <Paperclip className="h-5 w-5" />
-          </Button>
+          {onSendAttachment && (
+            <ChatAttachmentButton onSelect={onSendAttachment} disabled={isSendingAudio} />
+          )}
           <Input
             placeholder="Type a message..."
             value={newMessage}

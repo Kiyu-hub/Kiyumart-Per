@@ -15,6 +15,7 @@ import { ArrowLeft, Loader2, AlertCircle, Users, Phone, Video } from "lucide-rea
 import { useToast } from "@/hooks/use-toast";
 import { usePresence, useBatchPresence, formatLastSeen } from "@/hooks/usePresence";
 import { buildChatAttachmentMessage } from "@/lib/chatAttachments";
+import { uploadChatAttachment } from "@/lib/chatAttachmentUpload";
 
 interface ChatMessage {
   id: string;
@@ -25,6 +26,7 @@ interface ChatMessage {
   readAt?: string | null;
   deliveredAt?: string | null;
   status?: 'sent' | 'delivered' | 'read';
+  pending?: boolean;
   isRead: boolean;
   createdAt: string;
 }
@@ -103,7 +105,9 @@ export default function ChatPageConnected() {
       setMessages((prevMessages) => {
         const currentContactId = selectedContactIdRef.current;
         if (currentContactId && (message.senderId === currentContactId || message.receiverId === currentContactId)) {
-          return [...prevMessages, message];
+          return prevMessages.some((existing) => existing.id === message.id)
+            ? prevMessages
+            : [...prevMessages, message];
         }
         return prevMessages;
       });
@@ -500,16 +504,21 @@ export default function ChatPageConnected() {
   }, [messages, selectedContact, user?.id]);
 
   const sendMessageMutation = useMutation({
-    mutationFn: async (message: string) => {
+    mutationFn: async (variables: { message: string; messageType?: string }) => {
       const res = await apiRequest("POST", "/api/messages", {
         receiverId: selectedContact?.id,
-        message,
-        messageType: "text",
+        message: variables.message,
+        messageType: variables.messageType || "text",
       });
-      return res.json();
+      if (!res.ok) throw new Error("Failed to send message");
+      return res.json() as Promise<ChatMessage>;
     },
     onSuccess: (newMessage) => {
-      setMessages((prev) => [...prev, newMessage]);
+      setMessages((prev) =>
+        prev.some((message) => message.id === newMessage.id)
+          ? prev.map((message) => message.id === newMessage.id ? newMessage : message)
+          : [...prev, newMessage],
+      );
     },
     onError: (error: any) => {
       toast({
@@ -526,40 +535,102 @@ export default function ChatPageConnected() {
       socketRef.current?.emit("stop_typing", { receiverId: selectedContact.id });
       isTypingRef.current = false;
     }
-    sendMessageMutation.mutate(message);
+    sendMessageMutation.mutate({ message, messageType: "text" });
   };
 
   const handleSendAudio = async (file: File) => {
     if (!selectedContact) return;
-    try {
-      setUploadingAudio(true);
-      const formData = new FormData();
-      formData.append("file", file);
-
-      const uploadRes = await fetch("/api/upload/audio", {
-        method: "POST",
-        credentials: "include",
-        body: formData,
-      });
-      const payload = await uploadRes.json().catch(() => ({}));
-      if (!uploadRes.ok || !payload?.url) {
-        throw new Error(payload?.error || "Failed to upload voice note");
-      }
-
-      const voiceMessage = buildChatAttachmentMessage({
+    const optimisticId = `attachment-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const objectUrl = URL.createObjectURL(file);
+    const optimisticMessage: ChatMessage = {
+      id: optimisticId,
+      senderId: user?.id || "",
+      receiverId: selectedContact.id,
+      message: buildChatAttachmentMessage({
         kind: "audio",
-        url: payload.url,
+        url: objectUrl,
         name: file.name,
         size: file.size,
+      }),
+      messageType: "audio",
+      isRead: false,
+      status: "sent",
+      createdAt: new Date().toISOString(),
+      pending: true,
+    };
+    setMessages((current) => [...current, optimisticMessage]);
+    try {
+      setUploadingAudio(true);
+      const attachment = await uploadChatAttachment(file);
+      const voiceMessage = buildChatAttachmentMessage({
+        ...attachment,
       });
-      await sendMessageMutation.mutateAsync(voiceMessage);
+      setMessages((current) => current.map((item) =>
+        item.id === optimisticId ? { ...item, message: voiceMessage } : item,
+      ));
+      const savedMessage = await sendMessageMutation.mutateAsync({ message: voiceMessage, messageType: "audio" });
+      setMessages((current) => [
+        ...current.filter((item) => item.id !== optimisticId && item.id !== savedMessage.id),
+        { ...savedMessage, pending: false },
+      ]);
     } catch (error: any) {
+      setMessages((current) => current.filter((item) => item.id !== optimisticId));
       toast({
         title: "Voice note failed",
         description: error?.message || "Could not send voice note",
         variant: "destructive",
       });
     } finally {
+      URL.revokeObjectURL(objectUrl);
+      setUploadingAudio(false);
+    }
+  };
+
+  const handleSendAttachment = async (file: File) => {
+    if (!selectedContact || !user?.id) return;
+    const optimisticId = `attachment-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const objectUrl = URL.createObjectURL(file);
+    const optimisticMessage: ChatMessage = {
+      id: optimisticId,
+      senderId: user.id,
+      receiverId: selectedContact.id,
+      message: buildChatAttachmentMessage({
+        kind: file.type.startsWith("image/") ? "image" : file.type.startsWith("video/") ? "video" : file.type.startsWith("audio/") ? "audio" : "file",
+        url: objectUrl,
+        name: file.name,
+        size: file.size,
+      }),
+      messageType: file.type.startsWith("audio/") ? "audio" : "text",
+      isRead: false,
+      status: "sent",
+      createdAt: new Date().toISOString(),
+      pending: true,
+    };
+    setMessages((current) => [...current, optimisticMessage]);
+    try {
+      setUploadingAudio(true);
+      const attachment = await uploadChatAttachment(file);
+      const attachmentMessage = buildChatAttachmentMessage(attachment);
+      setMessages((current) => current.map((item) =>
+        item.id === optimisticId ? { ...item, message: attachmentMessage } : item,
+      ));
+      const savedMessage = await sendMessageMutation.mutateAsync({
+        message: attachmentMessage,
+        messageType: attachment.kind,
+      });
+      setMessages((current) => [
+        ...current.filter((item) => item.id !== optimisticId && item.id !== savedMessage.id),
+        { ...savedMessage, pending: false },
+      ]);
+    } catch (error: any) {
+      setMessages((current) => current.filter((item) => item.id !== optimisticId));
+      toast({
+        title: "Attachment failed",
+        description: error?.message || "Could not send attachment",
+        variant: "destructive",
+      });
+    } finally {
+      URL.revokeObjectURL(objectUrl);
       setUploadingAudio(false);
     }
   };
@@ -635,6 +706,7 @@ export default function ChatPageConnected() {
     deliveredAt: msg.deliveredAt,
     readAt: msg.readAt,
     status: msg.status,
+    pending: msg.pending,
   }));
 
   return (
@@ -759,6 +831,7 @@ export default function ChatPageConnected() {
                 onSendMessage={handleSendMessage}
                 onTypingChange={handleTypingChange}
                 onSendAudio={handleSendAudio}
+                onSendAttachment={handleSendAttachment}
                 isSendingAudio={uploadingAudio || sendMessageMutation.isPending}
               />
             </div>

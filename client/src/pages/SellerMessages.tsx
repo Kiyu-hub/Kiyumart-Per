@@ -20,8 +20,9 @@ import { TypingIndicator } from "@/components/TypingIndicator";
 import { useSocket } from "@/contexts/NotificationContext";
 import { usePresence, useBatchPresence, formatLastSeen } from "@/hooks/usePresence";
 import VoiceRecorderControls from "@/components/VoiceRecorderControls";
+import ChatAttachmentButton from "@/components/ChatAttachmentButton";
 import MessageAttachmentContent from "@/components/MessageAttachmentContent";
-import { buildChatAttachmentMessage } from "@/lib/chatAttachments";
+import { uploadAndSendChatAttachment } from "@/lib/chatAttachmentUpload";
 import UserAvatar from "@/components/UserAvatar";
 import { usePlatformSettings } from "@/hooks/usePlatformSettings";
 import { useMobileDevice } from "@/hooks/useMobileDevice";
@@ -417,33 +418,29 @@ export default function SellerMessages() {
   };
 
   const handleSendAudio = async (file: File) => {
-    if (!selectedUserId) return;
+    await handleSendAttachment(file, "Voice note failed");
+  };
+
+  const handleSendAttachment = async (file: File, title = "Attachment failed") => {
+    if (!selectedUserId || !user?.id) return;
     try {
       setUploadingAudio(true);
-      const formData = new FormData();
-      formData.append("file", file);
-      const uploadRes = await fetch("/api/upload/audio", {
-        method: "POST",
-        credentials: "include",
-        body: formData,
-      });
-      const payload = await uploadRes.json().catch(() => ({}));
-      if (!uploadRes.ok || !payload?.url) {
-        throw new Error(payload?.error || "Failed to upload voice note");
-      }
-      await sendMessageMutation.mutateAsync({
+      await uploadAndSendChatAttachment({
+        file,
+        senderId: user.id,
         receiverId: selectedUserId,
-        message: buildChatAttachmentMessage({
-          kind: "audio",
-          url: payload.url,
-          name: file.name,
-          size: file.size,
+        queryClient,
+        queryKey: ["/api/messages", selectedUserId],
+        send: (attachmentMessage, messageType) => apiRequest("POST", "/api/messages", {
+          receiverId: selectedUserId,
+          message: attachmentMessage,
+          messageType,
         }),
       });
     } catch (error: any) {
       toast({
-        title: "Voice note failed",
-        description: error?.message || "Could not send voice note",
+        title,
+        description: error?.message || "Could not send attachment",
         variant: "destructive",
       });
     } finally {
@@ -595,7 +592,7 @@ export default function SellerMessages() {
                       ) : <MessageAttachmentContent message={msg.message} className="text-[15px] whitespace-pre-wrap" />}
                     <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 4, marginTop: 3, fontSize: 11, opacity: mine ? 0.8 : 0.6 }}>
                       {msg.isEdited && !msg.isDeleted && <span style={{ fontStyle: "italic" }}>edited</span>}
-                      <span>{timeOf(msg.createdAt)}</span>
+                      <span>{msg.pending ? "Sending…" : timeOf(msg.createdAt)}</span>
                       {mine && <MessageStatusTicks status={msg.status || "sent"} deliveredAt={msg.deliveredAt} readAt={msg.readAt} isRead={msg.isRead} variant="primary" />}
                     </div>
                   </div>
@@ -616,6 +613,11 @@ export default function SellerMessages() {
         </div>
 
         <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 12px calc(8px + env(safe-area-inset-bottom, 0px))", borderTop: `1px solid ${p.line}`, flexShrink: 0, background: p.bg }}>
+          <ChatAttachmentButton
+            onSelect={(file) => handleSendAttachment(file)}
+            disabled={!selectedUserId || sendMessageMutation.isPending || uploadingAudio}
+            className="h-11 w-11 shrink-0 rounded-full"
+          />
           <input value={message} onChange={(e) => handleTypingChange(e.target.value)} onKeyDown={(e) => e.key === "Enter" && handleSendMessage()}
             placeholder={selectedUserId ? "Type a message…" : "Support chat unavailable"} disabled={!selectedUserId} data-testid="m-msg-input" enterKeyHint="send"
             style={{ flex: 1, minWidth: 0, height: 44, borderRadius: 22, border: "none", background: p.chip, color: p.ink, padding: "0 16px", fontSize: 16, outline: "none", fontFamily: "inherit" }} />
@@ -753,7 +755,7 @@ export default function SellerMessages() {
                               )}
                               <div className="flex items-center gap-1 mt-1">
                                 {msg.isEdited && !msg.isDeleted && <span className="text-[9px] opacity-50 italic">edited</span>}
-                                <span className="text-[10px] opacity-70">{formatDistanceToNow(new Date(msg.createdAt), { addSuffix: true })}</span>
+                                <span className="text-[10px] opacity-70">{msg.pending ? "Sending…" : formatDistanceToNow(new Date(msg.createdAt), { addSuffix: true })}</span>
                                 {isSender && <MessageStatusTicks status={msg.status || "sent"} deliveredAt={msg.deliveredAt} readAt={msg.readAt} isRead={msg.isRead} variant="primary" />}
                               </div>
                             </div>
@@ -772,6 +774,11 @@ export default function SellerMessages() {
               </ScrollArea>
 
               <div className="p-3 border-t flex gap-2">
+                <ChatAttachmentButton
+                  onSelect={(file) => handleSendAttachment(file)}
+                  disabled={!selectedUserId || sendMessageMutation.isPending || uploadingAudio}
+                  className="shrink-0"
+                />
                 <Input
                   placeholder="Type a message..."
                   value={message}
@@ -912,7 +919,7 @@ export default function SellerMessages() {
                                   )}
                                   <div className="flex items-center gap-1 mt-1">
                                     {msg.isEdited && !msg.isDeleted && <span className="text-[9px] opacity-50 italic">edited</span>}
-                                    <span className={`text-[10px] ${isSender ? 'opacity-70' : 'text-muted-foreground'}`}>{formatDistanceToNow(new Date(msg.createdAt), { addSuffix: true })}</span>
+                                    <span className={`text-[10px] ${isSender ? 'opacity-70' : 'text-muted-foreground'}`}>{msg.pending ? "Sending…" : formatDistanceToNow(new Date(msg.createdAt), { addSuffix: true })}</span>
                                     {isSender && <MessageStatusTicks status={msg.status || "sent"} deliveredAt={msg.deliveredAt} readAt={msg.readAt} isRead={msg.isRead} variant="primary" />}
                                   </div>
                                 </div>
@@ -931,6 +938,11 @@ export default function SellerMessages() {
                   </ScrollArea>
 
                   <div className="flex gap-2 pt-2 border-t">
+                    <ChatAttachmentButton
+                      onSelect={(file) => handleSendAttachment(file)}
+                      disabled={!selectedUserId || sendMessageMutation.isPending || uploadingAudio}
+                      className="shrink-0"
+                    />
                     <Input
                       placeholder="Type a message..."
                       value={message}

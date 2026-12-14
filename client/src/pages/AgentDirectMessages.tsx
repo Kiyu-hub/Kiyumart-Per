@@ -17,8 +17,9 @@ import { MessageStatusTicks } from "@/components/MessageStatusTicks";
 import { TypingIndicator } from "@/components/TypingIndicator";
 import { useSocket } from "@/contexts/NotificationContext";
 import VoiceRecorderControls from "@/components/VoiceRecorderControls";
+import ChatAttachmentButton from "@/components/ChatAttachmentButton";
 import MessageAttachmentContent from "@/components/MessageAttachmentContent";
-import { buildChatAttachmentMessage } from "@/lib/chatAttachments";
+import { uploadAndSendChatAttachment } from "@/lib/chatAttachmentUpload";
 import UserAvatar from "@/components/UserAvatar";
 import { usePlatformSettings } from "@/hooks/usePlatformSettings";
 import { useMobileDevice } from "@/hooks/useMobileDevice";
@@ -55,6 +56,7 @@ interface Message {
   status: "sent" | "delivered" | "read";
   deliveredAt?: string | null;
   readAt?: string | null;
+  pending?: boolean;
 }
 
 function ContactList({
@@ -291,20 +293,27 @@ export default function AgentDirectMessages() {
   };
 
   const handleSendAudio = async (file: File) => {
-    if (!selectedUserId) return;
+    await handleSendAttachment(file, "Voice note failed");
+  };
+
+  const handleSendAttachment = async (file: File, title = "Attachment failed") => {
+    if (!selectedUserId || !user?.id) return;
     try {
       setUploadingAudio(true);
-      const formData = new FormData();
-      formData.append("file", file);
-      const uploadRes = await fetch("/api/upload/audio", { method: "POST", credentials: "include", body: formData });
-      const payload = await uploadRes.json().catch(() => ({}));
-      if (!uploadRes.ok || !payload?.url) throw new Error(payload?.error || "Failed to upload voice note");
-      await sendMutation.mutateAsync({
+      await uploadAndSendChatAttachment({
+        file,
+        senderId: user.id,
         receiverId: selectedUserId,
-        message: buildChatAttachmentMessage({ kind: "audio", url: payload.url, name: file.name, size: file.size }),
+        queryClient,
+        queryKey: ["/api/messages", selectedUserId],
+        send: (attachmentMessage, messageType) => apiRequest("POST", "/api/messages", {
+          receiverId: selectedUserId,
+          message: attachmentMessage,
+          messageType,
+        }),
       });
     } catch (error: any) {
-      toast({ title: "Voice note failed", description: error?.message, variant: "destructive" });
+      toast({ title, description: error?.message || "Could not send attachment", variant: "destructive" });
     } finally {
       setUploadingAudio(false);
     }
@@ -332,11 +341,12 @@ export default function AgentDirectMessages() {
           title={selectedContact.name} sub={isPeerTyping ? "typing…" : <span style={{ textTransform: "capitalize" }}>{selectedContact.role}</span>}
           onBack={() => { setSelectedUserId(null); if (userIdParam) navigate("/agent/direct-messages"); }}
           footer={<ChatComposer value={message} onChange={handleTyping} onSend={handleSend} sending={sendMutation.isPending || uploadingAudio}
+            left={<ChatAttachmentButton onSelect={(file) => handleSendAttachment(file)} disabled={sendMutation.isPending || uploadingAudio} />}
             whenEmpty={<VoiceRecorderControls onSendAudio={handleSendAudio} disabled={sendMutation.isPending || uploadingAudio} />} />}>
           {messagesLoading ? <Spinner /> : deduped.length === 0 ? <Muted>No messages yet. Start the conversation.</Muted> : deduped.map((msg) => {
             const mine = msg.senderId === user?.id;
             return (
-              <ChatBubble key={msg.id} mine={mine} when={shortDate(msg.createdAt)}
+              <ChatBubble key={msg.id} mine={mine} when={msg.pending ? "Sending…" : shortDate(msg.createdAt)}
                 ticks={mine ? <MessageStatusTicks status={msg.status || "sent"} deliveredAt={msg.deliveredAt} readAt={msg.readAt} isRead={msg.isRead} variant="primary" /> : undefined}>
                 <MessageAttachmentContent message={msg.message} className="whitespace-pre-wrap" />
               </ChatBubble>
@@ -415,7 +425,7 @@ export default function AgentDirectMessages() {
                         <MessageAttachmentContent message={msg.message} className="text-sm whitespace-pre-wrap" />
                         <div className="flex items-center gap-1 mt-1 justify-end">
                           <span className="text-[10px] opacity-70">
-                            {formatDistanceToNow(new Date(msg.createdAt), { addSuffix: true })}
+                            {msg.pending ? "Sending…" : formatDistanceToNow(new Date(msg.createdAt), { addSuffix: true })}
                           </span>
                           {msg.senderId === user?.id && (
                             <MessageStatusTicks status={msg.status || "sent"} deliveredAt={msg.deliveredAt} readAt={msg.readAt} isRead={msg.isRead} />
@@ -432,6 +442,7 @@ export default function AgentDirectMessages() {
           </ScrollArea>
 
           <div className="flex gap-2 p-3 border-t shrink-0 bg-card">
+            <ChatAttachmentButton onSelect={(file) => handleSendAttachment(file)} disabled={sendMutation.isPending || uploadingAudio} />
             <Input
               placeholder="Type a message..."
               value={message}

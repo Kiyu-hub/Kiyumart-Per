@@ -19,8 +19,9 @@ import { TypingIndicator } from "@/components/TypingIndicator";
 import { useSocket } from "@/contexts/NotificationContext";
 import { usePresence, useBatchPresence, formatLastSeen } from "@/hooks/usePresence";
 import VoiceRecorderControls from "@/components/VoiceRecorderControls";
+import ChatAttachmentButton from "@/components/ChatAttachmentButton";
 import MessageAttachmentContent from "@/components/MessageAttachmentContent";
-import { buildChatAttachmentMessage } from "@/lib/chatAttachments";
+import { uploadAndSendChatAttachment } from "@/lib/chatAttachmentUpload";
 import UserAvatar from "@/components/UserAvatar";
 
 interface UserData {
@@ -45,6 +46,7 @@ interface Message {
   status: "sent" | "delivered" | "read";
   deliveredAt?: string | null;
   readAt?: string | null;
+  pending?: boolean;
 }
 
 export default function RiderMessages() {
@@ -250,33 +252,29 @@ export default function RiderMessages() {
   };
 
   const handleSendAudio = async (file: File) => {
-    if (!selectedUserId) return;
+    await handleSendAttachment(file, "Voice note failed");
+  };
+
+  const handleSendAttachment = async (file: File, title = "Attachment failed") => {
+    if (!selectedUserId || !user?.id) return;
     try {
       setUploadingAudio(true);
-      const formData = new FormData();
-      formData.append("file", file);
-      const uploadRes = await fetch("/api/upload/audio", {
-        method: "POST",
-        credentials: "include",
-        body: formData,
-      });
-      const payload = await uploadRes.json().catch(() => ({}));
-      if (!uploadRes.ok || !payload?.url) {
-        throw new Error(payload?.error || "Failed to upload voice note");
-      }
-      await sendMessageMutation.mutateAsync({
+      await uploadAndSendChatAttachment({
+        file,
+        senderId: user.id,
         receiverId: selectedUserId,
-        message: buildChatAttachmentMessage({
-          kind: "audio",
-          url: payload.url,
-          name: file.name,
-          size: file.size,
+        queryClient,
+        queryKey: ["/api/messages", selectedUserId],
+        send: (attachmentMessage, messageType) => apiRequest("POST", "/api/messages", {
+          receiverId: selectedUserId,
+          message: attachmentMessage,
+          messageType,
         }),
       });
     } catch (error: any) {
       toast({
-        title: "Voice note failed",
-        description: error?.message || "Could not send voice note",
+        title,
+        description: error?.message || "Could not send attachment",
         variant: "destructive",
       });
     } finally {
@@ -524,7 +522,7 @@ export default function RiderMessages() {
                                 <MessageAttachmentContent message={msg.message} className="text-sm whitespace-pre-wrap" />
                                 <div className="flex items-center gap-1 mt-1">
                                   <span className={`text-[10px] ${msg.senderId === user?.id ? "opacity-70" : "text-muted-foreground"}`}>
-                                    {formatDistanceToNow(new Date(msg.createdAt), { addSuffix: true })}
+                                    {msg.pending ? "Sending…" : formatDistanceToNow(new Date(msg.createdAt), { addSuffix: true })}
                                   </span>
                                   {msg.senderId === user?.id && (
                                     <MessageStatusTicks
@@ -550,6 +548,11 @@ export default function RiderMessages() {
                   </ScrollArea>
 
                   <div className="flex gap-2 pt-2 border-t">
+                    <ChatAttachmentButton
+                      onSelect={(file) => handleSendAttachment(file)}
+                      disabled={sendMessageMutation.isPending || uploadingAudio}
+                      className="shrink-0"
+                    />
                     <Input
                       placeholder="Type a message..."
                       value={message}

@@ -6737,13 +6737,15 @@ export async function registerRoutes(app: Express): Promise<Server> {
         customerPhone,
         customerEmail,
         deliveryAddress,
+        deliveryMethod: requestedDeliveryMethod,
         amount,
       } = req.body;
 
+      const isPickupOrder = requestedDeliveryMethod === "pickup";
       if (!productId) return res.status(400).json({ error: "productId is required" });
       if (!String(customerName || "").trim()) return res.status(400).json({ error: "Customer name is required" });
       if (!String(customerPhone || "").trim()) return res.status(400).json({ error: "Phone number is required" });
-      if (!String(deliveryAddress || "").trim()) return res.status(400).json({ error: "Delivery address is required" });
+      if (!isPickupOrder && !String(deliveryAddress || "").trim()) return res.status(400).json({ error: "Delivery address is required" });
       if (!amount || Number(amount) <= 0) return res.status(400).json({ error: "Invalid amount" });
 
       const product = await storage.getProduct(productId);
@@ -6813,6 +6815,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       // Get platform settings for processing fee + Paystack keys
       const platformSettings = await storage.getPlatformSettings();
+      const externalDeliveryEnabled = platformSettings?.isExternalRiderSystemEnabled === true;
+      const selectedDeliveryMethod = isPickupOrder ? "pickup" : "rider";
+      const selectedExternalDeliveryType =
+        !isPickupOrder && externalDeliveryEnabled ? "third_party" : null;
       const processingFeePercent = Number((platformSettings as any)?.processingFeePercent ?? "1.95");
       const processingFeeRate = Number.isFinite(processingFeePercent) && processingFeePercent < 100
         ? processingFeePercent / 100
@@ -6823,7 +6829,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const finalTotal = serverSubtotal + processingFee;
 
       // Idempotency: reuse an existing unpaid order for the same buyer+product within 20 min
-      const socialSessionId = `social-${guestUser.id}-${productId}`;
+      const socialSessionId = `social-${guestUser.id}-${productId}-${selectedExternalDeliveryType || selectedDeliveryMethod}`;
       const twentyMinAgo = new Date(Date.now() - 20 * 60 * 1000);
       const existingSocialOrder = await db
         .select()
@@ -6852,8 +6858,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
           buyerId: guestUser.id,
           sellerId: product.sellerId,
           status: "pending" as any,
-          deliveryMethod: "rider" as any,
-          deliveryAddress: String(deliveryAddress).trim(),
+          deliveryMethod: selectedDeliveryMethod as any,
+          externalDeliveryType: selectedExternalDeliveryType,
+          externalDeliveryByBus: false,
+          deliveryAddress: String(deliveryAddress || (isPickupOrder ? "Pickup at store" : "")).trim(),
           deliveryPhone: String(customerPhone).trim(),
           subtotal: serverSubtotal.toFixed(2),
           processingFee: processingFee.toFixed(2),
@@ -17087,6 +17095,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
           },
         } as any);
         io.to(admin.id).emit("notification", { type: "default", title, message: msg });
+        io.to(admin.id).emit("support_call_request", {
+          requesterId,
+          requesterName: requester.name,
+          callType: callTypeLabel,
+        });
       }
 
       res.json({ success: true });

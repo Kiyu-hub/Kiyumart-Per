@@ -345,17 +345,24 @@ export function PhoneBannerDesigner({ open, onClose, base, initial, saving, save
 }) {
   const p = sellerPalette();
   const [cfg, setCfg] = useState<BannerConfig | null>(null);
+  const initialSignature = initial ? JSON.stringify(initial) : "";
+  const baseId = base?.id || "";
+  const baseImage = base?.image || "";
+  const baseTitle = base?.title || "";
+  const baseSubtitle = base?.subtitle || "";
+  const baseCtaText = base?.ctaText || "";
   useEffect(() => {
     if (!open) return;
-    setCfg(initial || {
+    const savedConfig = initialSignature ? JSON.parse(initialSignature) as BannerConfig : null;
+    setCfg(savedConfig || {
       background: { type: "gradient", value: GRADIENT_PRESETS[13]?.value || GRADIENT_PRESETS[0].value },
       displayType: "full-background",
-      title: { text: base?.title || "", color: "#ffffff", size: "3xl" },
-      subtitle: { text: base?.subtitle || "", color: "rgba(255,255,255,0.9)" },
-      cta: { text: base?.ctaText || "Shop now", bgColor: "#ffffff", textColor: "#111111" },
+      title: { text: baseTitle, color: "#ffffff", size: "3xl" },
+      subtitle: { text: baseSubtitle, color: "rgba(255,255,255,0.9)" },
+      cta: { text: baseCtaText || "Shop now", bgColor: "#ffffff", textColor: "#111111" },
       overlay: null, layout: "left", showSponsored: true, positions: null,
     });
-  }, [open, initial, base]);
+  }, [open, initialSignature, baseId, baseImage, baseTitle, baseSubtitle, baseCtaText]);
   if (!open || !cfg || !base) return null;
   const set = (patch: Partial<BannerConfig>) => setCfg((c) => (c ? { ...c, ...patch } : c));
   const usePhoto = cfg.background.type === "image";
