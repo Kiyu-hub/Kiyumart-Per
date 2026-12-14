@@ -47,14 +47,32 @@ export function promoToSlide(p: any): PhoneSlide {
   };
 }
 
-export function BannerImageArtwork({ src }: { src: string }) {
+export function BannerImageArtwork({
+  src,
+  fit = "cover",
+  fillBackground = false,
+}: {
+  src: string;
+  fit?: "cover" | "contain";
+  fillBackground?: boolean;
+}) {
   return (
-    <img
-      src={src}
-      alt=""
-      aria-hidden="true"
-      style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", objectPosition: "center", display: "block", zIndex: 1 }}
-    />
+    <>
+      {fillBackground && (
+        <img
+          src={src}
+          alt=""
+          aria-hidden="true"
+          style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", objectPosition: "center", display: "block", filter: "blur(18px) brightness(0.65)", transform: "scale(1.08)", zIndex: 1 }}
+        />
+      )}
+      <img
+        src={src}
+        alt=""
+        aria-hidden="true"
+        style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: fit, objectPosition: "center", display: "block", zIndex: fillBackground ? 2 : 1 }}
+      />
+    </>
   );
 }
 

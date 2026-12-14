@@ -28,6 +28,7 @@ interface HeroBanner {
   displayOrder: number;
   bannerConfig?: BannerConfig | null;
   autoImage?: boolean;
+  isPromotion?: boolean;
 }
 
 interface PlatformSettings {
@@ -110,6 +111,7 @@ export default function HeroCarousel() {
       displayOrder: 99,
       bannerConfig: promo.bannerConfig || null,
       autoImage: Boolean(targetImage && (!promo.imageUrl || promo.imageUrl === targetImage)),
+      isPromotion: true,
     };
   });
 
@@ -198,7 +200,13 @@ export default function HeroCarousel() {
                     const overlay = cfg.overlay?.imageUrl ? cfg.overlay : null;
                     return (
                       <div className="w-full h-full" style={bgStyle}>
-                        {banner.autoImage && banner.image && <BannerImageArtwork src={banner.image} />}
+                        {banner.autoImage && banner.image && (
+                          <BannerImageArtwork
+                            src={banner.image}
+                            fit={banner.isPromotion ? "contain" : "cover"}
+                            fillBackground={banner.isPromotion}
+                          />
+                        )}
                         {banner.autoImage && (
                           <div className="pointer-events-none absolute inset-0 z-[1] bg-gradient-to-r from-black/55 via-black/20 to-transparent" />
                         )}
@@ -295,7 +303,9 @@ export default function HeroCarousel() {
                 ) : (
                   /* Original image-based banner */
                   <>
-                    {banner.autoImage ? (
+                    {banner.isPromotion ? (
+                      <BannerImageArtwork src={banner.image} fit="contain" fillBackground />
+                    ) : banner.autoImage ? (
                       <BannerImageArtwork src={banner.image} />
                     ) : (
                       <img src={banner.image} alt={banner.title} className="w-full h-full object-cover" />
