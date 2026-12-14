@@ -770,6 +770,7 @@ app.use(cookieParser());
     // Promotion display section
     await db.execute(sql`ALTER TABLE promotional_ads ADD COLUMN IF NOT EXISTS display_section varchar(20) DEFAULT 'homepage'`);
     await db.execute(sql`ALTER TABLE promotion_applications ADD COLUMN IF NOT EXISTS display_section varchar(20) DEFAULT 'homepage'`);
+    await db.execute(sql`ALTER TABLE promotion_applications ADD COLUMN IF NOT EXISTS banner_config jsonb`);
     await db.execute(sql`ALTER TABLE promotional_ads ADD COLUMN IF NOT EXISTS banner_config jsonb`);
     // Group chat
     await db.execute(sql`

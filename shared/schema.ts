@@ -87,6 +87,7 @@ export const promotionApplications = pgTable("promotion_applications", {
   totalPrice: decimal("total_price", { precision: 10, scale: 2 }).notNull(),
   sellerNote: text("seller_note"),
   displaySection: varchar("display_section", { length: 20 }).default("homepage"),
+  bannerConfig: jsonb("banner_config"),
   customerServiceNote: text("customer_service_note"),
   status: varchar("status", { length: 40 }).notNull().default("pending_payment"),
   paymentConfirmed: boolean("payment_confirmed").default(false),

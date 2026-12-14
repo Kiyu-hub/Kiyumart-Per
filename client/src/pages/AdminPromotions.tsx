@@ -90,6 +90,7 @@ type PromotionApplicationRow = {
   totalPrice: string;
   unitPrice: string;
   sellerNote?: string | null;
+  bannerConfig?: BannerConfig | null;
   customerServiceNote?: string | null;
   paymentConfirmed: boolean;
   status: "pending_payment" | "payment_confirmed" | "approved" | "active" | "expired" | "rejected";
@@ -220,6 +221,7 @@ export default function AdminPromotions() {
 
   // Banner designer state
   const [bannerEditorOpen, setBannerEditorOpen] = useState(false);
+  const [bannerEditorMode, setBannerEditorMode] = useState<"approve" | "draft">("approve");
   const [phoneCreating, setPhoneCreating] = useState(false);
   const uploadForPhone = async (file: File): Promise<string | null> => {
     const formData = new FormData();
@@ -309,6 +311,20 @@ export default function AdminPromotions() {
     onError: (e: any) => toast({ title: "Approval failed", description: e.message || String(e), variant: "destructive" }),
   });
 
+  const updateApplicationBannerDraft = useMutation({
+    mutationFn: async ({ id, bannerConfig, displaySection }: { id: string; bannerConfig: BannerConfig; displaySection: "homepage" | "banner" }) => {
+      const res = await apiRequest("PATCH", `/api/admin/promotion-applications/${id}/update`, { bannerConfig, displaySection });
+      return res.json();
+    },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["/api/admin/promotion-applications"] });
+      setBannerEditorOpen(false);
+      setBannerEditorApp(null);
+      toast({ title: "Banner design saved", description: "The draft is saved and is not live until it is approved." });
+    },
+    onError: (e: any) => toast({ title: "Save failed", description: e.message || String(e), variant: "destructive" }),
+  });
+
   const updateBannerConfig = useMutation({
     mutationFn: async ({ id, bannerConfig }: { id: string; bannerConfig: BannerConfig }) => {
       const res = await apiRequest("PATCH", `/api/admin/promotions/${id}/banner-config`, { bannerConfig });
@@ -327,6 +343,7 @@ export default function AdminPromotions() {
   const handleApproveClick = (app: PromotionApplicationRow) => {
     const section = approvalSections[app.id] ?? (app.displaySection as "homepage" | "banner" | null) ?? "homepage";
     if (section === "banner") {
+      setBannerEditorMode("approve");
       setBannerEditorApp(app);
       setBannerEditorOpen(true);
     } else {
@@ -334,10 +351,20 @@ export default function AdminPromotions() {
     }
   };
 
+  const handleEditApplicationBanner = (app: PromotionApplicationRow) => {
+    setBannerEditorMode("draft");
+    setBannerEditorApp(app);
+    setBannerEditorOpen(true);
+  };
+
   const handleBannerEditorSave = (config: BannerConfig) => {
     if (bannerEditorApp) {
-      const section = approvalSections[bannerEditorApp.id] ?? "banner";
-      approvePromotionApplication.mutate({ id: bannerEditorApp.id, bannerConfig: config, displaySection: section });
+      const section = approvalSections[bannerEditorApp.id] ?? (bannerEditorApp.displaySection as "homepage" | "banner" | null) ?? "banner";
+      if (bannerEditorMode === "draft") {
+        updateApplicationBannerDraft.mutate({ id: bannerEditorApp.id, bannerConfig: config, displaySection: section });
+      } else {
+        approvePromotionApplication.mutate({ id: bannerEditorApp.id, bannerConfig: config, displaySection: section });
+      }
     }
   };
 
@@ -962,6 +989,7 @@ export default function AdminPromotions() {
                     <Button
                       onClick={() => {
                         if (previewApp.displaySection === "banner") {
+                          setBannerEditorMode("approve");
                           setBannerEditorApp(previewApp);
                           setBannerEditorOpen(true);
                           setPreviewApp(null);
@@ -998,9 +1026,10 @@ export default function AdminPromotions() {
         }}
         targetName={bannerEditorApp?.targetName || ""}
         targetImage={bannerEditorApp?.targetImage}
+        initialConfig={bannerEditorApp?.bannerConfig}
         onSave={handleBannerEditorSave}
-        isSaving={approvePromotionApplication.isPending}
-        saveLabel="Save Design & Activate"
+        isSaving={bannerEditorMode === "draft" ? updateApplicationBannerDraft.isPending : approvePromotionApplication.isPending}
+        saveLabel={bannerEditorMode === "draft" ? "Save Banner Draft" : "Save Design & Activate"}
       />
 
       {/* Banner Designer — edit live banner */}
@@ -1075,7 +1104,17 @@ export default function AdminPromotions() {
         <div style={{ padding: "4px 24px 0" }}>
           {sec === "processing" && (processingApps.length === 0 ? <EmptyState icon={MI.tag} title="Nothing to approve" text="Paid promotions waiting for approval show here." /> :
             processingApps.map((a, i) => appRow(a, i, processingApps.length, <>
-              <SmallButton tone="teal" disabled={approvePromotionApplication.isPending} onClick={() => handleApproveClick(a)}>Approve</SmallButton>
+              <select aria-label={`Placement for ${a.targetName}`}
+                value={approvalSections[a.id] ?? (a.displaySection as "homepage" | "banner" | null) ?? "homepage"}
+                onChange={(event) => setApprovalSections((prev) => ({ ...prev, [a.id]: event.target.value as "homepage" | "banner" }))}
+                style={{ height: 36, border: "1px solid #D6D6D6", borderRadius: 9, padding: "0 8px", background: "transparent", color: "inherit", font: "inherit" }}>
+                <option value="homepage">Featured section</option>
+                <option value="banner">Spotlight banner</option>
+              </select>
+              {(approvalSections[a.id] ?? a.displaySection) === "banner" && (
+                <SmallButton onClick={() => handleEditApplicationBanner(a)}>Edit banner</SmallButton>
+              )}
+              {isSuperAdmin && <SmallButton tone="teal" disabled={approvePromotionApplication.isPending} onClick={() => handleApproveClick(a)}>Approve</SmallButton>}
               <SmallButton onClick={() => setPreviewApp(a)}>Preview</SmallButton>
               <SmallButton tone="danger" disabled={rejectPromotionApplication.isPending} onClick={() => rejectPromotionApplication.mutate(a.id)}>Reject</SmallButton>
             </>, "info", "Paid")))}
@@ -1121,8 +1160,10 @@ export default function AdminPromotions() {
             }} />
         </Sheet>
         <PhoneBannerDesigner open={bannerEditorOpen && !!bannerEditorApp} onClose={() => { setBannerEditorOpen(false); setBannerEditorApp(null); }}
-          base={bannerEditorApp ? { id: "approve", image: bannerEditorApp.targetImage || null, title: bannerEditorApp.targetName, subtitle: null, ctaText: "Shop now", ctaLink: "#", bannerConfig: null } : null}
-          initial={null} saving={approvePromotionApplication.isPending} saveLabel="Save and switch on" onSave={handleBannerEditorSave} />
+          base={bannerEditorApp ? { id: "approve", image: bannerEditorApp.targetImage || null, title: bannerEditorApp.targetName, subtitle: null, ctaText: "Shop now", ctaLink: "#", bannerConfig: bannerEditorApp.bannerConfig || null } : null}
+          initial={bannerEditorApp?.bannerConfig || null}
+          saving={bannerEditorMode === "draft" ? updateApplicationBannerDraft.isPending : approvePromotionApplication.isPending}
+          saveLabel={bannerEditorMode === "draft" ? "Save Banner Draft" : "Save and switch on"} onSave={handleBannerEditorSave} />
         <PhoneBannerDesigner open={!!editingBannerPromoId} onClose={() => { setEditingBannerPromoId(null); setEditingBannerConfig(null); }}
           base={editingBannerPromoId ? promoToSlide((allPromotions as any[]).find((x: any) => x.id === editingBannerPromoId) || {}) : null}
           initial={editingBannerConfig} saving={updateBannerConfig.isPending} saveLabel="Save banner"
@@ -1347,7 +1388,7 @@ export default function AdminPromotions() {
                       <p><span className="font-medium text-foreground">Seller:</span> {app.seller?.name || app.seller?.email || "Unknown"}</p>
                       {app.seller?.phone && <p><span className="font-medium text-foreground">Phone:</span> {app.seller.phone}</p>}
                       <p><span className="font-medium text-foreground">Package:</span> {formatDurationLabel(app.durationType, app.duration)} at GHS {app.unitPrice}/{app.durationType}</p>
-                      {app.status === "payment_confirmed" && isSuperAdmin ? (
+                      {app.status === "payment_confirmed" ? (
                         <div className="flex items-center gap-2">
                           <span className="font-medium text-foreground">Placement:</span>
                           <Select
@@ -1400,6 +1441,18 @@ export default function AdminPromotions() {
                         >
                           <Eye className="h-3.5 w-3.5" />
                           Preview Placement
+                        </Button>
+                      )}
+                      {app.status === "payment_confirmed" && (approvalSections[app.id] ?? app.displaySection) === "banner" && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => handleEditApplicationBanner(app)}
+                          disabled={updateApplicationBannerDraft.isPending}
+                          className="gap-1.5"
+                        >
+                          <Paintbrush className="h-3.5 w-3.5" />
+                          Edit Banner
                         </Button>
                       )}
                       {app.status === "payment_confirmed" && isSuperAdmin && (

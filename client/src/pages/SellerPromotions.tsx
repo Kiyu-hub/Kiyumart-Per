@@ -371,16 +371,24 @@ export default function SellerPromotions() {
   const totalPrice = selectedDuration ? Number(selectedDuration.price) * Number(selectedDuration.duration) : 0;
 
   const selectedTargetId = type === "store" ? (myStore?.id ?? "") : selectedProductId;
-  const targetHasOpenApplication = useMemo(
-    () =>
-      !!selectedTargetId &&
-      applications.some(
-        (a) =>
-          a.targetId === selectedTargetId &&
-          (["pending_payment", "payment_confirmed", "approved", "active"] as const).includes(a.status as any),
-      ),
-    [applications, selectedTargetId],
+  const openTargetApplication = useMemo(
+    () => applications.find(
+      (application) =>
+        !!selectedTargetId &&
+        application.type === type &&
+        application.targetId === selectedTargetId &&
+        ["pending_payment", "payment_confirmed", "approved", "active"].includes(application.status),
+    ) || null,
+    [applications, selectedTargetId, type],
   );
+  const targetHasOpenApplication = Boolean(openTargetApplication);
+  const openApplicationMessage = openTargetApplication?.status === "pending_payment"
+    ? "You already have an unpaid request for this promotion. Use Pay now in Your promotions to continue it."
+    : openTargetApplication?.status === "payment_confirmed"
+      ? "Your promotion has been paid and is waiting for review. You can follow its status in Your promotions."
+      : openTargetApplication
+        ? "This item already has an active promotion."
+        : "";
 
   const initializeRegularPayment = async (applicationId: string, choice?: PromotionPaymentChoice): Promise<RegularPromotionPaymentInit> => {
     const res = await fetch("/api/payments/initialize", {
@@ -999,7 +1007,7 @@ export default function SellerPromotions() {
           <input value={sellerNote} onChange={(e) => setSellerNote(e.target.value)} placeholder="Anything we should know"
             style={{ display: "block", width: "100%", boxSizing: "border-box", height: 46, marginTop: 6, border: `1px solid ${p.border}`, borderRadius: 12, padding: "0 12px", fontSize: 16, color: p.ink, background: p.bg, fontFamily: "inherit" }} />
 
-          {targetHasOpenApplication && <div style={{ fontSize: 13, color: "#B25E00", marginTop: 12 }}>This already has a promotion in progress.</div>}
+          {targetHasOpenApplication && !paying && <div role="status" style={{ fontSize: 13, color: "#B25E00", marginTop: 12 }}>{openApplicationMessage}</div>}
           <div style={{ display: "flex", justifyContent: "space-between", marginTop: 18, fontSize: 16, fontWeight: 700 }}><span>Total to pay</span><span>GH₵{formatMoney(totalPrice)}</span></div>
           <div style={{ marginTop: 14 }}>
             <PrimaryButton testId="m-promo-pay" disabled={paying || !selectedDuration || !selectedTargetId || targetHasOpenApplication} onClick={handlePromote}>
@@ -1193,11 +1201,11 @@ export default function SellerPromotions() {
               </div>
             )}
 
-            {targetHasOpenApplication && (
+            {targetHasOpenApplication && !paying && (
               <div className="rounded-lg border border-amber-300 bg-amber-50 dark:bg-amber-950/30 dark:border-amber-700 p-3 text-sm text-amber-800 dark:text-amber-300 flex items-start gap-2">
                 <XCircle className="h-4 w-4 mt-0.5 shrink-0" />
                 <span>
-                  This {type} already has an active or pending promotion. You can only apply again once the current promotion expires or is rejected.
+                  {openApplicationMessage}
                 </span>
               </div>
             )}

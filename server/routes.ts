@@ -19397,6 +19397,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       unitPrice: application.unitPrice,
       totalPrice: application.totalPrice,
       sellerNote: application.sellerNote,
+      bannerConfig: application.bannerConfig || null,
       customerServiceNote: application.customerServiceNote,
       paymentConfirmed: Boolean(application.paymentConfirmed),
       paymentConfirmedAt: application.paymentConfirmedAt,
@@ -19441,13 +19442,29 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.patch('/api/admin/promotion-applications/:id/update', requireAuth, requireRole('super_admin'), requirePermission("manage_promotions"), async (req: AuthRequest, res) => {
+  app.patch('/api/admin/promotion-applications/:id/update', requireAuth, requireRole('admin', 'super_admin'), requirePermission("manage_promotions"), async (req: AuthRequest, res) => {
     try {
-      const { displaySection, duration, sellerNote } = req.body;
+      const { displaySection, duration, sellerNote, bannerConfig } = req.body;
+      const [application] = await db.select().from(promotionApplications).where(eq(promotionApplications.id, req.params.id)).limit(1);
+      if (!application) return res.status(404).json({ error: "Promotion application not found" });
+      const isSuperAdmin = req.user?.role === "super_admin";
+      if (!isSuperAdmin && (application.status !== "payment_confirmed" || application.createdPromotionId)) {
+        return res.status(400).json({ error: "Only paid applications awaiting approval can be edited." });
+      }
+      if (!isSuperAdmin && (duration !== undefined || sellerNote !== undefined)) {
+        return res.status(403).json({ error: "Only super admins can edit promotion duration or seller notes." });
+      }
+
       const updateData: Record<string, any> = { updatedAt: new Date() };
       if (displaySection === "banner" || displaySection === "homepage") updateData.displaySection = displaySection;
       if (duration !== undefined && Number(duration) > 0) updateData.duration = Number(duration);
       if (sellerNote !== undefined) updateData.sellerNote = String(sellerNote).trim();
+      if (bannerConfig !== undefined) {
+        if (!bannerConfig || typeof bannerConfig !== "object" || Array.isArray(bannerConfig)) {
+          return res.status(400).json({ error: "Invalid banner configuration" });
+        }
+        updateData.bannerConfig = bannerConfig;
+      }
 
       const [updated] = await db.update(promotionApplications)
         .set(updateData)
@@ -19568,7 +19585,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         bodySection === "banner" || bodySection === "homepage"
           ? bodySection
           : (application as any).displaySection === "banner" ? "banner" : "homepage";
-      const bannerConfig = req.body?.bannerConfig || null;
+      const bannerConfig = req.body?.bannerConfig || application.bannerConfig || null;
       const createdPromotion = await storage.createPromotionalAd({
         type: application.type as "store" | "product",
         targetId: String(application.targetId),
