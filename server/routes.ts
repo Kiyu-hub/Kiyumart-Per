@@ -57,6 +57,9 @@ import {
   reportedCases,
   suggestions,
   productModifiers,
+  cartLinks,
+  customOrderRequests,
+  roleFeatures,
 } from "@shared/schema";
 import { eq, or, isNotNull, isNull, and, desc, sql, inArray, asc, lte, gte, ne } from "drizzle-orm";
 import {
@@ -5355,8 +5358,6 @@ export async function registerRoutes(app: Express): Promise<Server> {
           .where(
             or(eq(orders.buyerId, userId), eq(orders.sellerId, userId), eq(orders.riderId, userId)),
           );
-        const orderIds = orderRows.map((o) => o.id);
-
         // Collect products owned by seller account (if any).
         const productRows = await tx
           .select({ id: products.id })
@@ -5364,12 +5365,22 @@ export async function registerRoutes(app: Express): Promise<Server> {
           .where(eq(products.sellerId, userId));
         const productIds = productRows.map((p) => p.id);
 
+        const promotionRows = await tx
+          .select({ id: promotionalAds.id })
+          .from(promotionalAds)
+          .where(eq(promotionalAds.createdBy, userId));
+        const promotionalAdIds = promotionRows.map((promotion) => promotion.id);
+
         // Collect seller stores.
         const sellerStoreRows = await tx
           .select({ id: stores.id })
           .from(stores)
           .where(eq(stores.primarySellerId, userId));
         const sellerStoreIds = sellerStoreRows.map((s) => s.id);
+        const storeOrderRows = sellerStoreIds.length > 0
+          ? await tx.select({ id: orders.id }).from(orders).where(inArray(orders.storeId, sellerStoreIds))
+          : [];
+        const orderIds = Array.from(new Set([...orderRows, ...storeOrderRows].map((order) => order.id)));
 
         // Support/chat clean-up.
         await tx.delete(chatMessages).where(or(eq(chatMessages.senderId, userId), eq(chatMessages.receiverId, userId)));
@@ -5390,6 +5401,20 @@ export async function registerRoutes(app: Express): Promise<Server> {
         await tx.delete(passwordResetTokens).where(or(eq(passwordResetTokens.userId, userId), eq(passwordResetTokens.createdBy, userId)));
         await tx.delete(securitySettings).where(eq(securitySettings.userId, userId));
         await tx.delete(mediaLibrary).where(eq(mediaLibrary.uploaderId, userId));
+        await tx.delete(promotionApplications).where(eq(promotionApplications.sellerId, userId));
+        await tx.update(promotionApplications).set({
+          paymentConfirmedBy: null,
+          approvedBy: null,
+          rejectedBy: null,
+        }).where(or(
+          eq(promotionApplications.paymentConfirmedBy, userId),
+          eq(promotionApplications.approvedBy, userId),
+          eq(promotionApplications.rejectedBy, userId),
+        ));
+        if (promotionalAdIds.length > 0) {
+          await tx.update(promotionApplications).set({ createdPromotionId: null })
+            .where(inArray(promotionApplications.createdPromotionId, promotionalAdIds));
+        }
         await tx.delete(promotionalAds).where(eq(promotionalAds.createdBy, userId));
         await tx.delete(coupons).where(eq(coupons.sellerId, userId));
         await tx.delete(commissions).where(eq(commissions.sellerId, userId));
@@ -5407,6 +5432,20 @@ export async function registerRoutes(app: Express): Promise<Server> {
         await tx.delete(promotions).where(or(eq(promotions.sellerId, userId), eq(promotions.promotedBy, userId)));
         await tx.delete(featuredListings).where(eq(featuredListings.sellerId, userId));
         await tx.delete(adminWalletTransactions).where(eq(adminWalletTransactions.adminId, userId));
+        await tx.delete(cartLinks).where(eq(cartLinks.sellerId, userId));
+        await tx.delete(customOrderRequests).where(or(
+          eq(customOrderRequests.sellerId, userId),
+          eq(customOrderRequests.buyerId, userId),
+        ));
+        if (sellerStoreIds.length > 0) {
+          await tx.delete(cartLinks).where(inArray(cartLinks.storeId, sellerStoreIds));
+          await tx.delete(customOrderRequests).where(inArray(customOrderRequests.storeId, sellerStoreIds));
+        }
+        await tx.update(receipts).set({ generatedBy: null }).where(eq(receipts.generatedBy, userId));
+        await tx.update(roleFeatures).set({ updatedBy: null }).where(eq(roleFeatures.updatedBy, userId));
+        await tx.update(reportedCases).set({ resolvedBy: null }).where(eq(reportedCases.resolvedBy, userId));
+        await tx.delete(deliveryAssignments).where(eq(deliveryAssignments.riderId, userId));
+        await tx.delete(deliveryTracking).where(eq(deliveryTracking.riderId, userId));
 
         // Product/store clean-up for sellers.
         if (productIds.length > 0) {
@@ -16513,12 +16552,26 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(400).json({ error: "Unsupported file type for support media" });
       }
 
-      if (req.file.size > SUPPORT_MEDIA_MAX_BYTES) {
-        const maxMb = (SUPPORT_MEDIA_MAX_BYTES / (1024 * 1024)).toFixed(0);
-        return res.status(400).json({ error: `File too large. Maximum size is ${maxMb}MB` });
+      let uploadBuffer = req.file.buffer;
+      if (normalizedMime.startsWith("image/") && normalizedMime !== "image/gif") {
+        try {
+          uploadBuffer = await sharp(uploadBuffer)
+            .rotate()
+            .resize({ width: 1920, height: 1920, fit: "inside", withoutEnlargement: true })
+            .webp({ quality: 80, effort: 4 })
+            .toBuffer();
+        } catch (compressionError) {
+          if (req.file.size > SUPPORT_MEDIA_MAX_BYTES) throw compressionError;
+          console.warn("Support image compression skipped; original is within the upload limit:", compressionError);
+        }
       }
 
-      const result = await uploadWithMetadata(req.file.buffer, "kiyumart/support");
+      if (uploadBuffer.length > SUPPORT_MEDIA_MAX_BYTES) {
+        const maxMb = (SUPPORT_MEDIA_MAX_BYTES / (1024 * 1024)).toFixed(0);
+        return res.status(400).json({ error: `File too large after compression. Maximum size is ${maxMb}MB` });
+      }
+
+      const result = await uploadWithMetadata(uploadBuffer, "kiyumart/support");
       res.json({
         url: result.url,
         resourceType: result.resource_type || "raw",
@@ -28436,7 +28489,3 @@ Analyze this error and provide a specific fix. Respond with ONLY a valid JSON ob
 
   return httpServer;
 }
-
-
-
-

@@ -23,6 +23,7 @@ import { formatDistanceToNow } from "date-fns";
 import VoiceRecorderControls from "@/components/VoiceRecorderControls";
 import { MessageStatusTicks } from "@/components/MessageStatusTicks";
 import { useJitsiCall } from "@/hooks/useJitsiCall";
+import { compressChatImage } from "@/lib/chatImageCompression";
 
 interface SupportConversation {
   id: string;
@@ -704,15 +705,6 @@ export default function CustomerSupport() {
   };
 
   const uploadAttachment = async (file: File) => {
-    if (file.size > MAX_ATTACHMENT_SIZE) {
-      toast({
-        title: "File too large",
-        description: `Maximum supported size is ${MAX_ATTACHMENT_MB}MB.`,
-        variant: "destructive",
-      });
-      return;
-    }
-
     const primaryEndpoint = "/api/upload/support-media";
     let kind: SupportAttachment["kind"] = "file";
     let legacyEndpoint = "";
@@ -724,7 +716,7 @@ export default function CustomerSupport() {
           || SUPPORT_IMAGE_MIME_BY_EXTENSION[extension]
           || reportedMime
         : reportedMime;
-    const uploadFile = mimeType && mimeType !== file.type
+    let uploadFile = mimeType && mimeType !== file.type
       ? new File([file], file.name, { type: mimeType, lastModified: file.lastModified })
       : file;
 
@@ -750,6 +742,17 @@ export default function CustomerSupport() {
 
     try {
       setUploadingAttachment(true);
+      if (kind === "image") {
+        try {
+          uploadFile = await compressChatImage(uploadFile, Math.min(MAX_ATTACHMENT_SIZE, 2 * 1024 * 1024));
+        } catch (error) {
+          if (uploadFile.size > MAX_ATTACHMENT_SIZE) throw error;
+        }
+      }
+      if (uploadFile.size > MAX_ATTACHMENT_SIZE) {
+        throw new Error(`Maximum supported file size is ${MAX_ATTACHMENT_MB}MB.`);
+      }
+
       const envBase = (import.meta.env as any).VITE_API_URL || "";
       const candidatesRaw: string[] = [];
       const add = (url?: string) => {
@@ -826,8 +829,8 @@ export default function CustomerSupport() {
       sendAttachmentMessage({
         kind,
         url: payload.url,
-        name: file.name,
-        size: file.size,
+        name: uploadFile.name,
+        size: uploadFile.size,
       });
     } catch (error: any) {
       toast({
@@ -1368,8 +1371,8 @@ export default function CustomerSupport() {
                 const attachment = parseAttachmentMessage(msg.message);
                 const replied = arr.slice(idx + 1).some((n) => n.senderId !== msg.senderId);
                 return (
-                  <ChatBubble key={msg.id} mine={mine} name={sanitizeSupportDisplayName(msg.senderDisplayName || msg.senderName, "Our Support Team")} when={shortDate(msg.createdAt)}
-                    ticks={mine ? <MessageStatusTicks status={msg.pending ? "sent" : msg.isRead || replied ? "read" : "delivered"} variant="primary" /> : undefined}>
+                  <ChatBubble key={msg.id} mine={mine} neutral={attachment?.kind === "audio"} name={sanitizeSupportDisplayName(msg.senderDisplayName || msg.senderName, "Our Support Team")} when={shortDate(msg.createdAt)}
+                    ticks={mine ? <MessageStatusTicks status={msg.pending ? "sent" : msg.isRead || replied ? "read" : "delivered"} variant={attachment?.kind === "audio" ? "default" : "primary"} /> : undefined}>
                     {attachment ? (
                       <SupportAttachmentContent attachment={attachment} mine={mine} />
                     ) : <span style={{ whiteSpace: "pre-wrap" }}>{msg.message}</span>}
@@ -1535,9 +1538,10 @@ export default function CustomerSupport() {
             <ChatBubble
               key={msg.id}
               mine={mine}
+              neutral={attachment?.kind === "audio"}
               name={sanitizeSupportDisplayName(msg.senderDisplayName || msg.senderName, "Our Support Team")}
               when={shortDate(msg.createdAt)}
-              ticks={mine ? <MessageStatusTicks status={msg.pending ? "sent" : msg.isRead || replied ? "read" : "delivered"} variant="primary" /> : undefined}
+              ticks={mine ? <MessageStatusTicks status={msg.pending ? "sent" : msg.isRead || replied ? "read" : "delivered"} variant={attachment?.kind === "audio" ? "default" : "primary"} /> : undefined}
             >
               {attachment ? (
                 <SupportAttachmentContent attachment={attachment} mine={mine} />
@@ -2097,7 +2101,9 @@ export default function CustomerSupport() {
                               )}
                               <div
                                 className={`max-w-[80%] rounded-lg p-3 ${
-                                  isMe ? "bg-emerald-700 text-white" : "bg-muted"
+                                  attachment?.kind === "audio"
+                                    ? "border bg-card text-foreground"
+                                    : isMe ? "bg-emerald-700 text-white" : "bg-muted"
                                 }`}
                               >
                                 <div className="flex items-center gap-2 mb-1">
@@ -2111,7 +2117,7 @@ export default function CustomerSupport() {
                                 )}
                                 <div className="text-xs mt-1 opacity-70 flex items-center gap-1 justify-end">
                                   <span>{formatDistanceToNow(new Date(msg.createdAt), { addSuffix: true })}</span>
-                                  {isMe && <MessageStatusTicks status={inferredStatus} variant="primary" />}
+                                  {isMe && <MessageStatusTicks status={inferredStatus} variant={attachment?.kind === "audio" ? "default" : "primary"} />}
                                 </div>
                               </div>
                               {isMe && (
