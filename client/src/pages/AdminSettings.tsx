@@ -4943,9 +4943,9 @@ KIYUMART_USE_EMBEDDED_VITE = false`}</pre>
                   </div>
                   <div className="space-y-2">
                     <div className="flex items-center gap-2 mb-1"><Badge>6.5</Badge><p className="text-sm font-medium">Deploy & Set Paystack Webhook</p></div>
-                    <p className="text-sm text-muted-foreground">Click <strong>Create Web Service</strong>. When the build turns green, your backend URL is something like <code className="text-xs font-mono bg-muted px-1 rounded">https://kiyumart-api.onrender.com</code>.</p>
+                    <p className="text-sm text-muted-foreground">Click <strong>Create Web Service</strong>. When the build turns green, your backend URL is <code className="text-xs font-mono bg-muted px-1 rounded">https://kiyumart-api-jt2l.onrender.com</code>.</p>
                     <p className="text-sm text-muted-foreground mt-1">Then in Paystack → <strong>Settings → API Keys & Webhooks</strong> → Webhook URL:</p>
-                    <pre className="bg-muted rounded-lg p-3 text-xs font-mono overflow-x-auto">{`https://kiyumart-api.onrender.com/api/webhooks/paystack`}</pre>
+                    <pre className="bg-muted rounded-lg p-3 text-xs font-mono overflow-x-auto">{`https://kiyumart-api-jt2l.onrender.com/api/webhooks/paystack`}</pre>
                   </div>
                 </div>
               </CollapsibleDashboardSection>
@@ -4988,7 +4988,7 @@ KIYUMART_USE_EMBEDDED_VITE = false`}</pre>
                   <div className="space-y-2">
                     <div className="flex items-center gap-2 mb-1"><Badge>7.4</Badge><p className="text-sm font-medium">Environment Variable</p></div>
                     <p className="text-xs text-muted-foreground">Netlify → your site → <strong>Site configuration → Environment variables</strong>:</p>
-                    <pre className="bg-muted rounded-lg p-3 text-xs font-mono">{`VITE_API_URL = https://kiyumart-api.onrender.com`}</pre>
+                    <pre className="bg-muted rounded-lg p-3 text-xs font-mono">{`VITE_API_URL = https://kiyumart-api-jt2l.onrender.com`}</pre>
                   </div>
                   <div className="space-y-2">
                     <div className="flex items-center gap-2 mb-1"><Badge>7.5</Badge><p className="text-sm font-medium">After Deploy — Update FRONTEND_URL on Render</p></div>

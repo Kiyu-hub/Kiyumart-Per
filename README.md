@@ -1322,14 +1322,14 @@ Database connected
 Self-heal migrations complete
 ```
 
-Your backend URL will be: `https://kiyumart-api.onrender.com`
+Your backend URL will be: `https://kiyumart-api-jt2l.onrender.com`
 
 #### 6.6 Register the Paystack Webhook
 
 1. Paystack dashboard → **Settings → API Keys & Webhooks**
 2. Webhook URL:
    ```
-   https://kiyumart-api.onrender.com/api/webhooks/paystack
+   https://kiyumart-api-jt2l.onrender.com/api/webhooks/paystack
    ```
 3. Click **Update**
 
@@ -1363,7 +1363,7 @@ This is already included in the repo. Verify it is present before deploying.
 Netlify → your site → **Site configuration → Environment variables**:
 
 ```
-VITE_API_URL = https://kiyumart-api.onrender.com
+VITE_API_URL = https://kiyumart-api-jt2l.onrender.com
 ```
 
 Replace with your actual Render URL. This tells the frontend where to make API calls.
