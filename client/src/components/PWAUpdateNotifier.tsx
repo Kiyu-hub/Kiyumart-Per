@@ -2,36 +2,72 @@ import { createPortal } from "react-dom";
 import * as React from "react";
 import { Loader2, RefreshCw } from "lucide-react";
 import { applyAvailableServiceWorkerUpdate } from "@/serviceWorkerRegistration";
+import { useAuth } from "@/lib/auth";
 
 /**
  * The waiting service worker contains the latest release, so applying it once
  * replaces any number of releases missed while this device was offline.
  */
 export default function PWAUpdateNotifier() {
+  const { isAuthenticated, isLoading: authLoading } = useAuth();
   const [visible, setVisible] = React.useState(false);
   const [updating, setUpdating] = React.useState(false);
   const [updateError, setUpdateError] = React.useState("");
   const shownRef = React.useRef(false);
+  const updateAvailableRef = React.useRef(false);
+  const applyingRef = React.useRef(false);
+  const authRef = React.useRef({ isAuthenticated, authLoading });
+
+  React.useEffect(() => {
+    authRef.current = { isAuthenticated, authLoading };
+    if (!updateAvailableRef.current || authLoading) return;
+    if (isAuthenticated) {
+      if (!shownRef.current) {
+        shownRef.current = true;
+        setVisible(true);
+      }
+      return;
+    }
+
+    if (applyingRef.current) return;
+    applyingRef.current = true;
+    void applyAvailableServiceWorkerUpdate().catch((error) => {
+      applyingRef.current = false;
+      console.error("Failed to apply the app update automatically:", error);
+    });
+  }, [isAuthenticated, authLoading]);
 
   React.useEffect(() => {
     if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return;
 
-    const show = () => {
-      if (shownRef.current) return;
-      shownRef.current = true;
-      setVisible(true);
+    const handleUpdateAvailable = () => {
+      updateAvailableRef.current = true;
+      const auth = authRef.current;
+      if (auth.authLoading) return;
+      if (auth.isAuthenticated) {
+        if (shownRef.current) return;
+        shownRef.current = true;
+        setVisible(true);
+        return;
+      }
+      if (applyingRef.current) return;
+      applyingRef.current = true;
+      void applyAvailableServiceWorkerUpdate().catch((error) => {
+        applyingRef.current = false;
+        console.error("Failed to apply the app update automatically:", error);
+      });
     };
 
     const checkRegistration = async () => {
       try {
         const registration = await navigator.serviceWorker.ready;
         await registration.update();
-        if (registration.waiting && navigator.serviceWorker.controller) show();
+        if (registration.waiting && navigator.serviceWorker.controller) handleUpdateAvailable();
         registration.addEventListener("updatefound", () => {
           const installing = registration.installing;
           if (!installing) return;
           installing.addEventListener("statechange", () => {
-            if (installing.state === "installed" && navigator.serviceWorker.controller) show();
+            if (installing.state === "installed" && navigator.serviceWorker.controller) handleUpdateAvailable();
           });
         });
       } catch (error) {
@@ -40,11 +76,11 @@ export default function PWAUpdateNotifier() {
     };
 
     window.addEventListener("focus", checkRegistration);
-    window.addEventListener("kiyumart:sw-update-found", show);
+    window.addEventListener("kiyumart:sw-update-found", handleUpdateAvailable);
     void checkRegistration();
     return () => {
       window.removeEventListener("focus", checkRegistration);
-      window.removeEventListener("kiyumart:sw-update-found", show);
+      window.removeEventListener("kiyumart:sw-update-found", handleUpdateAvailable);
     };
   }, []);
 

@@ -7,9 +7,8 @@ export default defineConfig({
   plugins: [
     react(),
     VitePWA({
-      // "prompt": a new version waits until the user taps "Update now" in the
-      // update pop-up (owner decision, 5 Dec 2026). It never takes over or reloads
-      // a page someone is using.
+      // A new version waits for app code to decide whether to prompt or apply it.
+      // Signed-in users confirm manually; visitors get the update automatically.
       registerType: "prompt",
       // manifest: false — do NOT generate a static manifest.webmanifest.
       // The dynamic manifest is served by the backend at /api/public/app-manifest
