@@ -337,7 +337,7 @@ export default function HeroCarousel() {
                     ) : (
                       <img src={banner.image} alt={banner.title} className="w-full h-full object-cover" />
                     )}
-                    <div className={`absolute inset-0 bg-gradient-to-r from-black/70 ${banner.isPromotion ? "via-black/35" : "via-black/50"} to-transparent z-[2]${banner.isPromotion && banner.bannerConfig?.displayType === "split" ? " md:hidden" : ""}`} />
+                    <div className={`absolute inset-0 bg-gradient-to-r from-black/70 ${banner.isPromotion ? "via-black/35" : "via-black/50"} to-transparent z-[2]`} />
                     <div className="absolute inset-0 z-[3] flex items-center">
                       <div className="container max-w-7xl mx-auto px-4 md:px-8">
                         <div className={`max-w-2xl text-white${banner.isPromotion ? " md:max-w-[48%]" : ""}`}>
