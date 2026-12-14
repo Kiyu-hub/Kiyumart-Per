@@ -166,8 +166,10 @@ export default function HeroCarousel() {
                   /* Designed template banner */
                   (() => {
                     const cfg = banner.bannerConfig!;
-                    const bgStyle: CSSProperties =
-                      cfg.background.type === "image"
+                    const splitPromotion = Boolean(banner.isPromotion && banner.autoImage);
+                    const bgStyle: CSSProperties = splitPromotion
+                      ? { background: "linear-gradient(90deg, #20353b 0%, #395057 49.5%, #f8fafc 49.5%, #ffffff 100%)" }
+                      : cfg.background.type === "image"
                         ? { backgroundImage: `url(${cfg.background.value})`, backgroundSize: "cover", backgroundPosition: "center" }
                         : { background: cfg.background.value };
                     const flexAlign =
@@ -201,14 +203,19 @@ export default function HeroCarousel() {
                     return (
                       <div className="w-full h-full" style={bgStyle}>
                         {banner.autoImage && banner.image && (
-                          <BannerImageArtwork
-                            src={banner.image}
-                            fit={banner.isPromotion ? "contain" : "cover"}
-                            fillBackground={banner.isPromotion}
-                          />
+                          splitPromotion ? (
+                            <>
+                              <img src={banner.image} alt="" aria-hidden="true" className="absolute inset-y-0 right-0 z-[1] hidden h-full w-[52%] object-contain object-center md:block" />
+                              <div className="absolute inset-0 md:hidden">
+                                <BannerImageArtwork src={banner.image} fit="contain" fillBackground />
+                              </div>
+                            </>
+                          ) : (
+                            <BannerImageArtwork src={banner.image} />
+                          )
                         )}
                         {banner.autoImage && (
-                          <div className="pointer-events-none absolute inset-0 z-[1] bg-gradient-to-r from-black/55 via-black/20 to-transparent" />
+                          <div className={`pointer-events-none absolute inset-0 z-[1] bg-gradient-to-r from-black/55 via-black/20 to-transparent${splitPromotion ? " md:hidden" : ""}`} />
                         )}
                         {overlay?.imageUrl && (
                           <div style={{ ...overlayPositionStyle(overlay.position, overlay.size), opacity: (overlay.opacity ?? 100) / 100 }}>
@@ -225,7 +232,7 @@ export default function HeroCarousel() {
                                 </p>
                               </div>
                             )}
-                            <div style={{ position: "absolute", left: `${ep.title.x}%`, top: `${ep.title.y}%`, zIndex: 2, maxWidth: "85%" }}>
+                            <div style={{ position: "absolute", left: `${ep.title.x}%`, top: `${ep.title.y}%`, zIndex: 2, maxWidth: splitPromotion && ep.title.x < 50 ? "42%" : "85%" }}>
                               <h1
                                 className="font-bold leading-tight drop-shadow-lg"
                                 style={{ color: cfg.title.color, fontSize: TITLE_SIZE_MAP[cfg.title.size] }}
@@ -234,7 +241,7 @@ export default function HeroCarousel() {
                               </h1>
                             </div>
                             {(cfg.subtitle.text || banner.subtitle) && (
-                              <div style={{ position: "absolute", left: `${ep.subtitle.x}%`, top: `${ep.subtitle.y}%`, zIndex: 2, maxWidth: "85%" }}>
+                              <div style={{ position: "absolute", left: `${ep.subtitle.x}%`, top: `${ep.subtitle.y}%`, zIndex: 2, maxWidth: splitPromotion && ep.subtitle.x < 50 ? "42%" : "85%" }}>
                                 <p className="opacity-90 drop-shadow text-lg" style={{ color: cfg.subtitle.color }}>
                                   {cfg.subtitle.text || banner.subtitle}
                                 </p>
@@ -259,21 +266,21 @@ export default function HeroCarousel() {
                           </>
                         ) : (
                           /* Original flex layout */
-                          <div className={`absolute inset-0 flex flex-col justify-center px-8 md:px-16 z-[2] ${flexAlign}`}>
+                          <div className={`absolute inset-0 flex flex-col justify-center px-8 md:px-16 z-[2] ${flexAlign}${splitPromotion && cfg.layout !== "right" ? " md:items-start" : ""}`}>
                             {cfg.showSponsored && (
                               <p className="text-xs uppercase tracking-widest mb-1 opacity-70" style={{ color: cfg.title.color }}>
                                 Sponsored
                               </p>
                             )}
                             <h1
-                              className="font-bold leading-tight drop-shadow-lg"
+                              className={`font-bold leading-tight drop-shadow-lg${splitPromotion && cfg.layout !== "right" ? " md:max-w-[42%]" : ""}`}
                               style={{ color: cfg.title.color, fontSize: TITLE_SIZE_MAP[cfg.title.size] }}
                             >
                               {cfg.title.text || banner.title}
                             </h1>
                             {(cfg.subtitle.text || banner.subtitle) && (
                               <p
-                                className="mt-3 mb-5 opacity-90 drop-shadow text-lg"
+                                className={`mt-3 mb-5 opacity-90 drop-shadow text-lg${splitPromotion && cfg.layout !== "right" ? " md:max-w-[42%]" : ""}`}
                                 style={{ color: cfg.subtitle.color }}
                               >
                                 {cfg.subtitle.text || banner.subtitle}
@@ -303,17 +310,25 @@ export default function HeroCarousel() {
                 ) : (
                   /* Original image-based banner */
                   <>
-                    {banner.isPromotion ? (
+                    {banner.isPromotion && banner.autoImage ? (
+                      <>
+                        <div className="absolute inset-0 hidden md:block" style={{ background: "linear-gradient(90deg, #20353b 0%, #395057 49.5%, #f8fafc 49.5%, #ffffff 100%)" }} />
+                        <img src={banner.image} alt="" aria-hidden="true" className="absolute inset-y-0 right-0 z-[1] hidden h-full w-[52%] object-contain object-center md:block" />
+                        <div className="absolute inset-0 md:hidden">
+                          <BannerImageArtwork src={banner.image} fit="contain" fillBackground />
+                        </div>
+                      </>
+                    ) : banner.isPromotion ? (
                       <BannerImageArtwork src={banner.image} fit="contain" fillBackground />
                     ) : banner.autoImage ? (
                       <BannerImageArtwork src={banner.image} />
                     ) : (
                       <img src={banner.image} alt={banner.title} className="w-full h-full object-cover" />
                     )}
-                    <div className="absolute inset-0 bg-gradient-to-r from-black/70 via-black/50 to-transparent z-[2]" />
+                    <div className={`absolute inset-0 bg-gradient-to-r from-black/70 via-black/50 to-transparent z-[2]${banner.isPromotion && banner.autoImage ? " md:hidden" : ""}`} />
                     <div className="absolute inset-0 z-[3] flex items-center">
                       <div className="container max-w-7xl mx-auto px-4 md:px-8">
-                        <div className="max-w-2xl text-white">
+                        <div className={`max-w-2xl text-white${banner.isPromotion && banner.autoImage ? " md:max-w-[42%]" : ""}`}>
                           <h1 className="text-4xl md:text-6xl font-bold mb-4 drop-shadow-lg">
                             {banner.title}
                           </h1>
