@@ -127,8 +127,8 @@ export async function generateBrandedReceiptPdf(input: PdfReceiptInput): Promise
   for (const logoSource of logoSources) {
     try {
       const logo = await loadImageAsPngDataUrl(logoSource);
-      const maxWidth = input.qrCodeDataUrl ? 74 : 92;
-      const maxHeight = 18;
+      const maxWidth = input.qrCodeDataUrl ? 58 : 72;
+      const maxHeight = 12;
       const aspectRatio = logo.width / logo.height || 1;
       logoDataUrl = logo.dataUrl;
       logoWidth = Math.min(maxWidth, maxHeight * aspectRatio);
