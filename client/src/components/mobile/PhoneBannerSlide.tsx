@@ -47,16 +47,41 @@ export function promoToSlide(p: any): PhoneSlide {
   };
 }
 
+export function BannerImageArtwork({ src }: { src: string }) {
+  return (
+    <>
+      <div
+        aria-hidden="true"
+        style={{
+          position: "absolute",
+          inset: -16,
+          overflow: "hidden",
+          filter: "blur(16px) brightness(0.72)",
+          transform: "scale(1.04)",
+          zIndex: 0,
+        }}
+      >
+        <img src={src} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
+      </div>
+      <img
+        src={src}
+        alt=""
+        aria-hidden="true"
+        style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "contain", display: "block", zIndex: 1 }}
+      />
+    </>
+  );
+}
+
 export function PhoneBannerSlide({ slide, onOpen, style }: { slide: PhoneSlide | null; onOpen?: (link: string | null) => void; style?: CSSProperties }) {
   if (!slide) return null;
   const cfg = slide.bannerConfig as any;
   const cfgBg = cfg?.background?.type === "image" ? null : cfg?.background?.value || null;
-  const targetImageIsOverlay = Boolean(slide.autoImage && slide.image);
+  const useAutomaticArtwork = Boolean(slide.autoImage && slide.image);
   const configuredBackgroundImage = cfg?.background?.type === "image" ? cfg.background.value : null;
-  const designedBg = targetImageIsOverlay && !configuredBackgroundImage;
-  const bgImage: string | null = targetImageIsOverlay
+  const bgImage: string | null = useAutomaticArtwork
     ? configuredBackgroundImage
-    : slide.image || configuredBackgroundImage;
+    : configuredBackgroundImage || slide.image;
   const solidBg: string = cfgBg || `linear-gradient(135deg, ${TEAL} 0%, #00897B 100%)`;
   const titleText = cfg?.title?.text || slide.title || "";
   const titleColor = cfg?.title?.color || "#ffffff";
@@ -68,34 +93,36 @@ export function PhoneBannerSlide({ slide, onOpen, style }: { slide: PhoneSlide |
   const ctaLabel = cfg?.cta?.text || slide.ctaText || "";
   const extraTexts: any[] = cfg?.extraTexts || [];
   const showSponsored: boolean = cfg?.showSponsored || false;
-  const overlayUrl = cfg?.overlay?.imageUrl || (targetImageIsOverlay ? slide.image : null);
+  const overlayUrl = cfg?.overlay?.imageUrl || null;
   const overlayOpacity = cfg?.overlay?.opacity != null ? cfg.overlay.opacity : 1;
   const overlayRotation = cfg?.overlay?.rotation || 0;
   const layout = cfg?.layout || "left";
   const textOnRight = layout === "right";
   const textCentered = layout === "center";
   const hasText = !!(titleText || subText || extraTexts.length > 0);
+  const hasImageBackdrop = Boolean(bgImage || useAutomaticArtwork);
   const align = textCentered ? "center" : textOnRight ? "right" : "left";
 
   return (
     <div style={{ width: "100%", height: "100%", position: "relative", cursor: slide.ctaLink ? "pointer" : "default", overflow: "hidden", background: bgImage ? undefined : solidBg, ...style }}
       onClick={() => onOpen?.(slide.ctaLink)}>
       {bgImage && <img src={bgImage} alt={titleText || "Banner"} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", display: "block" }} />}
+      {useAutomaticArtwork && slide.image && <BannerImageArtwork src={slide.image} />}
       {overlayUrl && (
         <div style={{ position: "absolute", [textOnRight ? "left" : "right"]: 0, top: 0, bottom: 0, width: textCentered ? "100%" : "46%", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 2 }}>
-          <img src={overlayUrl} alt="" style={{ maxHeight: "86%", maxWidth: "88%", objectFit: "contain", borderRadius: designedBg && !cfg?.overlay?.imageUrl ? 12 : 0, opacity: overlayOpacity, transform: overlayRotation ? `rotate(${overlayRotation}deg)` : undefined, filter: "drop-shadow(0 4px 14px rgba(0,0,0,0.3))" }} />
+          <img src={overlayUrl} alt="" style={{ maxHeight: "86%", maxWidth: "88%", objectFit: "contain", opacity: overlayOpacity, transform: overlayRotation ? `rotate(${overlayRotation}deg)` : undefined, filter: "drop-shadow(0 4px 14px rgba(0,0,0,0.3))" }} />
         </div>
       )}
       {hasText && (
         <div style={{
           position: "absolute", inset: 0, zIndex: 3,
-          background: bgImage ? (textCentered ? "rgba(0,0,0,0.35)" : "linear-gradient(180deg, rgba(0,0,0,0) 28%, rgba(0,0,0,0.72) 100%)") : "transparent",
-          display: "flex", flexDirection: "column", justifyContent: textCentered ? "center" : bgImage ? "flex-end" : "center",
+          background: hasImageBackdrop ? (textCentered ? "rgba(0,0,0,0.35)" : "linear-gradient(180deg, rgba(0,0,0,0) 28%, rgba(0,0,0,0.72) 100%)") : "transparent",
+          display: "flex", flexDirection: "column", justifyContent: textCentered ? "center" : hasImageBackdrop ? "flex-end" : "center",
           alignItems: textCentered ? "center" : textOnRight ? "flex-end" : "flex-start",
           padding: "16px 18px 18px",
         }}>
           {showSponsored && <div style={{ fontSize: 9, fontWeight: 700, letterSpacing: 0.8, color: "rgba(255,255,255,0.8)", marginBottom: 4, textTransform: "uppercase" }}>Sponsored</div>}
-          {titleText && <div style={{ fontSize: titleSize, fontWeight: 700, color: titleColor, lineHeight: 1.2, letterSpacing: -0.3, textShadow: bgImage ? "0 1px 6px rgba(0,0,0,0.35)" : undefined, maxWidth: overlayUrl && !textCentered ? "54%" : "100%", textAlign: align }}>{titleText}</div>}
+          {titleText && <div style={{ fontSize: titleSize, fontWeight: 700, color: titleColor, lineHeight: 1.2, letterSpacing: -0.3, textShadow: hasImageBackdrop ? "0 1px 6px rgba(0,0,0,0.35)" : undefined, maxWidth: overlayUrl && !textCentered ? "54%" : "100%", textAlign: align }}>{titleText}</div>}
           {subText && <div style={{ fontSize: 12, color: subColor, marginTop: 3, lineHeight: 1.4, maxWidth: overlayUrl && !textCentered ? "54%" : "100%", textAlign: align }}>{subText}</div>}
           {extraTexts.map((et: any) => (
             <div key={et.id} style={{ fontSize: Math.min(et.fontSize ?? 13, 13), color: et.color || "#ffffff", fontWeight: et.fontWeight === "bold" ? 700 : 400, marginTop: 2, lineHeight: 1.3 }}>{et.text}</div>
