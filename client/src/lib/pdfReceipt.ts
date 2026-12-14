@@ -127,7 +127,7 @@ export async function generateBrandedReceiptPdf(input: PdfReceiptInput): Promise
   for (const logoSource of logoSources) {
     try {
       const logo = await loadImageAsPngDataUrl(logoSource);
-      const maxWidth = input.qrCodeDataUrl ? 58 : 72;
+      const maxWidth = 58;
       const maxHeight = 12;
       const aspectRatio = logo.width / logo.height || 1;
       logoDataUrl = logo.dataUrl;
@@ -140,7 +140,7 @@ export async function generateBrandedReceiptPdf(input: PdfReceiptInput): Promise
     }
   }
   if (!logoLoaded) throw new Error("The receipt logo could not be loaded.");
-  const drawHeader = (continued = false, includeQr = false) => {
+  const drawHeader = (continued = false) => {
     doc.setFillColor(255, 255, 255);
     doc.rect(0, 0, W, H, "F");
     doc.setDrawColor(224, 238, 236);
@@ -149,14 +149,8 @@ export async function generateBrandedReceiptPdf(input: PdfReceiptInput): Promise
     doc.setDrawColor(r, g, b);
     doc.setLineWidth(1.2);
     doc.line(M, 25, M + 28, 25);
-    const logoX = includeQr ? M : (W - logoWidth) / 2;
+    const logoX = (W - logoWidth) / 2;
     doc.addImage(logoDataUrl, "PNG", logoX, 5, logoWidth, logoHeight);
-    if (includeQr && input.qrCodeDataUrl) {
-      doc.setFillColor(255, 255, 255);
-      doc.setDrawColor(224, 238, 236);
-      doc.roundedRect(W - 29, 3, 25, 23, 1, 1, "FD");
-      doc.addImage(input.qrCodeDataUrl, "PNG", W - 27, 5, 21, 19);
-    }
     doc.setTextColor(30, 45, 54);
     doc.setFont("helvetica", "bold");
     doc.setFontSize(13);
@@ -165,7 +159,7 @@ export async function generateBrandedReceiptPdf(input: PdfReceiptInput): Promise
     doc.setLineWidth(0.3);
     doc.line(M, 40, W - M, 40);
   };
-  drawHeader(false, true);
+  drawHeader();
 
   const drawFooter = () => {
     const pages = doc.getNumberOfPages();
@@ -268,7 +262,9 @@ export async function generateBrandedReceiptPdf(input: PdfReceiptInput): Promise
     writeRow("Coupon Discount", -input.couponDiscount);
 
   // Total
-  ensureSpace(22);
+  const hasContact = Boolean(input.contactEmail || input.contactPhone);
+  const hasReceiptQr = Boolean(input.qrCodeDataUrl);
+  ensureSpace(22 + (hasContact || hasReceiptQr ? 38 : 0));
   doc.setFillColor(243, 248, 247);
   doc.roundedRect(M, y - 5, W - M * 2, 18, 2, 2, "F");
   doc.setFontSize(11);
@@ -281,25 +277,38 @@ export async function generateBrandedReceiptPdf(input: PdfReceiptInput): Promise
   y += 18;
 
   // ── Contact ─────────────────────────────────────────────────────────────
-  if (input.contactEmail || input.contactPhone) {
-    ensureSpace(22);
-    doc.setFontSize(8);
-    doc.setFont("helvetica", "bold");
-    doc.setTextColor(120, 120, 120);
-    doc.text("NEED HELP?", 14, y);
-    y += 5;
-    doc.setFont("helvetica", "normal");
-    doc.setTextColor(50, 50, 50);
-    if (input.contactEmail) {
-      ensureSpace(8);
-      doc.text(input.contactEmail, 14, y);
-      y += 5;
+  if (hasContact || hasReceiptQr) {
+    const qrSize = 24;
+    const qrX = W - M - qrSize;
+    if (hasReceiptQr && input.qrCodeDataUrl) {
+      doc.setFillColor(255, 255, 255);
+      doc.setDrawColor(224, 238, 236);
+      doc.roundedRect(qrX - 2, y - 2, qrSize + 4, 33, 1, 1, "FD");
+      doc.addImage(input.qrCodeDataUrl, "PNG", qrX, y, qrSize, qrSize);
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(5.5);
+      doc.setTextColor(90, 105, 112);
+      doc.text("Scan to download", qrX + qrSize / 2, y + 29, { align: "center" });
     }
-    if (input.contactPhone) {
-      ensureSpace(8);
-      doc.text(input.contactPhone, 14, y);
-      y += 5;
+
+    if (hasContact) {
+      const contactMaxWidth = hasReceiptQr ? qrX - M - 5 : W - M * 2;
+      let contactY = y + 3;
+      doc.setFontSize(8);
+      doc.setFont("helvetica", "bold");
+      doc.setTextColor(120, 120, 120);
+      doc.text("NEED HELP?", M, contactY);
+      contactY += 5;
+      doc.setFont("helvetica", "normal");
+      doc.setTextColor(50, 50, 50);
+      for (const contact of [input.contactEmail, input.contactPhone]) {
+        if (!contact) continue;
+        const lines = doc.splitTextToSize(contact, contactMaxWidth) as string[];
+        doc.text(lines, M, contactY);
+        contactY += Math.max(4, lines.length * 3.5);
+      }
     }
+    y += 38;
   }
 
   drawFooter();
