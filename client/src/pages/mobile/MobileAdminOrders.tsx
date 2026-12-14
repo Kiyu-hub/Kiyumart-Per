@@ -86,7 +86,29 @@ export default function MobileAdminOrders({ orders, isLoading, internalRiders, r
   );
 
   return (
-    <MobileSellerShell title="Orders" testId="m-admin-orders">
+    <MobileSellerShell
+      title="Orders"
+      right={
+        <DataExportButtons
+          title="Admin orders"
+          fileName="admin-orders"
+          reportType="admin_orders"
+          columns={[
+            { key: "order_number", label: "Order" }, { key: "order_id", label: "Order ID" },
+            { key: "created_at", label: "Created" }, { key: "seller", label: "Seller" },
+            { key: "buyer", label: "Buyer" }, { key: "status", label: "Status" },
+            { key: "payment_status", label: "Payment status" }, { key: "delivery_method", label: "Delivery method" },
+            { key: "subtotal", label: "Subtotal", alignRight: true }, { key: "delivery_fee", label: "Delivery fee", alignRight: true },
+            { key: "processing_fee", label: "Processing fee", alignRight: true }, { key: "total", label: "Total", alignRight: true },
+            { key: "payment_reference", label: "Payment reference" },
+          ]}
+          rows={exportRows}
+          disabled={isLoading}
+          compact
+        />
+      }
+      testId="m-admin-orders"
+    >
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8, padding: "6px 24px 0" }}>
         {stat(String(todayCount), "Today")}
         {stat(String(counts.admin), "Need admin")}
@@ -105,24 +127,6 @@ export default function MobileAdminOrders({ orders, isLoading, internalRiders, r
         { value: "completed", label: "Completed", count: counts.completed },
         { value: "cancelled", label: "Cancelled", count: counts.cancelled },
       ]} value={filter} onChange={(v) => setFilter(v as Filter)} />
-      <div style={{ padding: "8px 24px 0" }}>
-        <DataExportButtons
-          title="Admin orders"
-          fileName="admin-orders"
-          reportType="admin_orders"
-          columns={[
-            { key: "order_number", label: "Order" }, { key: "order_id", label: "Order ID" },
-            { key: "created_at", label: "Created" }, { key: "seller", label: "Seller" },
-            { key: "buyer", label: "Buyer" }, { key: "status", label: "Status" },
-            { key: "payment_status", label: "Payment status" }, { key: "delivery_method", label: "Delivery method" },
-            { key: "subtotal", label: "Subtotal", alignRight: true }, { key: "delivery_fee", label: "Delivery fee", alignRight: true },
-            { key: "processing_fee", label: "Processing fee", alignRight: true }, { key: "total", label: "Total", alignRight: true },
-            { key: "payment_reference", label: "Payment reference" },
-          ]}
-          rows={exportRows}
-          disabled={isLoading}
-        />
-      </div>
       {followUpLoadError && (
         <div role="alert" style={{ margin: "8px 24px", color: p.ink, fontSize: 13 }}>
           Receipt follow-ups could not be loaded. Refresh the orders page to try again.

@@ -1386,15 +1386,33 @@ export default function AdminOrders() {
               </p>
             </div>
           </div>
-          <Button 
-            variant="outline" 
-            size="sm" 
-            onClick={handleRefresh}
-            className="flex items-center gap-2"
-          >
-            <RefreshCw className="h-4 w-4" />
-            Refresh
-          </Button>
+          <div className="flex items-center justify-end gap-2">
+            <DataExportButtons
+              title="Admin orders"
+              fileName={`admin-orders-${new Date().toISOString().slice(0, 10)}`}
+              reportType="admin_orders"
+              columns={[
+                { key: "order_number", label: "Order" }, { key: "order_id", label: "Order ID" },
+                { key: "created_at", label: "Created" }, { key: "seller", label: "Seller" },
+                { key: "buyer", label: "Buyer" }, { key: "status", label: "Status" },
+                { key: "payment_status", label: "Payment status" }, { key: "delivery_method", label: "Delivery method" },
+                { key: "subtotal", label: "Subtotal", alignRight: true }, { key: "coupon_discount", label: "Discount", alignRight: true },
+                { key: "delivery_fee", label: "Delivery fee", alignRight: true }, { key: "processing_fee", label: "Processing fee", alignRight: true },
+                { key: "total", label: "Total", alignRight: true }, { key: "payment_reference", label: "Payment reference" },
+              ]}
+              rows={orderExportRows}
+              disabled={isLoading}
+            />
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleRefresh}
+              className="flex items-center gap-2"
+            >
+              <RefreshCw className="h-4 w-4" />
+              Refresh
+            </Button>
+          </div>
         </div>
 
         {/* Stats Cards */}
@@ -1603,23 +1621,6 @@ export default function AdminOrders() {
                 </SelectContent>
               </Select>
             </div>
-
-            <DataExportButtons
-              title="Admin orders"
-              fileName={`admin-orders-${new Date().toISOString().slice(0, 10)}`}
-              reportType="admin_orders"
-              columns={[
-                { key: "order_number", label: "Order" }, { key: "order_id", label: "Order ID" },
-                { key: "created_at", label: "Created" }, { key: "seller", label: "Seller" },
-                { key: "buyer", label: "Buyer" }, { key: "status", label: "Status" },
-                { key: "payment_status", label: "Payment status" }, { key: "delivery_method", label: "Delivery method" },
-                { key: "subtotal", label: "Subtotal", alignRight: true }, { key: "coupon_discount", label: "Discount", alignRight: true },
-                { key: "delivery_fee", label: "Delivery fee", alignRight: true }, { key: "processing_fee", label: "Processing fee", alignRight: true },
-                { key: "total", label: "Total", alignRight: true }, { key: "payment_reference", label: "Payment reference" },
-              ]}
-              rows={orderExportRows}
-              disabled={isLoading}
-            />
 
             {/* Recent Orders Widget */}
             {activeTab === "all-orders" && recentOrders.length > 0 && (
@@ -2185,6 +2186,5 @@ function OrdersList({
     </div>
   );
 }
-
 
 

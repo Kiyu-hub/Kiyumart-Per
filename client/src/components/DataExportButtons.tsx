@@ -1,6 +1,14 @@
 import { useState } from "react";
-import { Download, FileSpreadsheet, FileText } from "lucide-react";
+import { ChevronDown, Download, FileSpreadsheet, FileText, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { useToast } from "@/hooks/use-toast";
 import { downloadReportPdf } from "@/lib/reportPdf";
 import { logReportActivity } from "@/lib/reporting";
@@ -20,6 +28,7 @@ interface DataExportButtonsProps {
   rows: ExportRow[];
   summary?: Array<[string, string]>;
   disabled?: boolean;
+  compact?: boolean;
 }
 
 type ExportFormat = "csv" | "excel" | "pdf";
@@ -32,6 +41,7 @@ export function DataExportButtons({
   rows,
   summary = [],
   disabled = false,
+  compact = false,
 }: DataExportButtonsProps) {
   const { toast } = useToast();
   const [exporting, setExporting] = useState<ExportFormat | null>(null);
@@ -79,20 +89,42 @@ export function DataExportButtons({
     }
   };
 
+  const isExporting = exporting !== null;
+  const formatLabel = exporting === "excel" ? "Excel" : exporting?.toUpperCase();
+
   return (
-    <div className="flex flex-wrap gap-2" role="group" aria-label={`${title} export options`}>
-      <Button variant="outline" size="sm" onClick={() => void exportReport("csv")} disabled={disabled || exporting !== null}>
-        <Download className="mr-2 h-4 w-4" />
-        {exporting === "csv" ? "Preparing…" : "CSV"}
-      </Button>
-      <Button variant="outline" size="sm" onClick={() => void exportReport("excel")} disabled={disabled || exporting !== null}>
-        <FileSpreadsheet className="mr-2 h-4 w-4" />
-        {exporting === "excel" ? "Preparing…" : "Excel"}
-      </Button>
-      <Button variant="outline" size="sm" onClick={() => void exportReport("pdf")} disabled={disabled || exporting !== null}>
-        <FileText className="mr-2 h-4 w-4" />
-        {exporting === "pdf" ? "Preparing…" : "PDF"}
-      </Button>
-    </div>
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          variant="outline"
+          size={compact ? "icon" : "sm"}
+          className={compact ? "h-11 w-11" : "gap-2"}
+          aria-label={`Export ${title}`}
+          title={`Export ${title}`}
+          data-testid="button-data-export-menu"
+          disabled={disabled || isExporting}
+        >
+          {isExporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+          {!compact && (isExporting ? `Preparing ${formatLabel}…` : "Export")}
+          {!compact && <ChevronDown className="h-3.5 w-3.5 opacity-70" />}
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-48">
+        <DropdownMenuLabel>Export {title}</DropdownMenuLabel>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem disabled={disabled || isExporting} onSelect={() => void exportReport("csv")}>
+          <FileText />
+          CSV
+        </DropdownMenuItem>
+        <DropdownMenuItem disabled={disabled || isExporting} onSelect={() => void exportReport("excel")}>
+          <FileSpreadsheet />
+          Excel
+        </DropdownMenuItem>
+        <DropdownMenuItem disabled={disabled || isExporting} onSelect={() => void exportReport("pdf")}>
+          <FileText />
+          PDF
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }

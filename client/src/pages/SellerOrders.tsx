@@ -921,21 +921,9 @@ export default function SellerOrders() {
       </div>
     );
     return (
-      <MobileSellerShell title={orderContext === "buyer" ? "My personal orders" : "Orders"} testId="m-seller-orders">
-        {orderContext === "seller" && (
-          <div style={{ display: "grid", gridTemplateColumns: "0.8fr 0.8fr 1.4fr", gap: 8, padding: "6px 24px 0" }}>
-            {stat(sellerActionRequiredOrders.length, "Need action")}
-            {stat(sellerVisibleOrders.filter(isTodayOrder).length, "Today")}
-            {stat(formatPrice(Number(analytics?.totalRevenue ?? analytics?.sellerSettlementTotal ?? 0)), "Sales")}
-          </div>
-        )}
-        <label style={{ margin: "12px 24px 0", height: 44, borderRadius: 22, background: p.chip, display: "flex", alignItems: "center", gap: 10, padding: "0 16px" }}>
-          <Ico d={MI.search} size={18} color={p.faint} />
-          <input value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} placeholder="Search by order number" inputMode="search" data-testid="m-orders-search"
-            style={{ flex: 1, minWidth: 0, border: "none", outline: "none", background: "transparent", fontSize: 16, color: p.ink, fontFamily: "inherit" }} />
-        </label>
-        {orderContext === "seller" && <Pills items={pillItems} value={orderFlowFilter} onChange={(v) => setOrderFlowFilter(v)} />}
-        <div style={{ padding: "8px 24px 0" }}>
+      <MobileSellerShell
+        title={orderContext === "buyer" ? "My personal orders" : "Orders"}
+        right={
           <DataExportButtons
             title={orderContext === "seller" ? "Seller orders" : "Personal orders"}
             fileName={`${orderContext}-orders`}
@@ -950,8 +938,24 @@ export default function SellerOrders() {
             ]}
             rows={orderExportRows}
             disabled={isLoading}
+            compact
           />
-        </div>
+        }
+        testId="m-seller-orders"
+      >
+        {orderContext === "seller" && (
+          <div style={{ display: "grid", gridTemplateColumns: "0.8fr 0.8fr 1.4fr", gap: 8, padding: "6px 24px 0" }}>
+            {stat(sellerActionRequiredOrders.length, "Need action")}
+            {stat(sellerVisibleOrders.filter(isTodayOrder).length, "Today")}
+            {stat(formatPrice(Number(analytics?.totalRevenue ?? analytics?.sellerSettlementTotal ?? 0)), "Sales")}
+          </div>
+        )}
+        <label style={{ margin: "12px 24px 0", height: 44, borderRadius: 22, background: p.chip, display: "flex", alignItems: "center", gap: 10, padding: "0 16px" }}>
+          <Ico d={MI.search} size={18} color={p.faint} />
+          <input value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} placeholder="Search by order number" inputMode="search" data-testid="m-orders-search"
+            style={{ flex: 1, minWidth: 0, border: "none", outline: "none", background: "transparent", fontSize: 16, color: p.ink, fontFamily: "inherit" }} />
+        </label>
+        {orderContext === "seller" && <Pills items={pillItems} value={orderFlowFilter} onChange={(v) => setOrderFlowFilter(v)} />}
         {isLoading ? <Spinner /> : filteredOrders.length === 0 ? (
           <EmptyState icon={MI.package} title={searchQuery ? "No orders match your search" : "No orders here yet"}
             text={orderContext === "buyer" ? "Orders you place as a shopper show here." : "Paid orders for your shop show here."} />
@@ -1007,6 +1011,7 @@ export default function SellerOrders() {
               Back to Orders
             </Button>
           ) : (
+            <div className="flex flex-wrap items-center justify-end gap-3">
             <Tabs value={orderContext} onValueChange={(value) => handleOrderContextChange(value as OrderContext)}>
               <TabsList data-testid="tabs-order-context">
                 <TabsTrigger value="seller" data-testid="tab-business-orders">
@@ -1019,6 +1024,22 @@ export default function SellerOrders() {
                 </TabsTrigger>
               </TabsList>
             </Tabs>
+            <DataExportButtons
+              title={orderContext === "seller" ? "Seller orders" : "Personal orders"}
+              fileName={`${orderContext}-orders`}
+              reportType={orderContext === "seller" ? "seller_orders" : "buyer_orders"}
+              columns={[
+                { key: "order_number", label: "Order" }, { key: "order_id", label: "Order ID" },
+                { key: "created_at", label: "Created" }, { key: "status", label: "Status" },
+                { key: "payment_status", label: "Payment status" }, { key: "delivery_method", label: "Delivery method" },
+                { key: "subtotal", label: "Subtotal", alignRight: true }, { key: "coupon_discount", label: "Discount", alignRight: true },
+                { key: "delivery_fee", label: "Delivery fee", alignRight: true }, { key: "processing_fee", label: "Processing fee", alignRight: true },
+                { key: "total", label: "Total", alignRight: true }, { key: "payment_reference", label: "Payment reference" },
+              ]}
+              rows={orderExportRows}
+              disabled={isLoading}
+            />
+            </div>
           )}
         </div>
 
@@ -1086,24 +1107,6 @@ export default function SellerOrders() {
               </TabsList>
             </Tabs>
           </div>
-        )}
-
-        {!isOrderDetailsMode && (
-          <DataExportButtons
-            title={orderContext === "seller" ? "Seller orders" : "Personal orders"}
-            fileName={`${orderContext}-orders`}
-            reportType={orderContext === "seller" ? "seller_orders" : "buyer_orders"}
-            columns={[
-              { key: "order_number", label: "Order" }, { key: "order_id", label: "Order ID" },
-              { key: "created_at", label: "Created" }, { key: "status", label: "Status" },
-              { key: "payment_status", label: "Payment status" }, { key: "delivery_method", label: "Delivery method" },
-              { key: "subtotal", label: "Subtotal", alignRight: true }, { key: "coupon_discount", label: "Discount", alignRight: true },
-              { key: "delivery_fee", label: "Delivery fee", alignRight: true }, { key: "processing_fee", label: "Processing fee", alignRight: true },
-              { key: "total", label: "Total", alignRight: true }, { key: "payment_reference", label: "Payment reference" },
-            ]}
-            rows={orderExportRows}
-            disabled={isLoading}
-          />
         )}
 
         {isOrderDetailsMode ? (
