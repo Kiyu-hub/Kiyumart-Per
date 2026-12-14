@@ -83,6 +83,7 @@ type PromotionApplicationRow = {
   type: PromotionKind;
   targetId: string;
   targetName: string;
+  targetImage?: string | null;
   storeName?: string | null;
   durationType: DurationUnit;
   duration: number;
@@ -199,6 +200,7 @@ export default function AdminPromotions() {
   const [imageUrl, setImageUrl] = useState<string>("");
   const [uploading, setUploading] = useState(false);
   const [adDisplaySection, setAdDisplaySection] = useState<"homepage" | "banner">("homepage");
+  const [promotionDisplayType, setPromotionDisplayType] = useState<BannerConfig["displayType"]>("full-background");
 
   // Per-application placement override state (admin can change before approving)
   const [approvalSections, setApprovalSections] = useState<Record<string, "homepage" | "banner">>({});
@@ -478,6 +480,16 @@ export default function AdminPromotions() {
       title: title || null, description: description || null,
       imageUrl: finalImageUrl || null, ctaText: ctaText || null, ctaUrl: finalCtaUrl || null,
       displaySection: adDisplaySection,
+      ...(adDisplaySection === "banner" ? {
+        bannerConfig: {
+          background: { type: "gradient", value: "linear-gradient(135deg, #134e4a, #0f766e, #14b8a6)" },
+          displayType: promotionDisplayType || "full-background",
+          title: { text: title || "", color: "#ffffff", size: "3xl" },
+          subtitle: { text: description || "", color: "rgba(255,255,255,0.9)" },
+          cta: { text: ctaText || "Shop now", bgColor: "#ffffff", textColor: "#111111" },
+          overlay: null, layout: "left", showSponsored: true, positions: null,
+        },
+      } : {}),
     };
     if (type === "store") {
       if (!storeId) { toast({ title: "Select a store", variant: "destructive" }); return; }
@@ -515,6 +527,7 @@ export default function AdminPromotions() {
 
   const sectionItems = getSectionContent();
   const isApplicationSection = ["processing", "pending_payment", "rejected"].includes(workspaceSection);
+  const editingBannerPromo = (allPromotions as any[]).find((promo: any) => promo.id === editingBannerPromoId);
 
   const pricingCard = (
         <Card className="border-border/70">
@@ -747,6 +760,22 @@ export default function AdminPromotions() {
                     : "Full-width banner at the top of the carousel — maximum visibility."}
                 </p>
               </div>
+              {adDisplaySection === "banner" && (
+                <div className="space-y-1.5 md:col-span-2">
+                    <label className="text-sm font-medium">Desktop display type</label>
+                    <Select
+                      value={promotionDisplayType || "full-background"}
+                      onValueChange={(v) => setPromotionDisplayType(v as BannerConfig["displayType"])}
+                    >
+                      <SelectTrigger><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="full-background">Full image background</SelectItem>
+                        <SelectItem value="split">Split image and text</SelectItem>
+                      </SelectContent>
+                    </Select>
+                    <p className="text-xs text-muted-foreground">Full image background matches existing homepage banners; split keeps the product image beside the text.</p>
+                </div>
+              )}
             </div>
 
             <div className="rounded-2xl border border-dashed border-border/60 bg-muted/20 p-4 max-w-2xl">
@@ -968,6 +997,7 @@ export default function AdminPromotions() {
           if (!open) setBannerEditorApp(null);
         }}
         targetName={bannerEditorApp?.targetName || ""}
+        targetImage={bannerEditorApp?.targetImage}
         onSave={handleBannerEditorSave}
         isSaving={approvePromotionApplication.isPending}
         saveLabel="Save Design & Activate"
@@ -988,6 +1018,14 @@ export default function AdminPromotions() {
               (sectionItems as any[]).find((p: any) => p.id === editingBannerPromoId)?.product?.name ||
               "Banner"
             : ""
+        }
+        targetImage={
+          editingBannerPromo?.imageUrl ||
+          editingBannerPromo?.product?.images?.[0] ||
+          editingBannerPromo?.store?.banner ||
+          editingBannerPromo?.store?.coverImage ||
+          editingBannerPromo?.store?.logo ||
+          null
         }
         initialConfig={editingBannerConfig}
         onSave={(config) => {
@@ -1083,7 +1121,7 @@ export default function AdminPromotions() {
             }} />
         </Sheet>
         <PhoneBannerDesigner open={bannerEditorOpen && !!bannerEditorApp} onClose={() => { setBannerEditorOpen(false); setBannerEditorApp(null); }}
-          base={bannerEditorApp ? { id: "approve", image: null, title: bannerEditorApp.targetName, subtitle: null, ctaText: "Shop now", ctaLink: "#", bannerConfig: null } : null}
+          base={bannerEditorApp ? { id: "approve", image: bannerEditorApp.targetImage || null, title: bannerEditorApp.targetName, subtitle: null, ctaText: "Shop now", ctaLink: "#", bannerConfig: null } : null}
           initial={null} saving={approvePromotionApplication.isPending} saveLabel="Save and switch on" onSave={handleBannerEditorSave} />
         <PhoneBannerDesigner open={!!editingBannerPromoId} onClose={() => { setEditingBannerPromoId(null); setEditingBannerConfig(null); }}
           base={editingBannerPromoId ? promoToSlide((allPromotions as any[]).find((x: any) => x.id === editingBannerPromoId) || {}) : null}

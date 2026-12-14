@@ -19187,6 +19187,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const { type, targetId, targetIds, startAt, endAt, title, description, imageUrl, ctaText, ctaUrl, themeColor, displaySection } = req.body;
       if (!['store', 'product'].includes(type)) return res.status(400).json({ error: 'Invalid type' });
       const safeAdSection = displaySection === "banner" ? "banner" : "homepage";
+      const bannerConfig =
+        safeAdSection === "banner" && req.body?.bannerConfig && typeof req.body.bannerConfig === "object"
+          ? req.body.bannerConfig
+          : null;
 
       // Support bulk creation for products when targetIds array is provided
       if (type === 'product' && Array.isArray(targetIds) && targetIds.length > 0) {
@@ -19216,14 +19220,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
         }
 
         for (const tId of uniqueTargetIds) {
-          const created = await storage.createPromotionalAd({ type, targetId: tId, startAt: startAt ? new Date(startAt) : null, endAt: endAt ? new Date(endAt) : null, createdBy: (req as any).user?.id, title: title || null, description: description || null, imageUrl: imageUrl || null, ctaText: ctaText || null, ctaUrl: ctaUrl || null, themeColor: themeColor || null, displaySection: safeAdSection });
+          const created = await storage.createPromotionalAd({ type, targetId: tId, startAt: startAt ? new Date(startAt) : null, endAt: endAt ? new Date(endAt) : null, createdBy: (req as any).user?.id, title: title || null, description: description || null, imageUrl: imageUrl || null, ctaText: ctaText || null, ctaUrl: ctaUrl || null, themeColor: themeColor || null, displaySection: safeAdSection, bannerConfig });
           createdRows.push(created);
         }
         res.json(createdRows);
         return;
       }
 
-      const created = await storage.createPromotionalAd({ type, targetId: targetId || '', startAt: startAt ? new Date(startAt) : null, endAt: endAt ? new Date(endAt) : null, createdBy: (req as any).user?.id, title: title || null, description: description || null, imageUrl: imageUrl || null, ctaText: ctaText || null, ctaUrl: ctaUrl || null, themeColor: themeColor || null, displaySection: safeAdSection });
+      const created = await storage.createPromotionalAd({ type, targetId: targetId || '', startAt: startAt ? new Date(startAt) : null, endAt: endAt ? new Date(endAt) : null, createdBy: (req as any).user?.id, title: title || null, description: description || null, imageUrl: imageUrl || null, ctaText: ctaText || null, ctaUrl: ctaUrl || null, themeColor: themeColor || null, displaySection: safeAdSection, bannerConfig });
       res.json(created);
     } catch (e: any) {
       sendApiError(res, e);
@@ -19270,17 +19274,20 @@ export async function registerRoutes(app: Express): Promise<Server> {
   const buildPromotionApplicationResponse = async (application: any) => {
     const seller = await storage.getUser(String(application.sellerId)).catch(() => null);
     let resolvedTargetName = String(application.targetName || "Promotion Target");
+    let resolvedTargetImage: string | null = null;
     let resolvedStoreId: string | null = null;
     let resolvedStoreName: string | null = null;
 
     if (application.type === "store") {
       const store = await storage.getStore(String(application.targetId || "")).catch(() => null);
       resolvedTargetName = store?.name || resolvedTargetName;
+      resolvedTargetImage = store?.banner || store?.coverImage || store?.logo || null;
       resolvedStoreId = store?.id || null;
       resolvedStoreName = store?.name || null;
     } else if (application.type === "product") {
       const product = await storage.getProduct(String(application.targetId || "")).catch(() => null);
       resolvedTargetName = product?.name || resolvedTargetName;
+      resolvedTargetImage = Array.isArray(product?.images) ? product.images[0] || null : null;
       if (product?.storeId) {
         const store = await storage.getStore(String(product.storeId)).catch(() => null);
         resolvedStoreId = store?.id || null;
@@ -19309,6 +19316,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       type: application.type,
       targetId: application.targetId,
       targetName: resolvedTargetName,
+      targetImage: resolvedTargetImage,
       storeId: resolvedStoreId,
       storeName: resolvedStoreName,
       durationType: application.durationType,
@@ -28428,8 +28436,6 @@ Analyze this error and provide a specific fix. Respond with ONLY a valid JSON ob
 
   return httpServer;
 }
-
-
 
 
 

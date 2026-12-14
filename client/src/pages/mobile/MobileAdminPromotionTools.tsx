@@ -105,6 +105,7 @@ export function PhonePromotionCreate({ stores, sellers, creating, onUpload, onCr
   const [uploading, setUploading] = useState(false);
   const [bg, setBg] = useState<string>(GRADIENT_PRESETS[13]?.value || GRADIENT_PRESETS[0].value);
   const [useColour, setUseColour] = useState(true);
+  const [displayType, setDisplayType] = useState<BannerConfig["displayType"]>("full-background");
 
   const { data: products = [], isFetching } = useQuery<any[]>({
     queryKey: ["/api/products", "promo-pick", seller?.id, productQ],
@@ -125,13 +126,15 @@ export function PhonePromotionCreate({ stores, sellers, creating, onUpload, onCr
   const autoImage = kind === "store" ? (store?.banner || store?.logo || null) : (picked[0]?.images?.[0] || null);
   const shownImage = image || autoImage;
   const autoTitle = kind === "store" ? store?.name || "" : picked[0]?.name || "";
-  const config: BannerConfig | null = useColour ? {
-    background: { type: "gradient", value: bg },
+  const config: BannerConfig = {
+    background: useColour
+      ? { type: "gradient", value: bg }
+      : { type: shownImage ? "image" : "gradient", value: shownImage || bg },
     title: { text: title || autoTitle, color: "#ffffff", size: "3xl" },
     subtitle: { text: line, color: "rgba(255,255,255,0.9)" },
     cta: { text: button || "Shop now", bgColor: "#ffffff", textColor: "#111111" },
-    overlay: null, layout: "left", showSponsored: true, positions: null,
-  } : null;
+    overlay: null, layout: "left", showSponsored: true, positions: null, displayType,
+  };
   const slide: PhoneSlide = {
     id: "preview", image: shownImage, title: title || autoTitle, subtitle: line || null,
     ctaText: button || "Shop now", ctaLink: "#", bannerConfig: config, autoImage: !image,
@@ -216,6 +219,15 @@ export function PhonePromotionCreate({ stores, sellers, creating, onUpload, onCr
       <div style={{ padding: "6px 24px 0", fontSize: 12.5, color: p.faint }}>
         {placement === "banner" ? "Big banner at the top of the home page. Most people see it." : "A card in the Sponsored row on the home page."}
       </div>
+      {placement === "banner" && (
+        <Field label="Desktop display type" hint="Full image background matches the other homepage banners. Split keeps the full product image beside the text.">
+          <Pills
+            items={[{ value: "full-background", label: "Full background" }, { value: "split", label: "Split layout" }]}
+            value={displayType || "full-background"}
+            onChange={(v) => setDisplayType(v as BannerConfig["displayType"])}
+          />
+        </Field>
+      )}
 
       <SectionLabel>3 · How long</SectionLabel>
       <Pills items={DURATIONS.map((d) => ({ value: String(d.hours), label: d.label }))} value={String(hours)} onChange={(v) => setHours(Number(v))} />
@@ -337,6 +349,7 @@ export function PhoneBannerDesigner({ open, onClose, base, initial, saving, save
     if (!open) return;
     setCfg(initial || {
       background: { type: "gradient", value: GRADIENT_PRESETS[13]?.value || GRADIENT_PRESETS[0].value },
+      displayType: "full-background",
       title: { text: base?.title || "", color: "#ffffff", size: "3xl" },
       subtitle: { text: base?.subtitle || "", color: "rgba(255,255,255,0.9)" },
       cta: { text: base?.ctaText || "Shop now", bgColor: "#ffffff", textColor: "#111111" },
@@ -355,6 +368,13 @@ export function PhoneBannerDesigner({ open, onClose, base, initial, saving, save
         <Field label="Button"><Input value={cfg.cta.text} onChange={(v) => set({ cta: { ...cfg.cta, text: v } })} /></Field>
         <Field label="Words on the">
           <Pills items={[{ value: "left", label: "Left" }, { value: "center", label: "Middle" }, { value: "right", label: "Right" }]} value={cfg.layout} onChange={(v) => set({ layout: v as BannerConfig["layout"] })} />
+        </Field>
+        <Field label="Desktop display type" hint="Full image background matches the other homepage banners. Split keeps the full product image beside the text.">
+          <Pills
+            items={[{ value: "full-background", label: "Full background" }, { value: "split", label: "Split layout" }]}
+            value={cfg.displayType || "full-background"}
+            onChange={(v) => set({ displayType: v as BannerConfig["displayType"] })}
+          />
         </Field>
         <Field label="Background">
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }}>

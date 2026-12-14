@@ -35,6 +35,7 @@ export interface ExtraText {
 
 export interface BannerConfig {
   background: { type: "gradient" | "solid" | "image"; value: string };
+  displayType?: "full-background" | "split";
   title: { text: string; color: string; size: "xl" | "2xl" | "3xl" | "4xl" };
   subtitle: { text: string; color: string };
   cta: { text: string; bgColor: string; textColor: string };
@@ -128,6 +129,7 @@ const OVERLAY_POSITIONS = [
 
 const DEFAULT_CONFIG: BannerConfig = {
   background: { type: "gradient", value: GRADIENT_PRESETS[0].value },
+  displayType: "full-background",
   title: { text: "", color: "#ffffff", size: "3xl" },
   subtitle: { text: "", color: "#ffffff" },
   cta: { text: "Shop Now", bgColor: "#ffffff", textColor: "#16a34a" },
@@ -307,12 +309,14 @@ export function BannerPreview({ config, targetName }: { config: BannerConfig; ta
 function InteractivePreview({
   config,
   targetName,
+  targetImage,
   onPositionsChange,
   onOverlayFreePosChange,
   onExtraTextPosChange,
 }: {
   config: BannerConfig;
   targetName: string;
+  targetImage?: string | null;
   onPositionsChange: (positions: PositionsMap | null) => void;
   onOverlayFreePosChange?: (pos: { x: number; y: number } | null) => void;
   onExtraTextPosChange?: (id: string, pos: { x: number; y: number }) => void;
@@ -337,8 +341,12 @@ function InteractivePreview({
 
   const inDragMode = !!(config.positions);
 
-  const bgStyle: CSSProperties =
-    config.background.type === "image"
+  const isSplit = Boolean(targetImage && config.displayType === "split");
+  const bgStyle: CSSProperties = targetImage
+    ? isSplit
+      ? { background: "linear-gradient(90deg, #20353b 0%, #395057 49.5%, #f8fafc 49.5%, #ffffff 100%)" }
+      : { background: "#24383e" }
+    : config.background.type === "image"
       ? { backgroundImage: `url(${config.background.value})`, backgroundSize: "cover", backgroundPosition: "center" }
       : { background: config.background.value };
 
@@ -435,6 +443,17 @@ function InteractivePreview({
         onPointerLeave={handlePointerUp}
         onClick={() => setSelected(null)}
       >
+        {targetImage && (
+          <>
+            <img
+              src={targetImage}
+              alt=""
+              aria-hidden="true"
+              className={isSplit ? "absolute inset-y-0 right-0 z-[1] h-full w-[52%] object-contain" : "absolute inset-0 z-[1] h-full w-full object-cover"}
+            />
+            {!isSplit && <div className="pointer-events-none absolute inset-0 z-[2] bg-gradient-to-r from-black/70 via-black/35 to-transparent" />}
+          </>
+        )}
         {/* Image overlay — always draggable */}
         {overlayStyle && (
           <div
@@ -537,6 +556,7 @@ interface BannerEditorProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   targetName: string;
+  targetImage?: string | null;
   initialConfig?: BannerConfig | null;
   onSave: (config: BannerConfig) => void;
   isSaving?: boolean;
@@ -547,6 +567,7 @@ export function BannerEditor({
   open,
   onOpenChange,
   targetName,
+  targetImage,
   initialConfig,
   onSave,
   isSaving,
@@ -662,6 +683,7 @@ export function BannerEditor({
         <InteractivePreview
           config={config}
           targetName={targetName}
+          targetImage={targetImage}
           onPositionsChange={handlePositionsChange}
           onOverlayFreePosChange={handleOverlayFreePosChange}
           onExtraTextPosChange={handleExtraTextPosChange}
@@ -687,6 +709,20 @@ export function BannerEditor({
         {/* ── Background ── */}
         {activeTab === "background" && (
           <div className="space-y-5 py-2">
+            <div className="space-y-1.5">
+              <label className="text-sm font-medium">Desktop display type</label>
+              <Select
+                value={config.displayType || "full-background"}
+                onValueChange={(v) => setConfig((c) => ({ ...c, displayType: v as BannerConfig["displayType"] }))}
+              >
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="full-background">Full image background</SelectItem>
+                  <SelectItem value="split">Split image and text</SelectItem>
+                </SelectContent>
+              </Select>
+              <p className="text-xs text-muted-foreground">Full image background matches the other homepage banners. Split keeps the full product image beside the text.</p>
+            </div>
             <div>
               <p className="text-sm font-semibold mb-2">Gradient Presets</p>
               <div className="grid grid-cols-7 gap-2">
