@@ -135,6 +135,7 @@ This is a **multi-vendor e-commerce + last-mile delivery platform** (KiyuMart). 
 - **Email:** Nodemailer
 - **Real-time:** Socket.IO (users join personal room by their `id` for targeted events)
 - **PWA:** vite-plugin-pwa with workbox caching
+- **Calls:** WebRTC offers and ICE candidates are persisted briefly so a recipient can resume ringing after reconnect; background alerts require the user to enable browser push notifications.
 
 ### Repository layout
 

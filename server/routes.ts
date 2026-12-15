@@ -137,6 +137,13 @@ import { presenceService } from "./services/presenceService";
 import { messageDeliveryService } from "./services/messageDeliveryService";
 import { chatPermissionService } from "./services/chatPermissionService";
 import { jitsiMeetService } from "./services/jitsiMeetService";
+import {
+  appendPendingCallCandidate,
+  deletePendingCallSignal,
+  getPendingCallSignal,
+  PENDING_CALL_MS,
+  savePendingCallSignal,
+} from "./services/pendingCallSignals";
 import { hasSupportFirstResponse, isSupportStaffRole, resolveSupportDisplayName, shouldMaskSupportIdentityForViewer } from "./services/supportMessagingService";
 import { canonicalizeOrderStatus } from "./services/orderStateMachine";
 import { getRiderRiskScore, listRiderRiskScores, recordRiderRiskSignal } from "./services/riderRiskEngine";
@@ -17260,6 +17267,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }).returning();
 
       const messageRecord = missedCallMessage[0];
+      await deletePendingCallSignal(String(targetUserId), req.user!.id);
 
       io.to(targetUserId).emit("missed_call", {
         callerId: req.user!.id,
@@ -17272,6 +17280,22 @@ export async function registerRoutes(app: Express): Promise<Server> {
         io.to(targetUserId).emit("new_message", messageRecord);
         io.to(req.user!.id).emit("new_message", messageRecord);
       }
+      const recipient = await storage.getUser(String(targetUserId));
+      const messagePath: Record<string, string> = {
+        super_admin: `/admin/messages?userId=${encodeURIComponent(req.user!.id)}`,
+        admin: `/admin/messages?userId=${encodeURIComponent(req.user!.id)}`,
+        seller: `/seller/messages?userId=${encodeURIComponent(req.user!.id)}`,
+        rider: `/rider/messages?userId=${encodeURIComponent(req.user!.id)}`,
+        agent: `/agent/messages?userId=${encodeURIComponent(req.user!.id)}`,
+        buyer: `/chat?userId=${encodeURIComponent(req.user!.id)}`,
+      };
+      void sendPushToUser(String(targetUserId), {
+        title: "Missed call",
+        body: `You missed a ${callType || "voice"} call from ${callerDisplayName}.`,
+        url: messagePath[String(recipient?.role || "")] || "/notifications",
+        tag: `call-${req.user!.id}`,
+        kind: "notice",
+      });
 
       res.json({ success: true, message: messageRecord });
     } catch (error: any) {
@@ -23969,7 +23993,6 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // A call to someone whose app is closed: keep the offer (and the caller's
   // connection details) for 45 seconds, ring their phone with a notification,
   // and hand the call over when the app opens.
-  const PENDING_CALL_MS = 45_000;
   const pendingCalls = new Map<string, { callerId: string; offer: any; at: number; candidates: any[] }>();
   const pendingCallFor = (targetId: string) => {
     const p = pendingCalls.get(targetId);
@@ -24416,8 +24439,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
           callerLabel: card.label,
           callType
         };
-        io.to(targetUserId).emit("call_offer", offerPayload);
-        pendingCalls.set(String(targetUserId), { callerId, offer: offerPayload, at: Date.now(), candidates: [] });
+        const targetId = String(targetUserId);
+        const pending = { callerId, offer: offerPayload, at: Date.now(), candidates: [] as any[] };
+        await savePendingCallSignal(targetId, pending);
+        pendingCalls.set(targetId, pending);
+        io.to(targetId).emit("call_offer", offerPayload);
         void sendPushToUser(String(targetUserId), {
           title: `Incoming ${callType === "video" ? "video" : "voice"} call`,
           body: `${offerPayload.callerName} is calling you. Tap to answer.`,
@@ -24433,16 +24459,35 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
     // The app just opened (often from a call notification): hand over a call
     // that is still ringing.
-    socket.on("call_resume_pending", () => {
+    socket.on("call_resume_pending", async () => {
       const me = String(socket.data.userId || "");
-      const p = me ? pendingCallFor(me) : null;
-      if (!p) return;
-      socket.emit("call_offer", p.offer);
-      for (const candidate of p.candidates) socket.emit("ice_candidate", { candidate });
+      if (!me) return;
+      try {
+        const stored = await getPendingCallSignal(me);
+        if (!stored) {
+          pendingCalls.delete(me);
+          return;
+        }
+        const local = pendingCallFor(me);
+        const pending = local && local.callerId === stored.callerId
+          ? { ...stored, candidates: local.candidates }
+          : stored;
+        if (!pending) return;
+        pendingCalls.set(me, pending);
+        socket.emit("call_offer", pending.offer);
+        for (const candidate of pending.candidates) socket.emit("ice_candidate", { candidate });
+      } catch (error) {
+        console.error("[CALL] Could not restore pending call:", error);
+        socket.emit("error", { message: "Could not restore the incoming call. Please try again." });
+      }
     });
 
     socket.on("call_answer", ({ answer, targetUserId }) => {
-      pendingCalls.delete(String(socket.data.userId || ""));
+      const calleeId = String(socket.data.userId || "");
+      pendingCalls.delete(calleeId);
+      void deletePendingCallSignal(calleeId, String(targetUserId || "")).catch((error) => {
+        console.error("[CALL] Could not clear answered call:", error);
+      });
       if (SOCKET_VERBOSE_LOGS) {
         console.log(`Call answer from ${socket.data.userId} to ${targetUserId}`);
       }
@@ -24453,6 +24498,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
       io.to(targetUserId).emit("ice_candidate", { candidate });
       const p = pendingCallFor(String(targetUserId || ""));
       if (p && p.callerId === socket.data.userId && p.candidates.length < 60) p.candidates.push(candidate);
+      if (targetUserId) {
+        void appendPendingCallCandidate(String(targetUserId), String(socket.data.userId || ""), candidate).catch((error) => {
+          console.error("[CALL] Could not save ICE candidate for pending call:", error);
+        });
+      }
     });
 
     socket.on("call_end", ({ targetUserId }) => {
@@ -24461,6 +24511,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
       if (targetUserId) {
         io.to(targetUserId).emit("call_end");
+        void deletePendingCallSignal(String(targetUserId), String(socket.data.userId || "")).catch((error) => {
+          console.error("[CALL] Could not clear ended call:", error);
+        });
         const p = pendingCalls.get(String(targetUserId));
         if (p && p.callerId === socket.data.userId) {
           pendingCalls.delete(String(targetUserId));
@@ -24474,7 +24527,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
           });
         }
       }
-      pendingCalls.delete(String(socket.data.userId || ""));
+      const callerId = String(socket.data.userId || "");
+      pendingCalls.delete(callerId);
+      void deletePendingCallSignal(callerId).catch((error) => {
+        console.error("[CALL] Could not clear dismissed call:", error);
+      });
     });
 
     // Group Call Handlers for Multi-Party WebRTC (Super Admin Feature)
