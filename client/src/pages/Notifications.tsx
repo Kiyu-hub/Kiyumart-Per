@@ -16,7 +16,7 @@ import { formatDistanceToNow } from "date-fns";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { formatNotificationMessage } from "@/lib/notificationMessage";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 interface Notification {
   id: string;
@@ -35,6 +35,7 @@ export default function Notifications() {
   const [, navigate] = useLocation();
   const [selectedNotification, setSelectedNotification] = useState<Notification | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
+  const { isMobile } = useMobileDevice();
 
   const resolveNotificationTarget = (notification: Notification): string | null => {
     const metadata = notification.metadata || {};
@@ -136,6 +137,21 @@ export default function Notifications() {
         title: "Deleted",
         description: "Notification deleted successfully",
       });
+
+      useEffect(() => {
+        if (isMobile || isLoading) return;
+        const url = new URL(window.location.href);
+        const previewId = url.searchParams.get("previewNotification");
+        if (!previewId) return;
+        const notification = notifications.find((item) => item.id === previewId);
+        if (notification) {
+          setSelectedNotification(notification);
+          setPreviewOpen(true);
+          if (!notification.isRead) markAsReadMutation.mutate(notification.id);
+        }
+        url.searchParams.delete("previewNotification");
+        window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
+      }, [isMobile, isLoading, notifications]);
     },
   });
 
@@ -294,14 +310,15 @@ export default function Notifications() {
     }
   };
 
-  const { isMobile } = useMobileDevice();
   // Pickup agents get the staff phone layout (menu, same look as their other pages).
   if (isMobile && user?.role === "pickup_agent") {
     return (
       <NotificationsPhone testId="m-pickup-notifications" notifications={notifications as PhoneNotice[]} isLoading={isLoading}
         filters={[{ value: "orders", label: "Orders" }, { value: "other", label: "Other" }]}
         kindOf={(n) => (n.metadata?.orderId || n.type === "order" ? "orders" : "other")}
-        onOpen={(n) => handleNotificationClick(n as any)}
+        onOpen={(n) => handleDirectNavigation(n as Notification)}
+        canOpen={(n) => Boolean(resolveNotificationTarget(n as Notification))}
+        onMarkRead={(id) => markAsReadMutation.mutate(id)}
         onMarkAll={() => markAllAsReadMutation.mutate()}
         onDelete={(id) => deleteNotificationMutation.mutate(id)} />
     );
@@ -384,7 +401,7 @@ export default function Notifications() {
                   className={`hover:shadow-md transition-all cursor-pointer ${
                     !notification.isRead ? "border-emerald-500 bg-emerald-500/5" : "border-border hover:bg-emerald-500/10"
                   }`}
-                  onClick={() => handleDirectNavigation(notification)}
+                  onClick={() => handlePreview(notification)}
                   data-testid={`card-notification-${notification.id}`}
                 >
                   <CardContent className="p-4">
@@ -477,6 +494,13 @@ export default function Notifications() {
               <p className="text-sm text-muted-foreground whitespace-pre-wrap">
                 {formatNotificationMessage(selectedNotification.message)}
               </p>
+              {(selectedNotification.metadata?.productImage || selectedNotification.metadata?.image || selectedNotification.metadata?.imageUrl) && (
+                <img
+                  src={selectedNotification.metadata.productImage || selectedNotification.metadata.image || selectedNotification.metadata.imageUrl}
+                  alt=""
+                  className="max-h-56 w-full rounded-xl bg-muted object-contain"
+                />
+              )}
               <p className="text-xs text-muted-foreground">
                 {formatDistanceToNow(new Date(selectedNotification.createdAt), { addSuffix: true })}
               </p>
@@ -488,6 +512,18 @@ export default function Notifications() {
                 >
                   Close
                 </Button>
+                {resolveNotificationTarget(selectedNotification) && (
+                  <Button
+                    onClick={() => {
+                      const notification = selectedNotification;
+                      setPreviewOpen(false);
+                      handleDirectNavigation(notification);
+                    }}
+                    data-testid="button-open-notification-details"
+                  >
+                    View details
+                  </Button>
+                )}
                 <Button
                   variant="destructive"
                   onClick={() => {

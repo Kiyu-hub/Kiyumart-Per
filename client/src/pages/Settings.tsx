@@ -6,7 +6,7 @@ import { useLocation } from "wouter";
 import { useAuth } from "@/lib/auth";
 import { fetchSameOrigin, fetchSameOriginJson } from "@/lib/queryClient";
 import { downloadReportPdf } from "@/lib/reportPdf";
-import { enablePush, disablePush, isPushOn } from "@/lib/pushNotifications";
+import { enablePush, disablePush, isPushOn, testPushDelivery } from "@/lib/pushNotifications";
 import { displayOrderNumber } from "@/lib/orderNumber";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
@@ -56,10 +56,26 @@ export default function Settings() {
       void disablePush();
       return;
     }
-    void enablePush().then((result) => {
-      setPushNotificationsState(result.ok);
-      if (!result.ok) toast({ title: "Couldn't turn on notifications", description: result.reason, variant: "destructive" });
-      else toast({ title: "Notifications are on", description: "You'll get messages and calls on this device, even when KiyuMart is closed." });
+    void enablePush().then(async (result) => {
+      if (!result.ok) {
+        setPushNotificationsState(false);
+        toast({ title: "Couldn't turn on notifications", description: result.reason, variant: "destructive" });
+        return;
+      }
+      const test = await testPushDelivery();
+      setPushNotificationsState(test.ok);
+      if (!test.ok) {
+        toast({ title: "Notifications need attention", description: test.reason, variant: "destructive" });
+      } else {
+        toast({ title: "Notifications are on", description: "A test alert was sent. Calls can ring while the app is closed when this device has internet." });
+      }
+    }).catch((error) => {
+      setPushNotificationsState(false);
+      toast({
+        title: "Couldn't turn on notifications",
+        description: error instanceof Error ? error.message : "Please try again.",
+        variant: "destructive",
+      });
     });
   };
   const [orderUpdates, setOrderUpdates] = useState(true);

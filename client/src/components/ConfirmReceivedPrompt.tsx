@@ -76,10 +76,10 @@ export default function ConfirmReceivedPrompt() {
   return (
     <div role="dialog" aria-modal="true" aria-label="Did you get your order?" data-testid="confirm-received-prompt"
       style={{ position: "fixed", inset: 0, zIndex: 70, background: "rgba(0,0,0,.4)", display: "flex", alignItems: "flex-end", justifyContent: "center" }}>
-      <div style={{ width: "100%", maxWidth: 440, background: "var(--background, #fff)", color: "inherit", borderRadius: "20px 20px 0 0", padding: "22px 22px calc(22px + env(safe-area-inset-bottom))", textAlign: "center" }}>
+      <div style={{ width: "100%", maxWidth: 440, background: "hsl(var(--background))", color: "hsl(var(--foreground))", borderRadius: "20px 20px 0 0", padding: "22px 22px calc(22px + env(safe-area-inset-bottom))", textAlign: "center" }}>
         <PackageCheck size={30} color="#00796B" style={{ margin: "0 auto" }} />
         <div style={{ fontSize: 18, fontWeight: 700, marginTop: 10 }}>Did you get your order?</div>
-        <div style={{ fontSize: 14, color: "#6B6B6B", marginTop: 6, lineHeight: 1.45 }}>
+        <div style={{ fontSize: 14, color: "hsl(var(--muted-foreground))", marginTop: 6, lineHeight: 1.45 }}>
           Order {displayOrderNumber(order)}{order.sellerInfo?.storeName ? ` from ${order.sellerInfo.storeName}` : ""} is on its way to you.
         </div>
         {error && <div style={{ fontSize: 13, color: "#B3261E", marginTop: 8 }}>{error}</div>}

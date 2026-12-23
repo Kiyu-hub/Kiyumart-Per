@@ -68,6 +68,21 @@ export async function enablePush(): Promise<{ ok: boolean; reason?: string }> {
   return save.ok ? { ok: true } : { ok: false, reason: "Couldn't save. Please try again." };
 }
 
+/** Sends a test push so setup confirms server registration, not just browser permission. */
+export async function testPushDelivery(): Promise<{ ok: boolean; reason?: string }> {
+  try {
+    const response = await fetch("/api/push/test", { method: "POST", credentials: "include" });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) return { ok: false, reason: result?.error || "Couldn't verify notifications right now." };
+    if (Number(result?.sent || 0) < 1) {
+      return { ok: false, reason: "No notification reached this device. Check browser notification permission and your connection, then try again." };
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false, reason: "Couldn't verify notifications right now. Check your connection and try again." };
+  }
+}
+
 /** When permission was already given, quietly make sure this device is registered. */
 export async function refreshPushIfAllowed() {
   try {

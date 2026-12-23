@@ -13,6 +13,7 @@ import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { WebRTCCallDialog } from "@/components/WebRTCCallDialog";
 import { usePlatformSettings } from "@/hooks/usePlatformSettings";
+import { CALL_RING_TIMEOUT_MS } from "@shared/callTiming";
 
 // ─── ICE / STUN / TURN configuration ─────────────────────────────────────────
 // Phones on mobile data usually need a relay (TURN) server to reach each other.
@@ -340,7 +341,7 @@ export function JitsiCallProvider({ children }: { children: ReactNode }) {
         }
         stopOutgoingRingback();
         clearOutgoingUnanswered();
-      }, 45000);
+      }, CALL_RING_TIMEOUT_MS);
       outgoingUnansweredRef.current = s;
     },
     [clearOutgoingUnanswered, recordOutgoingMissedCall, stopOutgoingRingback, toast]
@@ -813,6 +814,14 @@ export function JitsiCallProvider({ children }: { children: ReactNode }) {
       });
     };
 
+    const handleCallPushUnavailable = () => {
+      toast({
+        title: "Recipient may not get a background ring",
+        description: "The call alert could not be delivered to their device. They may need to enable notifications in Settings.",
+        duration: 7000,
+      });
+    };
+
     // SDP answer from callee
     const handleCallAnswer = async (data: { answer: RTCSessionDescriptionInit }) => {
       const peer = peerRef.current;
@@ -1034,6 +1043,7 @@ export function JitsiCallProvider({ children }: { children: ReactNode }) {
 
     socket.on("jitsi_call_incoming", handleIncomingCall);
     socket.on("call_offer", handleCallOffer);
+    socket.on("call_push_unavailable", handleCallPushUnavailable);
     socket.on("call_answer", handleCallAnswer);
     socket.on("ice_candidate", handleIceCandidate);
     socket.on("call_end", handleCallEnd);
@@ -1052,6 +1062,7 @@ export function JitsiCallProvider({ children }: { children: ReactNode }) {
       socket.off("connect", resumePending);
       socket.off("jitsi_call_incoming", handleIncomingCall);
       socket.off("call_offer", handleCallOffer);
+      socket.off("call_push_unavailable", handleCallPushUnavailable);
       socket.off("call_answer", handleCallAnswer);
       socket.off("ice_candidate", handleIceCandidate);
       socket.off("call_end", handleCallEnd);

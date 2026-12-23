@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMobileDevice } from "@/hooks/useMobileDevice";
 import { NotificationsPhone, type PhoneNotice } from "@/components/mobile/NotificationsPhone";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -47,6 +47,21 @@ export default function SellerNotifications() {
     },
     enabled: !!user,
   });
+
+  useEffect(() => {
+    if (isMobile || isLoading) return;
+    const url = new URL(window.location.href);
+    const previewId = url.searchParams.get("previewNotification");
+    if (!previewId) return;
+    const notification = notifications.find((item) => item.id === previewId);
+    if (notification) {
+      setSelectedNotification(notification);
+      setDialogOpen(true);
+      if (!notification.isRead) markAsReadMutation.mutate(notification.id);
+    }
+    url.searchParams.delete("previewNotification");
+    window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
+  }, [isMobile, isLoading, notifications]);
 
   const markAsReadMutation = useMutation({
     mutationFn: async (id: string) => {
@@ -201,10 +216,12 @@ export default function SellerNotifications() {
           { value: "other", label: "Other" },
         ]}
         kindOf={kindOf}
-        onOpen={(n) => {
-          if (!n.isRead) markAsReadMutation.mutate(n.id);
-          openTarget(n as Notification);
+        onOpen={(n) => openTarget(n as Notification)}
+        canOpen={(n) => {
+          const metadata = n.metadata || {};
+          return Boolean(metadata.link || metadata.orderId || metadata.productId || metadata.senderId || metadata.conversationId || metadata.promotionApplicationId || n.type === "payout");
         }}
+        onMarkRead={(id) => markAsReadMutation.mutate(id)}
         onMarkAll={() => markAllAsReadMutation.mutate()}
         onDelete={(id) => deleteNotificationMutation.mutate(id)} />
     );
@@ -325,6 +342,13 @@ export default function SellerNotifications() {
             <div className="space-y-4">
               <div>
                 <h4 className="font-semibold text-base">{selectedNotification.title}</h4>
+                {(selectedNotification.metadata?.productImage || selectedNotification.metadata?.image || selectedNotification.metadata?.imageUrl) && (
+                  <img
+                    src={selectedNotification.metadata.productImage || selectedNotification.metadata.image || selectedNotification.metadata.imageUrl}
+                    alt=""
+                    className="mt-3 max-h-56 w-full rounded-xl bg-muted object-contain"
+                  />
+                )}
                 <p className="text-sm text-muted-foreground mt-2 whitespace-pre-wrap">
                   {selectedNotification.message}
                 </p>

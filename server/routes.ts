@@ -6182,7 +6182,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
           "product",
           "New product added",
           `A seller added a new product: ${product.name}`,
-          { productId: product.id, sellerId: req.user!.id },
+          {
+            productId: product.id,
+            sellerId: req.user!.id,
+            productName: product.name,
+            productImage: Array.isArray(product.images) ? product.images[0] || null : null,
+            productPrice: product.price,
+          },
           {
             requiredAdminPermission: "manage_products",
             includeAgents: true,
@@ -6214,6 +6220,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
               {
                 productId: product.id,
                 sellerId: req.user!.id,
+                productName: product.name,
+                productImage: Array.isArray(product.images) ? product.images[0] || null : null,
+                productPrice: product.price,
                 link: `/product/${encodeURIComponent(product.id)}`,
               },
             )
@@ -6342,7 +6351,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
           "product",
           "Product created by admin",
           `An admin added a product for seller ${seller.email}: ${product.name}`,
-          { productId: product.id, sellerId },
+          {
+            productId: product.id,
+            sellerId,
+            productName: product.name,
+            productImage: Array.isArray(product.images) ? product.images[0] || null : null,
+            productPrice: product.price,
+          },
           {
             requiredAdminPermission: "manage_products",
             includeAgents: true,
@@ -23991,9 +24006,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
   const pendingRiderReassign = new Map<string, NodeJS.Timeout>();
 
   // A call to someone whose app is closed: keep the offer (and the caller's
-  // connection details) for 45 seconds, ring their phone with a notification,
+  // connection details) for the call ring window, ring their phone with a notification,
   // and hand the call over when the app opens.
-  const pendingCalls = new Map<string, { callerId: string; offer: any; at: number; candidates: any[] }>();
+  const pendingCalls = new Map<string, { callerId: string; offer: any; at: number; candidates: any[]; saved?: boolean }>();
   const pendingCallFor = (targetId: string) => {
     const p = pendingCalls.get(targetId);
     if (!p) return null;
@@ -24440,16 +24455,25 @@ export async function registerRoutes(app: Express): Promise<Server> {
           callType
         };
         const targetId = String(targetUserId);
-        const pending = { callerId, offer: offerPayload, at: Date.now(), candidates: [] as any[] };
-        await savePendingCallSignal(targetId, pending);
+        const pending = { callerId, offer: offerPayload, at: Date.now(), candidates: [] as any[], saved: false };
         pendingCalls.set(targetId, pending);
+        await savePendingCallSignal(targetId, pending);
+        pending.saved = true;
+        const earlyCandidates = pending.candidates.slice();
+        for (const candidate of earlyCandidates) {
+          await appendPendingCallCandidate(targetId, callerId, candidate);
+        }
         io.to(targetId).emit("call_offer", offerPayload);
-        void sendPushToUser(String(targetUserId), {
+        void sendPushToUser(targetId, {
           title: `Incoming ${callType === "video" ? "video" : "voice"} call`,
           body: `${offerPayload.callerName} is calling you. Tap to answer.`,
           url: `/?incomingCall=${encodeURIComponent(callerId)}`,
           tag: `call-${callerId}`,
           kind: "call",
+        }).then((sent) => {
+          if (sent === 0) {
+            socket.emit("call_push_unavailable", { targetUserId: targetId });
+          }
         });
       } catch (error) {
         console.error("Error handling call offer:", error);
@@ -24496,10 +24520,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
     socket.on("ice_candidate", ({ candidate, targetUserId }) => {
       io.to(targetUserId).emit("ice_candidate", { candidate });
-      const p = pendingCallFor(String(targetUserId || ""));
-      if (p && p.callerId === socket.data.userId && p.candidates.length < 60) p.candidates.push(candidate);
-      if (targetUserId) {
-        void appendPendingCallCandidate(String(targetUserId), String(socket.data.userId || ""), candidate).catch((error) => {
+      const targetId = String(targetUserId || "");
+      const p = pendingCallFor(targetId);
+      if (p && p.callerId === socket.data.userId && p.candidates.length < 60) {
+        p.candidates.push(candidate);
+      }
+      if (targetId && (!p || p.saved)) {
+        void appendPendingCallCandidate(targetId, String(socket.data.userId || ""), candidate).catch((error) => {
           console.error("[CALL] Could not save ICE candidate for pending call:", error);
         });
       }

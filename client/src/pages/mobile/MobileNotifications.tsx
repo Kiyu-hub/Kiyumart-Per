@@ -254,6 +254,18 @@ function NotifDetailModal({ notif, isDark, userRole, onClose, onMarkRead, onDele
             flexShrink: 0, fontSize: 20, lineHeight: 1, WebkitTapHighlightColor: 'transparent',
           }} aria-label="Close notification">×</button>
         </div>
+        {(notif.metadata?.productImage || notif.metadata?.image || notif.metadata?.imageUrl) && (
+          <img src={notif.metadata.productImage || notif.metadata.image || notif.metadata.imageUrl} alt=""
+            style={{ width: '100%', maxHeight: 240, objectFit: 'contain', borderRadius: 14, background: isDark ? '#171719' : '#F4F4F5', marginBottom: 14 }} />
+        )}
+        {notif.metadata?.productName && (
+          <div style={{ fontSize: 16, fontWeight: 700, color: txt, marginBottom: 6 }}>{notif.metadata.productName}</div>
+        )}
+        {notif.metadata?.productPrice != null && (
+          <div style={{ fontSize: 14, fontWeight: 700, color: TEAL, marginBottom: 10 }}>
+            GHS {Number.isFinite(Number(notif.metadata.productPrice)) ? Number(notif.metadata.productPrice).toFixed(2) : String(notif.metadata.productPrice)}
+          </div>
+        )}
         <p style={{ fontSize: 15, color: txt, lineHeight: 1.65, margin: '0 0 12px', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{highlightNotificationMessage(notif.message, isDark)}</p>
         <div style={{ fontSize: 12, color: muted, marginBottom: 18 }}>{formatTimestamp(notif.createdAt)}</div>
         <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
@@ -548,10 +560,21 @@ export function MobileNotifications({
   const open = (n: Notification) => {
     haptic('light');
     if (!n.isRead) onMarkRead(n.id);
-    const target = resolveNotificationTarget(n, user?.role);
-    if (target) navigate(target);
-    else setSelectedNotif(n);
+    setSelectedNotif(n);
   };
+
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    const previewId = url.searchParams.get('previewNotification');
+    if (!previewId || isLoading) return;
+    const notification = notifications.find((item) => item.id === previewId);
+    if (notification) {
+      setSelectedNotif(notification);
+      if (!notification.isRead) onMarkRead(notification.id);
+    }
+    url.searchParams.delete('previewNotification');
+    window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
+  }, [isLoading, notifications, onMarkRead]);
 
   return (
     <SubpageShell

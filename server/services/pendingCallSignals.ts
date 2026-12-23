@@ -1,7 +1,8 @@
 import { sql } from "drizzle-orm";
 import { db } from "../../db";
+import { CALL_RING_TIMEOUT_MS } from "@shared/callTiming";
 
-export const PENDING_CALL_MS = 45_000;
+export const PENDING_CALL_MS = CALL_RING_TIMEOUT_MS;
 
 export interface PendingCallSignal {
   callerId: string;
@@ -50,7 +51,7 @@ export async function getPendingCallSignal(targetUserId: string): Promise<Pendin
     SELECT caller_id AS "callerId", offer, candidates, created_at AS "createdAt"
     FROM pending_call_signals
     WHERE target_user_id = ${targetUserId}
-      AND created_at >= NOW() - INTERVAL '45 seconds'
+      AND created_at >= NOW() - ${CALL_RING_TIMEOUT_MS} * INTERVAL '1 millisecond'
     LIMIT 1
   `);
   const row = (result?.rows ?? result)?.[0];
@@ -58,7 +59,7 @@ export async function getPendingCallSignal(targetUserId: string): Promise<Pendin
     await db.execute(sql`
       DELETE FROM pending_call_signals
       WHERE target_user_id = ${targetUserId}
-        AND created_at < NOW() - INTERVAL '45 seconds'
+        AND created_at < NOW() - ${CALL_RING_TIMEOUT_MS} * INTERVAL '1 millisecond'
     `);
     return null;
   }
@@ -80,7 +81,7 @@ export async function appendPendingCallCandidate(targetUserId: string, callerId:
       ELSE candidates
     END
     WHERE target_user_id = ${targetUserId} AND caller_id = ${callerId}
-      AND created_at >= NOW() - INTERVAL '45 seconds'
+      AND created_at >= NOW() - ${CALL_RING_TIMEOUT_MS} * INTERVAL '1 millisecond'
   `);
 }
 

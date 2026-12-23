@@ -4901,15 +4901,18 @@ export class DbStorage implements IStorage {
 
   private async pushNotice(n: Notification) {
     const meta = (n.metadata || {}) as Record<string, any>;
-    let url = typeof meta.link === "string" && meta.link.startsWith("/") ? meta.link : "/notifications";
-    if (n.type === "message") {
-      const [u] = await db.select({ role: users.role }).from(users).where(eq(users.id, n.userId)).limit(1);
-      const byRole: Record<string, string> = {
-        super_admin: "/admin/messages", admin: "/admin/messages", seller: "/seller/messages",
-        rider: "/rider/messages", agent: "/agent/messages", buyer: "/chat",
-      };
-      url = byRole[String(u?.role || "")] || "/notifications";
-    }
+    const [recipient] = await db.select({ role: users.role }).from(users).where(eq(users.id, n.userId)).limit(1);
+    const notificationsPath: Record<string, string> = {
+      super_admin: "/admin/notifications",
+      admin: "/admin/notifications",
+      seller: "/seller/notifications",
+      rider: "/rider/notifications",
+      pickup_agent: "/pickup-agent/notifications",
+      agent: "/agent/notifications",
+      buyer: "/notifications",
+    };
+    const path = notificationsPath[String(recipient?.role || "")] || "/notifications";
+    const url = `${path}?previewNotification=${encodeURIComponent(n.id)}`;
     const { sendPushToUser } = await import("./webPush");
     await sendPushToUser(n.userId, {
       title: n.title,

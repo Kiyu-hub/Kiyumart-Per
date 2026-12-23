@@ -75,6 +75,21 @@ export default function AdminNotifications() {
     };
   }, [socket, user?.id]);
 
+  useEffect(() => {
+    if (isMobile || isLoading) return;
+    const url = new URL(window.location.href);
+    const previewId = url.searchParams.get("previewNotification");
+    if (!previewId) return;
+    const notification = notifications.find((item) => item.id === previewId);
+    if (notification) {
+      setSelectedNotification(notification);
+      setDialogOpen(true);
+      if (!notification.isRead) markAsReadMutation.mutate(notification.id);
+    }
+    url.searchParams.delete("previewNotification");
+    window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
+  }, [isMobile, isLoading, notifications]);
+
   const markAsReadMutation = useMutation({
     mutationFn: async (id: string) => {
       return apiRequest("PATCH", `/api/notifications/${id}/read`);
@@ -247,7 +262,9 @@ export default function AdminNotifications() {
       <NotificationsPhone testId="m-admin-notifications" notifications={visibleNotifications as PhoneNotice[]} isLoading={isLoading}
         filters={[{ value: "orders", label: "Orders" }, { value: "people", label: "Sellers & users" }, { value: "messages", label: "Messages" }, { value: "system", label: "System" }]}
         kindOf={kindOf}
-        onOpen={(n) => { if (!n.isRead) markAsReadMutation.mutate(n.id); handleAction(n as Notification); }}
+        onOpen={(n) => handleAction(n as Notification)}
+        canOpen={(n) => Boolean(n.metadata?.link || ["order", "user", "product", "review", "message", "payout"].includes(n.type))}
+        onMarkRead={(id) => markAsReadMutation.mutate(id)}
         onMarkAll={() => markAllAsReadMutation.mutate()}
         onDelete={(id) => deleteNotificationMutation.mutate(id)} />
     );
@@ -414,6 +431,23 @@ export default function AdminNotifications() {
             <div className="space-y-4">
               <div>
                 <h4 className="font-semibold text-base">{selectedNotification.title}</h4>
+                {(selectedNotification.metadata?.productImage || selectedNotification.metadata?.image || selectedNotification.metadata?.imageUrl) && (
+                  <img
+                    src={selectedNotification.metadata.productImage || selectedNotification.metadata.image || selectedNotification.metadata.imageUrl}
+                    alt=""
+                    className="mt-3 max-h-56 w-full rounded-xl bg-muted object-contain"
+                  />
+                )}
+                {selectedNotification.metadata?.productName && (
+                  <p className="mt-3 font-semibold">{selectedNotification.metadata.productName}</p>
+                )}
+                {selectedNotification.metadata?.productPrice != null && (
+                  <p className="text-sm font-semibold text-primary">
+                    GHS {Number.isFinite(Number(selectedNotification.metadata.productPrice))
+                      ? Number(selectedNotification.metadata.productPrice).toFixed(2)
+                      : String(selectedNotification.metadata.productPrice)}
+                  </p>
+                )}
                 <p className="text-sm text-muted-foreground mt-2 whitespace-pre-wrap">
                   {selectedNotification.message}
                 </p>

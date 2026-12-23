@@ -1,7 +1,7 @@
 import { firstFormError } from "@/lib/formErrors";
 import { useState, useEffect } from "react";
 import { useMobileDevice } from "@/hooks/useMobileDevice";
-import { PhoneProductForm } from "@/components/mobile/PhoneProductForm";
+import MobileAddProductWizard from "@/components/mobile/MobileAddProductWizard";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -40,6 +40,9 @@ interface Product {
   images: string[];
   video: string | null;
   deliveryDuration: string | null;
+  sellerId: string;
+  storeId: string | null;
+  dynamicFields?: Record<string, any>;
 }
 
 const productFormSchema = insertProductSchema.extend({
@@ -94,6 +97,18 @@ export default function AdminProductEdit() {
       return res.json();
     },
     enabled: !!productId,
+  });
+
+  const productSellerId = product?.sellerId;
+  const { data: productStore } = useQuery<{ id: string; storeType?: string | null }>({
+    queryKey: ["/api/stores/by-seller", productSellerId],
+    queryFn: async () => {
+      if (!productSellerId) throw new Error("The product does not have a seller");
+      const response = await fetch(`/api/stores/by-seller/${encodeURIComponent(productSellerId)}`, { credentials: "include" });
+      if (!response.ok) throw new Error("Failed to load the product's store");
+      return response.json();
+    },
+    enabled: isMobile && Boolean(productSellerId),
   });
 
   const { data: categories = [] } = useQuery<Category[]>({
@@ -232,9 +247,13 @@ export default function AdminProductEdit() {
   // Phone (approved design, 6 Dec 2026).
   if (isMobile) {
     return (
-      <PhoneProductForm title="Edit product" form={form} images={imageUrls} setImages={setImageUrls} video={videoUrl} setVideo={setVideoUrl}
-        saving={updateProductMutation.isPending} saveLabel="Save changes"
-        onSubmit={form.handleSubmit(onSubmit, (errors) => toast({ title: "Can't save yet", description: firstFormError(errors), variant: "destructive" }))} onCancel={() => navigate("/admin/products")} />
+      <MobileAddProductWizard
+        open
+        editProduct={product}
+        onClose={() => navigate("/admin/products")}
+        store={productStore || (product ? { id: product.storeId || "", storeType: product.dynamicFields?.storeType } : null)}
+        userId={product?.sellerId || user?.id || ""}
+      />
     );
   }
 

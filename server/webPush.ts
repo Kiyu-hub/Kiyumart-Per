@@ -10,6 +10,7 @@ import webpush from "web-push";
 import { sql } from "drizzle-orm";
 import { db } from "../db";
 import { encryptField, decryptField } from "./utils/sensitiveEncrypt";
+import { CALL_RING_TIMEOUT_MS } from "@shared/callTiming";
 
 export interface PushPayload {
   title: string;
@@ -133,13 +134,15 @@ export async function sendPushToUser(userId: string, payload: PushPayload): Prom
         await webpush.sendNotification(
           { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
           body,
-          { TTL: payload.kind === "call" ? 45 : 60 * 60 * 24, urgency: payload.kind === "call" || payload.kind === "message" ? "high" : "normal" },
+          { TTL: payload.kind === "call" ? Math.ceil(CALL_RING_TIMEOUT_MS / 1000) : 60 * 60 * 24, urgency: payload.kind === "call" || payload.kind === "message" ? "high" : "normal" },
         );
         sent++;
       } catch (error: any) {
         const code = Number(error?.statusCode || 0);
         if (code === 404 || code === 410) {
           await db.execute(sql`DELETE FROM push_subscriptions WHERE id = ${s.id}`).catch(() => undefined);
+        } else {
+          console.error("[PUSH] Delivery failed:", { statusCode: code || null, message: error?.message || "Unknown push delivery error" });
         }
       }
     }));

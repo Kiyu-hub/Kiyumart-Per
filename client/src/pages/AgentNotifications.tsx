@@ -13,6 +13,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Loader2, Bell, Check, Trash2, ChevronLeft, Info, AlertCircle, CheckCircle } from "lucide-react";
 import { useMobileDevice } from "@/hooks/useMobileDevice";
 import { NotificationsPhone, type PhoneNotice } from "@/components/mobile/NotificationsPhone";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 interface Notification {
   id: string;
@@ -30,6 +31,8 @@ export default function AgentNotifications() {
   const { user, isAuthenticated, isLoading: authLoading } = useAuth();
   const { toast } = useToast();
   const { isMobile } = useMobileDevice();
+  const [selectedNotification, setSelectedNotification] = useState<Notification | null>(null);
+  const [previewOpen, setPreviewOpen] = useState(false);
 
   useEffect(() => {
     if (!authLoading && (!isAuthenticated || user?.role !== "agent")) {
@@ -86,7 +89,11 @@ export default function AgentNotifications() {
     if (!notification.isRead) {
       markAsReadMutation.mutate(notification.id);
     }
+    setSelectedNotification(notification);
+    setPreviewOpen(true);
+  };
 
+  const openTarget = (notification: Notification) => {
     const metadata = notification.metadata || {};
     if (metadata.link) {
       navigate(metadata.link);
@@ -103,11 +110,36 @@ export default function AgentNotifications() {
       return;
     }
 
+    if (metadata.productId) {
+      navigate(`/product/${encodeURIComponent(String(metadata.productId))}`);
+      return;
+    }
+
     if (metadata.senderId) {
       navigate(`/agent/messages?userId=${encodeURIComponent(String(metadata.senderId))}`);
       return;
     }
   };
+
+  const hasTarget = (notification: Notification) => {
+    const metadata = notification.metadata || {};
+    return Boolean(metadata.link || metadata.conversationId || metadata.orderId || metadata.productId || metadata.senderId);
+  };
+
+  useEffect(() => {
+    if (isMobile || isLoading) return;
+    const url = new URL(window.location.href);
+    const previewId = url.searchParams.get("previewNotification");
+    if (!previewId) return;
+    const notification = notifications.find((item) => item.id === previewId);
+    if (notification) {
+      setSelectedNotification(notification);
+      setPreviewOpen(true);
+      if (!notification.isRead) markAsReadMutation.mutate(notification.id);
+    }
+    url.searchParams.delete("previewNotification");
+    window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
+  }, [isMobile, isLoading, notifications]);
 
   if (authLoading || !isAuthenticated || user?.role !== "agent") {
     return (
@@ -129,7 +161,9 @@ export default function AgentNotifications() {
       <NotificationsPhone testId="m-agent-notifications" notifications={notifications as PhoneNotice[]} isLoading={isLoading}
         filters={[{ value: "tickets", label: "Tickets" }, { value: "messages", label: "Messages" }]}
         kindOf={kindOf}
-        onOpen={(n) => handleNotificationClick(n as Notification)}
+        onOpen={(n) => openTarget(n as Notification)}
+        canOpen={(n) => hasTarget(n as Notification)}
+        onMarkRead={(id) => markAsReadMutation.mutate(id)}
         onMarkAll={() => markAllAsReadMutation.mutate()}
         onDelete={(id) => deleteNotificationMutation.mutate(id)} />
     );
@@ -277,6 +311,37 @@ export default function AgentNotifications() {
               </TabsContent>
             </Tabs>
           </div>
+          <Dialog open={previewOpen} onOpenChange={setPreviewOpen}>
+            <DialogContent className="sm:max-w-md">
+              <DialogHeader>
+                <DialogTitle>{selectedNotification?.title || "Notification"}</DialogTitle>
+                <DialogDescription className="sr-only">Notification preview</DialogDescription>
+              </DialogHeader>
+              {selectedNotification && (
+                <div className="space-y-4">
+                  {(selectedNotification.metadata?.productImage || selectedNotification.metadata?.image || selectedNotification.metadata?.imageUrl) && (
+                    <img
+                      src={selectedNotification.metadata.productImage || selectedNotification.metadata.image || selectedNotification.metadata.imageUrl}
+                      alt=""
+                      className="max-h-56 w-full rounded-xl bg-muted object-contain"
+                    />
+                  )}
+                  <p className="whitespace-pre-wrap text-sm text-foreground">{selectedNotification.message}</p>
+                  <p className="text-xs text-muted-foreground">{new Date(selectedNotification.createdAt).toLocaleString()}</p>
+                </div>
+              )}
+              <DialogFooter>
+                <Button variant="outline" onClick={() => setPreviewOpen(false)}>Close</Button>
+                {selectedNotification && hasTarget(selectedNotification) && (
+                  <Button onClick={() => {
+                    const notification = selectedNotification;
+                    setPreviewOpen(false);
+                    openTarget(notification);
+                  }}>View details</Button>
+                )}
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
     </DashboardLayout>
   );
 }
