@@ -13,15 +13,19 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { PageLoadingState } from "@/components/ui/loading-state";
 import { Loader2, Search, Edit, Eye, ArrowLeft, Package, EyeOff, MessageCircle, Store, Layers3, Boxes, Plus } from "lucide-react";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { apiRequest, fetchApiJson, queryClient } from "@/lib/queryClient";
 import { isFoodVendorStore } from "@/lib/foodVendors";
+import CleanVideoPlayer from "@/components/CleanVideoPlayer";
 
 interface Product {
   id: string;
   name: string;
+  description?: string | null;
+  video?: string | null;
   price: string;
   category: string;
   categoryName?: string | null;
@@ -49,7 +53,7 @@ interface ProductStoreGroup {
   items: Product[];
 }
 
-function HideProductDialog({ product }: { product: Product }) {
+function HideProductDialog({ product, onUpdated }: { product: Product; onUpdated?: () => void }) {
   const { toast } = useToast();
 
   const hideProductMutation = useMutation({
@@ -64,6 +68,7 @@ function HideProductDialog({ product }: { product: Product }) {
       queryClient.invalidateQueries({ queryKey: ["/api/products"] });
       queryClient.invalidateQueries({ queryKey: ["/api/products", "admin-products"] });
       queryClient.invalidateQueries({ queryKey: ["/api/homepage/featured-products"] });
+      onUpdated?.();
     },
     onError: (error: any) => {
       toast({
@@ -110,6 +115,70 @@ function HideProductDialog({ product }: { product: Product }) {
   );
 }
 
+function ProductPreviewDialog({
+  product,
+  storeName,
+  onOpenChange,
+  onEdit,
+  formatPrice,
+}: {
+  product: Product | null;
+  storeName: string;
+  onOpenChange: (open: boolean) => void;
+  onEdit: () => void;
+  formatPrice: (amount: number) => string;
+}) {
+  return (
+    <Dialog open={Boolean(product)} onOpenChange={onOpenChange}>
+      <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
+        {product && (
+          <>
+            <DialogHeader>
+              <DialogTitle>{product.name}</DialogTitle>
+              <DialogDescription>{storeName} · {product.categoryName || product.category || "Uncategorized"}</DialogDescription>
+            </DialogHeader>
+            <div className="space-y-4">
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                {(Array.isArray(product.images) ? product.images : []).map((image, index) => (
+                  <img
+                    key={`${image}-${index}`}
+                    src={image}
+                    alt={`${product.name} image ${index + 1}`}
+                    className={`aspect-square w-full rounded-lg object-cover ${index === 0 ? "col-span-2 row-span-2 sm:col-span-2" : ""}`}
+                  />
+                ))}
+                {(!Array.isArray(product.images) || product.images.length === 0) && (
+                  <p className="col-span-full rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">No product photos available.</p>
+                )}
+              </div>
+              {product.description && <p className="whitespace-pre-wrap text-sm text-muted-foreground">{product.description}</p>}
+              {product.video && <CleanVideoPlayer videoUrl={product.video} title={`${product.name} video`} compact />}
+              <div className="grid grid-cols-2 gap-3">
+                <div className="rounded-lg border p-3">
+                  <p className="text-xs text-muted-foreground">Price</p>
+                  <p className="mt-1 font-semibold">{formatPrice(Number(product.price) || 0)}</p>
+                </div>
+                <div className="rounded-lg border p-3">
+                  <p className="text-xs text-muted-foreground">Stock</p>
+                  <p className="mt-1 font-semibold">{product.stock} {product.stock === 1 ? "item" : "items"}</p>
+                </div>
+                <div className="col-span-2 rounded-lg border p-3">
+                  <p className="text-xs text-muted-foreground">Storefront visibility</p>
+                  <p className="mt-1 font-semibold">{product.isActive ? "Visible" : "Hidden"}</p>
+                </div>
+              </div>
+              <div className="flex flex-wrap justify-end gap-2 border-t pt-4">
+                <Button variant="outline" onClick={onEdit}>Edit product</Button>
+                <HideProductDialog product={product} onUpdated={() => onOpenChange(false)} />
+              </div>
+            </div>
+          </>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 export default function AdminProducts() {
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedStoreKey, setSelectedStoreKey] = useState<string | null>(null);
@@ -119,6 +188,7 @@ export default function AdminProducts() {
   const { isMobile } = useMobileDevice();
   const { toast } = useToast();
   const [phoneFilter, setPhoneFilter] = useState<"all" | "visible" | "hidden" | "low">("all");
+  const [previewProduct, setPreviewProduct] = useState<Product | null>(null);
   // Phone "shown in shop" switch: same call as the desktop Hide / Restore button.
   const visibilityMutation = useMutation({
     mutationFn: async (product: Product) => apiRequest("PATCH", `/api/products/${product.id}/status`, { isActive: !product.isActive }),
@@ -322,7 +392,7 @@ export default function AdminProducts() {
                 const img = Array.isArray(pr.images) ? pr.images[0] : null;
                 return (
                   <div key={pr.id} style={{ display: "flex", gap: 12, alignItems: "center", padding: "12px 0", borderBottom: i === shown.length - 1 ? "none" : `1px solid ${pal.line}` }}>
-                    <button type="button" onClick={() => navigate(`/admin/products/${pr.id}/edit`)} data-testid={`m-admin-product-${pr.id}`}
+                    <button type="button" onClick={() => setPreviewProduct(pr)} data-testid={`m-admin-product-${pr.id}`}
                       style={{ flex: 1, minWidth: 0, display: "flex", gap: 12, alignItems: "center", border: "none", background: "transparent", color: pal.ink, textAlign: "left", padding: 0, cursor: "pointer", font: "inherit" }}>
                       {img ? <img src={img} alt="" style={{ width: 56, height: 56, borderRadius: 12, objectFit: "cover", flexShrink: 0 }} /> : <span style={{ width: 56, height: 56, borderRadius: 12, background: pal.chip, flexShrink: 0 }} />}
                       <span style={{ flex: 1, minWidth: 0 }}>
@@ -343,6 +413,18 @@ export default function AdminProducts() {
             {foodProductsCount > 0 && <div style={{ padding: "14px 24px 0", fontSize: 13, color: pal.soft }}>Food items ({foodProductsCount}) are on the Food products page.</div>}
           </>
         )}
+        <ProductPreviewDialog
+          product={previewProduct}
+          storeName={previewProduct ? resolveStoreMeta(previewProduct).storeName : ""}
+          onOpenChange={(open) => { if (!open) setPreviewProduct(null); }}
+          onEdit={() => {
+            if (!previewProduct) return;
+            const productId = previewProduct.id;
+            setPreviewProduct(null);
+            navigate(`/admin/products/${productId}/edit`);
+          }}
+          formatPrice={formatPrice}
+        />
       </MobileSellerShell>
     );
   }
@@ -541,7 +623,19 @@ export default function AdminProducts() {
                         className="group overflow-hidden rounded-[22px] border border-border/70 bg-card/95 shadow-[0_16px_30px_-30px_rgba(0,0,0,0.5)] transition-all duration-300 hover:-translate-y-1 hover:border-primary/35 hover:shadow-[0_22px_38px_-30px_rgba(16,185,129,0.16)]"
                         data-testid={`card-product-${product.id}`}
                       >
-                        <div className="relative aspect-[16/9] overflow-hidden bg-muted/30">
+                        <div
+                          className="relative aspect-[16/9] cursor-pointer overflow-hidden bg-muted/30"
+                          role="button"
+                          tabIndex={0}
+                          aria-label={`Preview ${product.name}`}
+                          onClick={() => setPreviewProduct(product)}
+                          onKeyDown={(event) => {
+                            if (event.key === "Enter" || event.key === " ") {
+                              event.preventDefault();
+                              setPreviewProduct(product);
+                            }
+                          }}
+                        >
                           <img
                             src={product.images[0] || "/placeholder.jpg"}
                             alt={product.name}
@@ -643,7 +737,7 @@ export default function AdminProducts() {
                               <Button
                                 variant="ghost"
                                 size="icon"
-                                onClick={() => navigate(`/product/${product.id}`)}
+                                onClick={() => setPreviewProduct(product)}
                                 data-testid={`button-view-${product.id}`}
                                 title="View product"
                               >
@@ -694,6 +788,18 @@ export default function AdminProducts() {
                   </p>
                 </div>
               )}
+              <ProductPreviewDialog
+                product={previewProduct}
+                storeName={previewProduct ? resolveStoreMeta(previewProduct).storeName : ""}
+                onOpenChange={(open) => { if (!open) setPreviewProduct(null); }}
+                onEdit={() => {
+                  if (!previewProduct) return;
+                  const productId = previewProduct.id;
+                  setPreviewProduct(null);
+                  navigate(`/admin/products/${productId}/edit`);
+                }}
+                formatPrice={formatPrice}
+              />
             </div>
           )}
       </div>

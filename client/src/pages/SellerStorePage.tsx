@@ -6,14 +6,21 @@ import { useRoute, useLocation } from "wouter";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient } from "@/lib/queryClient";
 import { useAuth } from "@/lib/auth";
+import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
 import ProductCard from "@/components/ProductCard";
+import MediaUploadInput from "@/components/MediaUploadInput";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
-import { Store, Package, Star, Instagram, Globe, Facebook } from "lucide-react";
+import { Store, Package, Star, Instagram, Globe, Facebook, Loader2, Pencil } from "lucide-react";
 import { FaWhatsapp, FaTiktok } from "react-icons/fa";
 import { useMobileDevice } from "@/hooks/useMobileDevice";
 import type { Product } from "@shared/schema";
@@ -57,9 +64,21 @@ export default function SellerStorePage() {
   const [, params] = useRoute("/sellers/:id");
   const [, navigate] = useLocation();
   const storeOrSellerId = params?.id;
-  const { isAuthenticated, isLoading: authLoading } = useAuth();
+  const { isAuthenticated, isLoading: authLoading, user } = useAuth();
   const { toast } = useToast();
   const { isMobile } = useMobileDevice();
+  const [isStorefrontEditorOpen, setIsStorefrontEditorOpen] = useState(false);
+  const [storefrontDraft, setStorefrontDraft] = useState({
+    name: "",
+    description: "",
+    banner: "",
+    logo: "",
+    tagline: "",
+    primaryColor: "",
+    accentColor: "",
+    isActive: true,
+    isApproved: false,
+  });
 
   const [isDark, setIsDark] = useState(() => {
     const s = localStorage.getItem('theme');
@@ -184,12 +203,185 @@ export default function SellerStorePage() {
     enabled: !!sellerId,
   });
 
-  const s = displayData || {} as any;
-  const imageVersion = s.storeUpdatedAt || s.updatedAt || s.id || "";
-  const bannerSrc = withImageVersion(s.storeBanner, imageVersion);
-  const profileSrc = withImageVersion(s.profilePicture, imageVersion);
+  const canEditStorefront = (user?.role === "admin" || user?.role === "super_admin") && Boolean(store?.id);
+  const saveStorefrontMutation = useMutation({
+    mutationFn: async () => {
+      if (!store?.id) throw new Error("Store not found");
+      const response = await apiRequest("PATCH", `/api/stores/${store.id}`, {
+        name: storefrontDraft.name.trim(),
+        description: storefrontDraft.description.trim(),
+        banner: storefrontDraft.banner.trim() || null,
+        logo: storefrontDraft.logo.trim() || null,
+        brandingConfig: {
+          ...store.brandingConfig,
+          primaryColor: storefrontDraft.primaryColor.trim() || null,
+          accentColor: storefrontDraft.accentColor.trim() || null,
+          logoOverride: storefrontDraft.logo.trim() || null,
+          coverImage: storefrontDraft.banner.trim() || null,
+          tagline: storefrontDraft.tagline.trim() || null,
+        },
+        ...(user?.role === "super_admin"
+          ? { isActive: storefrontDraft.isActive, isApproved: storefrontDraft.isApproved }
+          : {}),
+      });
+      return response.json();
+    },
+    onSuccess: async () => {
+      if (store?.id) {
+        await queryClient.invalidateQueries({ queryKey: ["/api/stores", store.id] });
+      }
+      if (sellerId) {
+        await queryClient.invalidateQueries({ queryKey: ["/api/seller-profile", sellerId] });
+        await queryClient.invalidateQueries({ queryKey: ["/api/stores/by-seller", sellerId] });
+      }
+      await queryClient.invalidateQueries({ queryKey: ["/api/stores/my-store"] });
+      toast({ title: "Storefront updated" });
+      setIsStorefrontEditorOpen(false);
+    },
+    onError: (error: unknown) => {
+      toast({
+        title: "Could not update storefront",
+        description: error instanceof Error ? error.message : "Please try again.",
+        variant: "destructive",
+      });
+    },
+  });
 
+  const openStorefrontEditor = () => {
+    if (!store) return;
+    const currentBranding = store.brandingConfig;
+    setStorefrontDraft({
+      name: store.name || "",
+      description: store.description || "",
+      banner: currentBranding?.coverImage || store.banner || "",
+      logo: currentBranding?.logoOverride || store.logo || "",
+      tagline: currentBranding?.tagline || "",
+      primaryColor: currentBranding?.primaryColor || "",
+      accentColor: currentBranding?.accentColor || "",
+      isActive: store.isActive !== false,
+      isApproved: store.isApproved === true,
+    });
+    setIsStorefrontEditorOpen(true);
+  };
+
+  const storefrontEditor = canEditStorefront && store ? (
+    <Dialog open={isStorefrontEditorOpen} onOpenChange={setIsStorefrontEditorOpen}>
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>Edit storefront</DialogTitle>
+          <DialogDescription>Update the same store profile buyers see. Super admins can also change approval and active status.</DialogDescription>
+        </DialogHeader>
+        <div className="space-y-4">
+          <div className="space-y-2">
+            <Label htmlFor="storefront-name">Store name</Label>
+            <Input
+              id="storefront-name"
+              value={storefrontDraft.name}
+              onChange={(event) => setStorefrontDraft((draft) => ({ ...draft, name: event.target.value }))}
+              maxLength={120}
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="storefront-description">Description</Label>
+            <Textarea
+              id="storefront-description"
+              value={storefrontDraft.description}
+              onChange={(event) => setStorefrontDraft((draft) => ({ ...draft, description: event.target.value }))}
+              rows={4}
+              maxLength={2000}
+            />
+          </div>
+          <MediaUploadInput
+            id="storefront-banner"
+            label="Storefront banner"
+            value={storefrontDraft.banner}
+            onChange={(banner) => setStorefrontDraft((draft) => ({ ...draft, banner }))}
+            mediaCategory="banner"
+            accept="image"
+            skip4KValidation
+            minDimensions={{ width: 800, height: 300 }}
+          />
+          <MediaUploadInput
+            id="storefront-logo"
+            label="Store logo"
+            value={storefrontDraft.logo}
+            onChange={(logo) => setStorefrontDraft((draft) => ({ ...draft, logo }))}
+            mediaCategory="logo"
+            accept="image"
+            skip4KValidation
+          />
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-2">
+              <Label htmlFor="storefront-primary-color">Primary color</Label>
+              <Input
+                id="storefront-primary-color"
+                value={storefrontDraft.primaryColor}
+                onChange={(event) => setStorefrontDraft((draft) => ({ ...draft, primaryColor: event.target.value }))}
+                placeholder="#00796B"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="storefront-accent-color">Accent color</Label>
+              <Input
+                id="storefront-accent-color"
+                value={storefrontDraft.accentColor}
+                onChange={(event) => setStorefrontDraft((draft) => ({ ...draft, accentColor: event.target.value }))}
+                placeholder="#0EA5E9"
+              />
+            </div>
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="storefront-tagline">Tagline</Label>
+            <Input
+              id="storefront-tagline"
+              value={storefrontDraft.tagline}
+              onChange={(event) => setStorefrontDraft((draft) => ({ ...draft, tagline: event.target.value }))}
+              maxLength={160}
+            />
+          </div>
+          {user?.role === "super_admin" ? (
+            <div className="grid gap-3 rounded-lg border p-4 sm:grid-cols-2">
+              <label className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={storefrontDraft.isActive}
+                  onChange={(event) => setStorefrontDraft((draft) => ({ ...draft, isActive: event.target.checked }))}
+                />
+                Store is active
+              </label>
+              <label className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={storefrontDraft.isApproved}
+                  onChange={(event) => setStorefrontDraft((draft) => ({ ...draft, isApproved: event.target.checked }))}
+                />
+                Store is approved
+              </label>
+            </div>
+          ) : null}
+        </div>
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={() => setIsStorefrontEditorOpen(false)} disabled={saveStorefrontMutation.isPending}>
+            Cancel
+          </Button>
+          <Button
+            type="button"
+            onClick={() => saveStorefrontMutation.mutate()}
+            disabled={saveStorefrontMutation.isPending || !storefrontDraft.name.trim()}
+          >
+            {saveStorefrontMutation.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+            Save storefront
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  ) : null;
+
+  const s = displayData || {} as any;
   const branding = store?.brandingConfig ?? (seller as any)?.brandingConfig ?? null;
+  const imageVersion = s.storeUpdatedAt || s.updatedAt || s.id || "";
+  const bannerSrc = withImageVersion(branding?.coverImage || s.storeBanner, imageVersion);
+  const profileSrc = withImageVersion(s.profilePicture, imageVersion);
   const primaryColor = branding?.primaryColor || "#16a34a";
   const accentColor = branding?.accentColor || "#0ea5e9";
   const effectiveLogo = branding?.logoOverride || store?.logo || undefined;
@@ -289,13 +481,21 @@ export default function SellerStorePage() {
   // Food vendors and restaurants render the Bolt-style menu page instead.
   if (isMobile && isFoodVendorStore(store as any)) {
     return (
-      <Suspense fallback={(
-        <div style={{ minHeight: '100dvh', background: bg, fontFamily: F }}>
-          <div style={{ width: '100%', aspectRatio: '5 / 3', background: skel }} />
-        </div>
-      )}>
-        <MobileFoodStorePage storeId={params?.id || ''} store={s} products={products as any[]} />
-      </Suspense>
+      <>
+        <Suspense fallback={(
+          <div style={{ minHeight: '100dvh', background: bg, fontFamily: F }}>
+            <div style={{ width: '100%', aspectRatio: '5 / 3', background: skel }} />
+          </div>
+        )}>
+          <MobileFoodStorePage storeId={params?.id || ''} store={s} products={products as any[]} />
+        </Suspense>
+        {canEditStorefront ? (
+          <Button className="fixed bottom-24 right-4 z-50 shadow-lg" onClick={openStorefrontEditor}>
+            <Pencil className="mr-2 h-4 w-4" /> Edit storefront
+          </Button>
+        ) : null}
+        {storefrontEditor}
+      </>
     );
   }
 
@@ -303,36 +503,45 @@ export default function SellerStorePage() {
     // Approved "Atelier" store page (26 Nov 2026): the seller's own store
     // background and profile picture, real numbers only, same product cards.
     return (
-      <Suspense fallback={<div style={{ minHeight: '100dvh', background: bg }}><div style={{ height: '70dvh', background: skel }} /></div>}>
-      <MobileStoreAtelier
-        store={{
-          id: store?.id || seller?.storeId || null,
-          name: s.storeName || s.name || "Store",
-          banner: bannerSrc || null,
-          coverPosition: (branding as any)?.coverPosition || null,
-          logo: effectiveLogo || profileSrc || null,
-          tagline: branding?.tagline || null,
-          description: s.storeBio || null,
-          primaryColor: branding?.primaryColor || null,
-        }}
-        products={products as any[]}
-        isLoading={productsLoading}
-        isDark={isDark}
-        isWishlisted={(id) => wishlist.some((w) => w.productId === id)}
-        onToggleWishlist={handleToggleWishlist}
-      />
-      </Suspense>
+      <>
+        <Suspense fallback={<div style={{ minHeight: '100dvh', background: bg }}><div style={{ height: '70dvh', background: skel }} /></div>}>
+          <MobileStoreAtelier
+            store={{
+              id: store?.id || seller?.storeId || null,
+              name: s.storeName || s.name || "Store",
+              banner: bannerSrc || null,
+              coverPosition: (branding as any)?.coverPosition || null,
+              logo: effectiveLogo || profileSrc || null,
+              tagline: branding?.tagline || null,
+              description: s.storeBio || null,
+              primaryColor: branding?.primaryColor || null,
+            }}
+            products={products as any[]}
+            isLoading={productsLoading}
+            isDark={isDark}
+            isWishlisted={(id) => wishlist.some((w) => w.productId === id)}
+            onToggleWishlist={handleToggleWishlist}
+          />
+        </Suspense>
+        {canEditStorefront ? (
+          <Button className="fixed bottom-24 right-4 z-50 shadow-lg" onClick={openStorefrontEditor}>
+            <Pencil className="mr-2 h-4 w-4" /> Edit storefront
+          </Button>
+        ) : null}
+        {storefrontEditor}
+      </>
     );
   }
 
   return (
+    <>
     <div className="min-h-screen flex flex-col bg-background dark:bg-gray-900" style={{ "--brand-color": primaryColor, "--brand-accent": accentColor } as React.CSSProperties}>
       <Header />
 
       <main className="flex-1">
         <div className="container max-w-7xl mx-auto px-4 py-4 space-y-4">
           <div className="relative">
-            {s.storeBanner ? (
+            {bannerSrc ? (
               <div className="h-32 md:h-40 rounded-lg overflow-hidden">
                 <img
                   src={bannerSrc}
@@ -384,9 +593,16 @@ export default function SellerStorePage() {
                 {/* Seller contact links are not shown: buyers and sellers deal only through KiyuMart. */}
               </div>
 
-              <Badge variant="outline" className="text-sm" data-testid="badge-seller">
-                Seller
-              </Badge>
+              <div className="flex items-center gap-2">
+                {canEditStorefront ? (
+                  <Button variant="outline" size="sm" onClick={openStorefrontEditor}>
+                    <Pencil className="mr-2 h-4 w-4" /> Edit storefront
+                  </Button>
+                ) : null}
+                <Badge variant="outline" className="text-sm" data-testid="badge-seller">
+                  Seller
+                </Badge>
+              </div>
             </div>
 
             {s.storeBio && (
@@ -450,5 +666,7 @@ export default function SellerStorePage() {
 
       <Footer />
     </div>
+    {storefrontEditor}
+    </>
   );
 }

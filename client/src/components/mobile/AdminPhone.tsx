@@ -4,6 +4,7 @@
  */
 import { useEffect, useRef, useState as useStateAP, type CSSProperties, type ReactNode } from "react";
 import { Ico, MI, MTEAL, MF, sellerPalette } from "@/components/mobile/MobileSellerShell";
+import MediaRotationButton from "@/components/MediaRotationButton";
 
 export const ghs = (n?: number | string | null) =>
   `GH₵${(Number(n) || 0).toLocaleString("en-GH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -320,6 +321,7 @@ export function PictureField({ value, onChange, label = "Picture", round }: { va
         </label>
         {value && <SmallButton tone="danger" onClick={() => onChange("")}>Remove</SmallButton>}
       </div>
+      {value ? <div style={{ marginTop: 8 }}><MediaRotationButton value={value} onChange={onChange} disabled={busy} /></div> : null}
       {err && <div style={{ fontSize: 12.5, color: "#B3261E", marginTop: 6 }}>{err}</div>}
     </div>
   );

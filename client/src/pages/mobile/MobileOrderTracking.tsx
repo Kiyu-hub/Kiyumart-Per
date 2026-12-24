@@ -39,6 +39,7 @@ interface TrackItem {
 interface TrackOrder {
   id: string;
   orderNumber: string;
+  buyerId?: string | null;
   status: string;
   paymentStatus?: string | null;
   sellerId?: string | null;
@@ -185,7 +186,12 @@ export default function MobileOrderTracking() {
           ? c.soft
           : "#A35A00";
   // Shop-booked delivery on its way: the buyer confirms they have it.
-  const canConfirmReceived = !cancelled && !waitingForPayment && canBuyerConfirmOrderReceived(order);
+  const canConfirmReceived =
+    user?.role === "buyer" &&
+    order.buyerId === user.id &&
+    !cancelled &&
+    !waitingForPayment &&
+    canBuyerConfirmOrderReceived(order);
   // In-app call with the rider during a delivery (KiyuMart riders on). The call
   // screen shows the rider's photo and name only; numbers stay private.
   const riderId = (order as any).riderId as string | undefined;

@@ -4,6 +4,7 @@
  * staff (name, phone, email, address).
  */
 import { useState } from "react";
+import { useLocation } from "wouter";
 import { MobileSellerShell, SectionLabel, StatusBadge, PrimaryButton, Spinner, EmptyState, Ico, MI, MTEAL, sellerPalette } from "@/components/mobile/MobileSellerShell";
 import { Mail, MapPin, Phone, Store, UserRound } from "lucide-react";
 import { displayOrderNumber } from "@/lib/orderNumber";
@@ -35,6 +36,7 @@ export interface MobileAdminOrderDetailsProps {
 
 export default function MobileAdminOrderDetails(props: MobileAdminOrderDetailsProps) {
   const { order: o, isLoading, internalRiders } = props;
+  const [, navigate] = useLocation();
   const p = sellerPalette();
   const [station, setStation] = useState("");
   const [otp, setOtp] = useState("");
@@ -51,6 +53,7 @@ export default function MobileAdminOrderDetails(props: MobileAdminOrderDetailsPr
 
   const s = staffOrderStatus(o, internalRiders);
   const paid = ["paid", "completed"].includes(String(o.paymentStatus || "").toLowerCase());
+  const isCompleted = String(o.status || "").toLowerCase().trim() === "completed";
   const pickup = isPickupOrder(o);
   const c = o.customerInfo || {};
   const sh = o.sellerInfo || {};
@@ -148,7 +151,11 @@ export default function MobileAdminOrderDetails(props: MobileAdminOrderDetailsPr
         )}
         {props.showArrangeExternal && <PrimaryButton outline disabled={props.extBusy} onClick={props.onArrangeExternal}>Mark delivery arranged</PrimaryButton>}
         {props.showMarkDelivered && <PrimaryButton disabled={props.extBusy} onClick={props.onMarkDelivered}>Mark delivered</PrimaryButton>}
-        {props.statusOptions.length > 0 && (
+        {isCompleted ? (
+          <PrimaryButton outline onClick={() => navigate(`/orders/${encodeURIComponent(o.id)}/receipt`)}>
+            View order receipt
+          </PrimaryButton>
+        ) : props.statusOptions.length > 0 && (
           <div style={{ border: `1px solid ${p.line}`, borderRadius: 14, padding: 12 }}>
             <div style={{ fontSize: 14, fontWeight: 600, marginBottom: 8 }}>Change status</div>
             <select aria-label="New status" value={nextStatus} onChange={(e) => { setNextStatus(e.target.value); setConfirmCancel(false); }} style={select}>

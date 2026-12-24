@@ -7,8 +7,9 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import DashboardLayout from "@/components/DashboardLayout";
 import ProductAutocomplete from "@/components/ProductAutocomplete";
 import { PhonePromotionCreate, PhonePriceList, PhoneBannerDesigner } from "@/pages/mobile/MobileAdminPromotionTools";
-import { promoToSlide } from "@/components/mobile/PhoneBannerSlide";
+import { PhoneBannerSlide, promoToSlide } from "@/components/mobile/PhoneBannerSlide";
 import { BannerEditor, BannerConfig } from "@/components/BannerEditor";
+import MediaRotationButton from "@/components/MediaRotationButton";
 import { useAuth } from "@/lib/auth";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
@@ -218,6 +219,7 @@ export default function AdminPromotions() {
   const [phoneSection, setPhoneSection] = useState<WorkspaceSection>("processing");
   const [phoneSheet, setPhoneSheet] = useState<"pricing" | "create" | null>(null);
   const [previewApp, setPreviewApp] = useState<PromotionApplicationRow | null>(null);
+  const [previewPromo, setPreviewPromo] = useState<any | null>(null);
 
   // Banner designer state
   const [bannerEditorOpen, setBannerEditorOpen] = useState(false);
@@ -248,6 +250,7 @@ export default function AdminPromotions() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/admin/promotions"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/homepage/promotional"] });
       toast({ title: "Promotion started", description: "It now shows on the home page." });
     },
     onError: (e: any) => toast({ title: "Create failed", description: e.message || String(e), variant: "destructive" }),
@@ -822,9 +825,12 @@ export default function AdminPromotions() {
                 <input type="file" accept="image/*" onChange={(e) => e.target.files?.[0] && handleImageUpload(e.target.files[0])} disabled={uploading} className="hidden" />
               </label>
               {imageUrl && (
-                <div className="mt-3 relative inline-block">
-                  <img src={imageUrl} alt="Promotion" className="h-28 w-auto rounded-xl border shadow-sm" />
-                  <button onClick={() => setImageUrl("")} className="absolute -top-2 -right-2 bg-destructive text-destructive-foreground rounded-full w-5 h-5 flex items-center justify-center text-xs shadow">×</button>
+                <div className="mt-3 flex flex-wrap items-start gap-3">
+                  <div className="relative inline-block">
+                    <img src={imageUrl} alt="Promotion" className="h-28 w-auto rounded-xl border shadow-sm" />
+                    <button onClick={() => setImageUrl("")} className="absolute -top-2 -right-2 bg-destructive text-destructive-foreground rounded-full w-5 h-5 flex items-center justify-center text-xs shadow">×</button>
+                  </div>
+                  <MediaRotationButton value={imageUrl} onChange={setImageUrl} disabled={uploading} />
                 </div>
               )}
             </div>
@@ -1066,6 +1072,58 @@ export default function AdminPromotions() {
         saveLabel="Update Banner Design"
       />
 
+      <Dialog open={!!previewPromo} onOpenChange={(open) => { if (!open) setPreviewPromo(null); }}>
+        <DialogContent className="max-h-[90vh] max-w-xl overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Promotion preview</DialogTitle>
+            <DialogDescription>See the promoted item and the live storefront artwork.</DialogDescription>
+          </DialogHeader>
+          {previewPromo && (
+            <div className="space-y-4">
+              <div className="h-64 overflow-hidden rounded-xl border border-border/70 bg-muted">
+                <PhoneBannerSlide slide={promoToSlide(previewPromo)} />
+              </div>
+              <div>
+                <h3 className="text-lg font-semibold">
+                  {previewPromo.product?.name || previewPromo.store?.name || previewPromo.title || "Promotion"}
+                </h3>
+                {previewPromo.product?.description && (
+                  <p className="mt-1 whitespace-pre-wrap text-sm text-muted-foreground">{previewPromo.product.description}</p>
+                )}
+                {previewPromo.store?.description && (
+                  <p className="mt-1 whitespace-pre-wrap text-sm text-muted-foreground">{previewPromo.store.description}</p>
+                )}
+              </div>
+              <div className="grid grid-cols-2 gap-3 text-sm">
+                {previewPromo.product?.price != null && (
+                  <div className="rounded-lg border border-border/70 p-3">
+                    <p className="text-xs text-muted-foreground">Product price</p>
+                    <p className="mt-1 font-semibold">{ghs(Number(previewPromo.product.price) || 0)}</p>
+                  </div>
+                )}
+                <div className="rounded-lg border border-border/70 p-3">
+                  <p className="text-xs text-muted-foreground">Placement</p>
+                  <p className="mt-1 font-semibold">{previewPromo.displaySection === "banner" ? "Spotlight banner" : "Featured section"}</p>
+                </div>
+                <div className="rounded-lg border border-border/70 p-3">
+                  <p className="text-xs text-muted-foreground">Starts</p>
+                  <p className="mt-1 font-semibold">{formatDate(previewPromo.startAt)}</p>
+                </div>
+                <div className="rounded-lg border border-border/70 p-3">
+                  <p className="text-xs text-muted-foreground">Ends</p>
+                  <p className="mt-1 font-semibold">{previewPromo.endAt ? formatDate(previewPromo.endAt) : "No end date"}</p>
+                </div>
+              </div>
+              {previewPromo.type === "product" && (
+                <div className="rounded-lg border border-border/70 p-3 text-sm">
+                  <p className="text-xs text-muted-foreground">Store</p>
+                  <p className="mt-1 font-medium">{previewPromo.product?.store?.name || previewPromo.store?.name || "Product promotion"}</p>
+                </div>
+              )}
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
     </>
   );
 
@@ -1085,7 +1143,8 @@ export default function AdminPromotions() {
         <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}><span style={{ fontSize: 15, fontWeight: 600 }}>{promo.title || promo.targetName || (promo.type === "store" ? "Shop promotion" : "Product promotion")}</span><StatusBadge tone={live ? "ok" : "wait"}>{live ? "Live" : getPromotionStatus(promo) === "scheduled" ? "Scheduled" : "Ended"}</StatusBadge></div>
         <div style={{ fontSize: 13, color: "#6B6B6B", marginTop: 3 }}>{promo.displaySection === "banner" ? "Spotlight banner" : "Featured section"}{promo.endAt ? ` · ends ${formatDate(promo.endAt)}` : ""}</div>
         {live && <div style={{ marginTop: 10, display: "flex", gap: 8 }}>
-          {promo.displaySection === "banner" && <SmallButton onClick={() => handleEditBannerDesign(promo)}>Edit banner</SmallButton>}
+          <SmallButton onClick={() => setPreviewPromo(promo)}>Preview</SmallButton>
+          {isSuperAdmin && promo.displaySection === "banner" && <SmallButton onClick={() => handleEditBannerDesign(promo)}>Edit banner</SmallButton>}
           <SmallButton tone="danger" disabled={expirePromotion.isPending} onClick={() => { if (window.confirm("End this promotion now?")) expirePromotion.mutate(promo.id); }}>End now</SmallButton>
         </div>}
       </div>
@@ -1145,15 +1204,10 @@ export default function AdminPromotions() {
         <Sheet open={phoneSheet === "create"} onClose={() => setPhoneSheet(null)} title="Make a KiyuMart promotion">
           <PhonePromotionCreate stores={stores} sellers={sellers} creating={createPromotion.isPending || phoneCreating}
             onUpload={uploadForPhone}
-            onCreate={async (payload, bannerConfig) => {
+            onCreate={async (payload) => {
               setPhoneCreating(true);
               try {
-                const created = await createPromotion.mutateAsync(payload);
-                const rows = Array.isArray(created) ? created : created ? [created] : [];
-                if (bannerConfig) {
-                  for (const row of rows) if (row?.id) await apiRequest("PATCH", `/api/admin/promotions/${row.id}/banner-config`, { bannerConfig });
-                  queryClient.invalidateQueries({ queryKey: ["/api/homepage/promotional"] });
-                }
+                await createPromotion.mutateAsync(payload);
                 setPhoneSheet(null);
                 setPhoneSection("active");
               } catch { /* toast shown by the mutation */ } finally { setPhoneCreating(false); }
@@ -1545,6 +1599,12 @@ export default function AdminPromotions() {
                       {promo.description && <p className="text-sm text-muted-foreground mt-1">{promo.description}</p>}
                       {promo.displaySection === "banner" && (
                         <p className="text-xs text-sky-600 dark:text-sky-400 font-medium mt-1">Spotlight Banner</p>
+                      )}
+                      {status === "active" && (
+                        <Button className="mt-3 gap-1.5" size="sm" variant="outline" onClick={() => setPreviewPromo(promo)}>
+                          <Eye className="h-3.5 w-3.5" />
+                          Preview promoted item
+                        </Button>
                       )}
                       <div className="mt-3 grid grid-cols-2 gap-2">
                         <div className="rounded-xl border border-border/60 bg-muted/20 px-3 py-2">

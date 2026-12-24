@@ -12197,28 +12197,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.get(
     "/api/orders/receipt-follow-ups",
     requireAuth,
-    requireRole("admin", "super_admin", "agent"),
+    requireRole("admin", "super_admin"),
     requireRoleFeature("orders.view"),
     async (_req: AuthRequest, res) => {
       try {
-        const allOrders = await storage.getAllOrders();
-        const candidates = allOrders.filter((order: any) => {
-          const paymentStatus = String(order.paymentStatus || "").toLowerCase().trim();
-          const status = String(order.status || "").toLowerCase().trim();
-          const method = String(order.deliveryMethod || "").toLowerCase().trim();
-          const type = String(order.externalDeliveryType || "").toLowerCase().trim();
-          const paid = ["paid", "completed", "success", "successful"].includes(paymentStatus);
-          const relevantDelivery =
-            ["pickup", "store_pickup", "store pickup", "bus"].includes(method) ||
-            order.externalDeliveryByBus === true ||
-            type === "bus" ||
-            type === "third_party";
-          return (
-            paid &&
-            relevantDelivery &&
-            !["completed", "cancelled", "refunded", "disputed"].includes(status)
-          );
-        });
+        const candidates = await storage.getReceiptFollowUpCandidates();
 
         const histories = await storage.getOrderStatusHistories(candidates.map((order: any) => order.id));
         const historyByOrderId = new Map<string, typeof histories>();
@@ -13528,34 +13511,29 @@ export async function registerRoutes(app: Express): Promise<Server> {
     return updated;
   }
 
-  app.post("/api/orders/:id/confirm-received", requireAuth, async (req: AuthRequest, res) => {
+  app.post("/api/orders/:id/confirm-received", requireAuth, requireRole("buyer"), async (req: AuthRequest, res) => {
     try {
       const order = await storage.getOrder(req.params.id);
       if (!order) return res.status(404).json({ error: "Order not found" });
       const role = req.user!.role;
-      const isBuyer = role === "buyer" || order.buyerId === req.user!.id;
-      if (!(isBuyer && order.buyerId === req.user!.id) && !["super_admin", "admin", "agent"].includes(role)) {
-        return res.status(403).json({ error: "Only the buyer, admin, super admin, or agent can confirm this receipt." });
+      if (role !== "buyer" || order.buyerId !== req.user!.id) {
+        return res.status(403).json({ error: "Only the buyer who placed this order can confirm receipt." });
       }
       const status = canonicalizeOrderStatus(order.status);
       if (status === "completed") return res.json({ success: true, order });
       if (!["en_route", "delivered"].includes(status)) {
         return res.status(409).json({ error: "You can confirm once the order is on its way to you." });
       }
-      const privilegedReceiptRole = ["super_admin", "admin", "agent"].includes(role);
-      if (!privilegedReceiptRole) {
-        const dispatchDate = order.deliveredAt || order.updatedAt || order.createdAt;
-        const dispatchAt = dispatchDate ? new Date(dispatchDate).getTime() : Number.NaN;
-        if (Number.isFinite(dispatchAt) && Date.now() - dispatchAt < 60 * 60 * 1000) {
-          return res.status(409).json({ error: "Please wait until the order has been in transit for at least one hour." });
-        }
+      const dispatchDate = order.deliveredAt || order.updatedAt || order.createdAt;
+      const dispatchAt = dispatchDate ? new Date(dispatchDate).getTime() : Number.NaN;
+      if (Number.isFinite(dispatchAt) && Date.now() - dispatchAt < 60 * 60 * 1000) {
+        return res.status(409).json({ error: "Please wait until the order has been in transit for at least one hour." });
       }
-      const actorRole = order.buyerId === req.user!.id ? "buyer" : role;
       const updated = await completeReceivedOrder(
         order,
         req.user!.id,
-        actorRole,
-        actorRole === "buyer" ? "buyer_confirmed_received" : `${actorRole}_confirmed_received_for_buyer`,
+        "buyer",
+        "buyer_confirmed_received",
       );
       res.json({ success: true, order: updated });
     } catch (error: any) {
@@ -19362,7 +19340,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
         }
         if (r.type === 'product') {
           const product = await storage.getProduct(r.targetId).catch(() => null);
-          return { ...r, product };
+          const store = product?.storeId
+            ? await storage.getStore(String(product.storeId)).catch(() => null)
+            : null;
+          return { ...r, product, store };
         }
         return r;
       }));
@@ -19398,7 +19379,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     if (application.type === "store") {
       const store = await storage.getStore(String(application.targetId || "")).catch(() => null);
       resolvedTargetName = store?.name || resolvedTargetName;
-      resolvedTargetImage = store?.banner || store?.coverImage || store?.logo || null;
+      resolvedTargetImage = store?.brandingConfig?.coverImage || store?.banner || store?.logo || null;
       resolvedStoreId = store?.id || null;
       resolvedStoreName = store?.name || null;
     } else if (application.type === "product") {

@@ -3,6 +3,7 @@
  * desktop: 3 photos (up to 8) are required, a video is optional; admins pick the seller.
  */
 import ProductVideoField from "@/components/ProductVideoField";
+import MediaRotationButton from "@/components/MediaRotationButton";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { MobileSellerShell, Pills, PrimaryButton, SectionLabel, Ico, MI, sellerPalette } from "@/components/mobile/MobileSellerShell";
@@ -61,6 +62,13 @@ export function PhoneProductForm({ title, form, images, setImages, video, setVid
             <img src={u} alt="" style={{ width: 76, height: 76, borderRadius: 12, objectFit: "cover", border: `1px solid ${p.line}` }} />
             <button type="button" aria-label="Remove photo" onClick={() => setImages(images.filter((_, j) => j !== i))}
               style={{ position: "absolute", top: -6, right: -6, width: 22, height: 22, borderRadius: 11, border: "none", background: "#B3261E", color: "#fff", fontSize: 13, cursor: "pointer" }}>×</button>
+            <div style={{ position: "absolute", bottom: 3, right: 3 }}>
+              <MediaRotationButton
+                value={u}
+                compact
+                onChange={(rotated) => setImages(images.map((image, index) => index === i ? rotated : image))}
+              />
+            </div>
           </div>
         ))}
         {images.length < 8 && (

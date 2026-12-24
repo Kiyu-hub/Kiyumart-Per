@@ -490,32 +490,41 @@ export default function AdminOrderActionPage() {
                   </CardHeader>
                   <CardContent className="space-y-5">
                     <div className="grid gap-4 md:grid-cols-2">
-                      <div className="rounded-2xl border border-border/70 bg-muted/20 p-4">
-                        <p className="text-xs uppercase tracking-[0.2em] text-muted-foreground">Status Control</p>
-                        <Select
-                          value={orderDetails.status}
-                          onValueChange={(value) => updateStatusMutation.mutate(value)}
-                          disabled={updateStatusMutation.isPending || user?.role === "agent" || allowedStatusOptions.length <= 1}
-                        >
-                          <SelectTrigger className="mt-3"><SelectValue /></SelectTrigger>
-                          <SelectContent>
-                            {allowedStatusOptions.map((option) => (
-                              <SelectItem key={option} value={option}>
-                                {getStatusLabel(option, isExternalRiderSystemEnabled)}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                        {user?.role === "agent" ? (
-                          <p className="mt-2 text-xs text-muted-foreground">
-                            Customer agents can review order progress here, but they cannot change order status.
-                          </p>
-                        ) : allowedStatusOptions.length <= 1 ? (
-                          <p className="mt-2 text-xs text-muted-foreground">
-                            No direct status change is available here. Use the dedicated action below when required.
-                          </p>
-                        ) : null}
-                      </div>
+                      {status === "completed" ? (
+                        <div className="rounded-2xl border border-border/70 bg-muted/20 p-4">
+                          <p className="text-xs uppercase tracking-[0.2em] text-muted-foreground">Order receipt</p>
+                          <Button className="mt-3 w-full" variant="outline" onClick={() => navigate(`/orders/${encodeURIComponent(orderDetails.id)}/receipt`)}>
+                            View order receipt
+                          </Button>
+                        </div>
+                      ) : (
+                        <div className="rounded-2xl border border-border/70 bg-muted/20 p-4">
+                          <p className="text-xs uppercase tracking-[0.2em] text-muted-foreground">Status Control</p>
+                          <Select
+                            value={orderDetails.status}
+                            onValueChange={(value) => updateStatusMutation.mutate(value)}
+                            disabled={updateStatusMutation.isPending || user?.role === "agent" || allowedStatusOptions.length <= 1}
+                          >
+                            <SelectTrigger className="mt-3"><SelectValue /></SelectTrigger>
+                            <SelectContent>
+                              {allowedStatusOptions.map((option) => (
+                                <SelectItem key={option} value={option}>
+                                  {getStatusLabel(option, isExternalRiderSystemEnabled)}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                          {user?.role === "agent" ? (
+                            <p className="mt-2 text-xs text-muted-foreground">
+                              Customer agents can review order progress here, but they cannot change order status.
+                            </p>
+                          ) : allowedStatusOptions.length <= 1 ? (
+                            <p className="mt-2 text-xs text-muted-foreground">
+                              No direct status change is available here. Use the dedicated action below when required.
+                            </p>
+                          ) : null}
+                        </div>
+                      )}
 
                       {!isExternalRiderSystemEnabled && !isPickupOrder ? (
                         <div className="rounded-2xl border border-border/70 bg-muted/20 p-4">

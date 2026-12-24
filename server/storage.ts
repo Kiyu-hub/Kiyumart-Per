@@ -541,6 +541,7 @@ export interface IStorage {
   getOrder(id: string): Promise<Order | undefined>;
   getOrdersByPaymentReference(reference: string): Promise<Order[]>;
   getAllOrders(): Promise<Order[]>;
+  getReceiptFollowUpCandidates(): Promise<Order[]>;
   getOrdersByCheckoutSession(sessionId: string): Promise<Order[]>;
   getOrdersAwaitingPaymentCheck(olderThan: Date, newerThan: Date, limit: number): Promise<Order[]>;
   getOrdersByUser(userId: string, role: "buyer" | "seller" | "rider"): Promise<Order[]>;
@@ -1536,6 +1537,36 @@ export class DbStorage implements IStorage {
     const result = await db.select().from(orders).orderBy(desc(orders.createdAt));
     this.setCachedResult(cacheKey, result);
     return result;
+  }
+
+  async getReceiptFollowUpCandidates(): Promise<Order[]> {
+    const busTypes = ["bus", "vip bus", "vip_bus"];
+
+    return db
+      .select()
+      .from(orders)
+      .where(and(
+        inArray(orders.paymentStatus, ["completed"]),
+        or(
+          and(
+            inArray(orders.deliveryMethod, ["pickup"]),
+            inArray(orders.status, ["ready"]),
+          ),
+          and(
+            or(
+              eq(orders.deliveryMethod, "bus"),
+              eq(orders.externalDeliveryByBus, true),
+              inArray(orders.externalDeliveryType, busTypes),
+            ),
+            inArray(orders.status, ["assigned", "rider_arrived", "picked_up", "in_transit", "en_route", "delivered"]),
+          ),
+          and(
+            eq(orders.externalDeliveryType, "third_party"),
+            inArray(orders.status, ["external_dispatch_arranged", "assigned", "rider_arrived", "picked_up", "in_transit", "en_route", "delivered"]),
+          ),
+        ),
+      ))
+      .orderBy(desc(orders.createdAt));
   }
 
   /** Unpaid orders that have a Paystack reference: the payment may have gone through without us hearing. */

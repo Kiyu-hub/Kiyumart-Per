@@ -42,11 +42,12 @@ export default function ConfirmReceivedPrompt() {
   const order = useMemo(() => {
     const s = snoozed();
     return orders.find((o) =>
+      o.buyerId === user?.id &&
       canBuyerConfirmOrderReceived(o) &&
       o.id !== hidden &&
       Date.now() - Number(s[o.id] || 0) > SNOOZE_MS,
     );
-  }, [orders, hidden]);
+  }, [orders, hidden, user?.id]);
 
   const confirm = useMutation({
     mutationFn: async (id: string) => {

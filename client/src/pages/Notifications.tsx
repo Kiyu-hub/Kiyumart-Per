@@ -137,23 +137,23 @@ export default function Notifications() {
         title: "Deleted",
         description: "Notification deleted successfully",
       });
-
-      useEffect(() => {
-        if (isMobile || isLoading) return;
-        const url = new URL(window.location.href);
-        const previewId = url.searchParams.get("previewNotification");
-        if (!previewId) return;
-        const notification = notifications.find((item) => item.id === previewId);
-        if (notification) {
-          setSelectedNotification(notification);
-          setPreviewOpen(true);
-          if (!notification.isRead) markAsReadMutation.mutate(notification.id);
-        }
-        url.searchParams.delete("previewNotification");
-        window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
-      }, [isMobile, isLoading, notifications]);
     },
   });
+
+  useEffect(() => {
+    if (isMobile || isLoading) return;
+    const url = new URL(window.location.href);
+    const previewId = url.searchParams.get("previewNotification");
+    if (!previewId) return;
+    const notification = notifications.find((item) => item.id === previewId);
+    if (notification) {
+      setSelectedNotification(notification);
+      setPreviewOpen(true);
+      if (!notification.isRead) markAsReadMutation.mutate(notification.id);
+    }
+    url.searchParams.delete("previewNotification");
+    window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
+  }, [isMobile, isLoading, notifications]);
 
   const handleNotificationClick = (notification: Notification) => {
     // Mark as read

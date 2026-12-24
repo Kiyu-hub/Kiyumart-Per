@@ -15,6 +15,7 @@
  * then one POST /api/products/:id/variants per colour + size with stock.
  */
 import ProductVideoField from "@/components/ProductVideoField";
+import MediaRotationButton from "@/components/MediaRotationButton";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -798,10 +799,22 @@ export default function MobileAddProductWizard({ open, onClose, store, userId, e
                         </div>
                         <div className="flex flex-wrap gap-1.5">
                           {c.images.map((u) => (
-                            <button key={u} type="button" aria-label="Remove photo" onClick={() => removePhoto(c.id, u)} className="relative h-14 w-11 overflow-hidden rounded-md border border-border">
-                              <img src={u} alt="" className="h-full w-full object-cover" />
-                              <span className="absolute right-0.5 top-0.5 grid h-4 w-4 place-items-center rounded-full bg-black/60 text-[10px] text-white">×</span>
-                            </button>
+                            <div key={u} className="relative h-14 w-11 overflow-visible">
+                              <img src={u} alt="" className="h-14 w-11 rounded-md border border-border object-cover" />
+                              <button type="button" aria-label="Remove photo" onClick={() => removePhoto(c.id, u)} className="absolute right-0.5 top-0.5 grid h-4 w-4 place-items-center rounded-full bg-black/60 text-[10px] text-white">×</button>
+                              <div className="absolute bottom-0.5 right-0.5">
+                                <MediaRotationButton
+                                  value={u}
+                                  compact
+                                  onChange={(rotated) => {
+                                    setColours((current) => current.map((colour) => ({
+                                      ...colour,
+                                      images: colour.images.map((image) => image === u ? rotated : image),
+                                    })));
+                                  }}
+                                />
+                              </div>
+                            </div>
                           ))}
                           {c.images.length < 8 && (
                             <label className="grid h-14 w-11 cursor-pointer place-items-center rounded-md border border-dashed border-muted-foreground text-lg text-primary">

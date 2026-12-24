@@ -14,6 +14,7 @@ import { Pills, PrimaryButton, Spinner, Ico, MI, MTEAL, sellerPalette, SectionLa
 import { PhoneSearch, ListRow, Thumb, Initial, Switch, SmallButton, Sheet, TextInput, ghs } from "@/components/mobile/AdminPhone";
 import { PhoneBannerSlide, type PhoneSlide } from "@/components/mobile/PhoneBannerSlide";
 import { GRADIENT_PRESETS, SOLID_PRESETS, type BannerConfig } from "@/components/BannerEditor";
+import MediaRotationButton from "@/components/MediaRotationButton";
 
 type Kind = "store" | "product";
 type Placement = "banner" | "homepage";
@@ -87,7 +88,7 @@ function FeaturedPreview({ title, sub, image }: { title: string; sub: string; im
 export function PhonePromotionCreate({ stores, sellers, creating, onUpload, onCreate }: {
   stores: any[]; sellers: any[]; creating: boolean;
   onUpload: (file: File) => Promise<string | null>;
-  onCreate: (payload: any, bannerConfig: BannerConfig | null) => void;
+  onCreate: (payload: any) => void;
 }) {
   const p = sellerPalette();
   const [kind, setKind] = useState<Kind>("store");
@@ -151,8 +152,9 @@ export function PhonePromotionCreate({ stores, sellers, creating, onUpload, onCr
       ctaUrl: kind === "store" ? `/sellers/${store?.primarySellerId || store?.sellerId || store?.id}` : `/product/${picked[0]?.id}`,
       displaySection: placement,
     };
+    if (placement === "banner") payload.bannerConfig = config;
     if (kind === "store") payload.targetId = store.id; else payload.targetIds = picked.map((x) => x.id);
-    onCreate(payload, placement === "banner" ? config : null);
+    onCreate(payload);
   };
 
   return (
@@ -240,9 +242,26 @@ export function PhonePromotionCreate({ stores, sellers, creating, onUpload, onCr
         <label style={{ display: "flex", alignItems: "center", gap: 10, height: 48, borderRadius: 12, border: `1px dashed ${p.line}`, padding: "0 14px", cursor: "pointer", fontSize: 15 }}>
           <Ico d={MI.image} /> {uploading ? "Uploading…" : image ? "Change picture" : "Upload a picture"}
           <input type="file" accept="image/*" style={{ display: "none" }} disabled={uploading}
-            onChange={async (e) => { const f = e.target.files?.[0]; if (!f) return; setUploading(true); const url = await onUpload(f); setUploading(false); if (url) setImage(url); }} />
+            onChange={async (e) => {
+              const input = e.currentTarget;
+              const file = input.files?.[0];
+              if (!file) return;
+              setUploading(true);
+              try {
+                const url = await onUpload(file);
+                if (url) setImage(url);
+              } finally {
+                setUploading(false);
+                input.value = "";
+              }
+            }} />
         </label>
-        {image && <div style={{ marginTop: 8 }}><SmallButton tone="danger" onClick={() => setImage("")}>Remove picture</SmallButton></div>}
+        {image && (
+          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, marginTop: 8 }}>
+            <SmallButton tone="danger" onClick={() => setImage("")}>Remove picture</SmallButton>
+            <MediaRotationButton value={image} onChange={setImage} disabled={uploading} />
+          </div>
+        )}
       </Field>
       {placement === "banner" && !image && (
         <Field label="Background">

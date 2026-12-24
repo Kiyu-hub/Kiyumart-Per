@@ -9,6 +9,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Upload, Link as LinkIcon, Loader2, X, Image, Video, CheckCircle, FolderOpen, Check } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import CleanVideoPlayer from "@/components/CleanVideoPlayer";
+import MediaRotationButton from "@/components/MediaRotationButton";
 
 interface MediaLibraryItem {
   id: string;
@@ -587,6 +588,10 @@ export default function MediaUploadInput({
 
       {description && !compact && (
         <p className="text-xs text-muted-foreground">{description}</p>
+      )}
+
+      {value && (
+        <MediaRotationButton value={value} onChange={onChange} disabled={disabled || isUploading} />
       )}
 
       {value && accept === "image" && !compact && (

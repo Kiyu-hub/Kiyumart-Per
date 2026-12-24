@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/select";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Loader2, Rocket, Library, Move, X as XIcon, Upload, Plus, Trash2, RotateCcw } from "lucide-react";
+import MediaRotationButton from "@/components/MediaRotationButton";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -798,6 +799,13 @@ export function BannerEditor({
                   <Library className="h-3.5 w-3.5 mr-1.5" /> Library
                 </Button>
               </div>
+              {config.background.type === "image" ? (
+                <MediaRotationButton
+                  value={config.background.value}
+                  onChange={(value) => setConfig((c) => ({ ...c, background: { type: "image", value } }))}
+                  disabled={uploading === "bg"}
+                />
+              ) : null}
               {bgLibOpen && (
                 <MediaLibraryPicker
                   onSelect={(url) => setConfig((c) => ({ ...c, background: { type: "image", value: url } }))}
@@ -1057,6 +1065,11 @@ export function BannerEditor({
                       <Library className="h-3.5 w-3.5 mr-1.5" /> Library
                     </Button>
                   </div>
+                  <MediaRotationButton
+                    value={config.overlay.imageUrl}
+                    onChange={(imageUrl) => updateOverlay({ imageUrl })}
+                    disabled={uploading === "overlay"}
+                  />
                   {overlayLibOpen && (
                     <MediaLibraryPicker
                       onSelect={(url) => updateOverlay({ imageUrl: url })}

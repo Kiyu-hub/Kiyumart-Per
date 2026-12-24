@@ -685,6 +685,11 @@ export default function SellerDetailsPage() {
             <p className="text-sm text-muted-foreground">Unified seller profile, catalog, sales, finance, and activity.</p>
           </div>
             <div className="flex items-center gap-2">
+              {store?.id ? (
+                <Button variant="outline" size="sm" onClick={() => navigate(`/sellers/${store.id}`)}>
+                  <ExternalLink className="mr-2 h-4 w-4" /> Open storefront
+                </Button>
+              ) : null}
               <Badge variant={activeDataMode === "full" ? "default" : "secondary"}>
                     {activeDataMode === "full" ? "Full Store Data" : liteQuery.data ? "Live Summary" : "Seller Shell"}
                   </Badge>

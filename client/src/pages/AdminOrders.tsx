@@ -337,6 +337,7 @@ function ViewOrderDialog({
   open: boolean; 
   onOpenChange: (open: boolean) => void; 
 }) {
+  const [, navigate] = useLocation();
   const { user } = useAuth();
   const { toast } = useToast();
   const { formatPrice } = useLanguage();
@@ -454,24 +455,6 @@ function ViewOrderDialog({
       });
     },
   });
-  const confirmReceivedMutation = useMutation({
-    mutationFn: async () => apiRequest("POST", `/api/orders/${orderId}/confirm-received`, {}),
-    onSuccess: () => {
-      toast({
-        title: "Receipt confirmed",
-        description: "The order was confirmed completed after customer verification.",
-      });
-      queryClient.invalidateQueries({ queryKey: ["/api/orders"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/orders", orderId] });
-    },
-    onError: (error: any) => {
-      toast({
-        title: "Confirmation failed",
-        description: error.message || "Could not confirm customer receipt.",
-        variant: "destructive",
-      });
-    },
-  });
 
   const completeBusOrderMutation = useMutation({
     mutationFn: async () => {
@@ -581,33 +564,40 @@ function ViewOrderDialog({
               </div>
               <div>
                 <p className="text-sm font-medium text-muted-foreground">Status</p>
-                <Select
-                  defaultValue={orderDetails.status}
-                  onValueChange={(value) => updateStatusMutation.mutate(value)}
-                  disabled={updateStatusMutation.isPending || isBusDelivery || isAgentViewer || allowedStatusOptions.length <= 1}
-                >
-                  <SelectTrigger data-testid="select-order-status">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {allowedStatusOptions.map((option) => (
-                      <SelectItem key={option} value={option}>
-                        {getStatusOptionLabel(option)}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                {isAgentViewer ? (
+                  <Badge variant="outline" className="mt-1">{getStatusOptionLabel(orderDetails.status)}</Badge>
+                ) : normalizeOrderStatusValue(orderDetails.status) === "completed" ? (
+                  <Button
+                    className="mt-2"
+                    variant="outline"
+                    onClick={() => navigate(`/orders/${encodeURIComponent(orderDetails.id)}/receipt`)}
+                  >
+                    View order receipt
+                  </Button>
+                ) : (
+                  <Select
+                    defaultValue={orderDetails.status}
+                    onValueChange={(value) => updateStatusMutation.mutate(value)}
+                    disabled={updateStatusMutation.isPending || isBusDelivery || allowedStatusOptions.length <= 1}
+                  >
+                    <SelectTrigger data-testid="select-order-status">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {allowedStatusOptions.map((option) => (
+                        <SelectItem key={option} value={option}>
+                          {getStatusOptionLabel(option)}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
                 {isBusDelivery && (
                   <p className="text-[11px] text-muted-foreground mt-1">
                     BUS lifecycle is controlled by proof submission and super admin completion.
                   </p>
                 )}
-                {isAgentViewer && (
-                  <p className="text-[11px] text-muted-foreground mt-1">
-                    Customer agents can review order progress here, but status updates are restricted to admin roles.
-                  </p>
-                )}
-                {!isAgentViewer && !isBusDelivery && allowedStatusOptions.length <= 1 && (
+                {!isAgentViewer && normalizeOrderStatusValue(orderDetails.status) !== "completed" && !isBusDelivery && allowedStatusOptions.length <= 1 && (
                   <p className="text-[11px] text-muted-foreground mt-1">
                     No direct status change is available here for the current order state.
                   </p>
@@ -696,23 +686,6 @@ function ViewOrderDialog({
                   {canArrangeExternalDelivery
                     ? "This marks the order as manually arranged with a third-party delivery service."
                     : "Visible for review here. Only admin or super admin can send the external delivery arrangement."}
-                </p>
-              </div>
-            )}
-
-            {["admin", "super_admin", "agent"].includes(String(user?.role || "")) &&
-              ["en_route", "delivered"].includes(status) && (
-              <div className="border-t pt-4">
-                <Button
-                  onClick={() => confirmReceivedMutation.mutate()}
-                  disabled={confirmReceivedMutation.isPending}
-                  data-testid="button-confirm-received-on-behalf"
-                  variant="outline"
-                >
-                  {confirmReceivedMutation.isPending ? "Confirming..." : "Confirm Receipt After Calling Customer"}
-                </Button>
-                <p className="text-[11px] text-muted-foreground mt-2">
-                  Use this only after speaking with the customer and confirming they received the parcel.
                 </p>
               </div>
             )}
@@ -991,10 +964,14 @@ export default function AdminOrders() {
   } = useQuery<ReceiptFollowUpOrder[]>({
     queryKey: ["/api/orders/receipt-follow-ups"],
     queryFn: () => fetchSameOriginJson<ReceiptFollowUpOrder[]>("/api/orders/receipt-follow-ups", { cache: "no-store" }),
-    enabled: isAuthenticated && (user?.role === "admin" || user?.role === "super_admin" || user?.role === "agent"),
+    enabled: isAuthenticated && (user?.role === "admin" || user?.role === "super_admin"),
     refetchInterval: 60_000,
   });
-  const receiptFollowUpIds = useMemo(() => new Set(receiptFollowUps.map((order) => order.id)), [receiptFollowUps]);
+  const canManageReceiptFollowUps = user?.role === "admin" || user?.role === "super_admin";
+  const receiptFollowUpIds = useMemo(
+    () => new Set(canManageReceiptFollowUps ? receiptFollowUps.map((order) => order.id) : []),
+    [canManageReceiptFollowUps, receiptFollowUps],
+  );
 
   const { data: analytics } = useQuery<{ totalRevenue?: number; platformCommissionTotal?: number; promotionRevenueTotal?: number; platformRevenueTotal?: number }>({
     queryKey: ["/api/analytics"],
@@ -1353,8 +1330,8 @@ export default function AdminOrders() {
     return (
       <Suspense fallback={null}>
         <MobileAdminOrders orders={allOrders} isLoading={isLoading} internalRiders={showInternalRiderFeatures}
-          followUpOrderIds={receiptFollowUps.map((order) => order.id)}
-          followUpLoadError={receiptFollowUpsError}
+          followUpOrderIds={canManageReceiptFollowUps ? receiptFollowUps.map((order) => order.id) : []}
+          followUpLoadError={canManageReceiptFollowUps && receiptFollowUpsError}
           revenue={Number(analytics?.platformRevenueTotal ?? analytics?.totalRevenue ?? 0)} />
       </Suspense>
     );
@@ -1536,7 +1513,7 @@ export default function AdminOrders() {
           </TabsList>
 
           <div className="mt-4">
-            {receiptFollowUpsError && (
+            {canManageReceiptFollowUps && receiptFollowUpsError && (
               <p role="alert" className="mb-3 rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-destructive">
                 Receipt follow-ups could not be loaded. Refresh the orders page to try again.
               </p>
