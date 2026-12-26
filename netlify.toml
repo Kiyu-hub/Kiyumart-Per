@@ -1,11 +1,12 @@
 [build]
   base = "."
-  command = "npm run build:frontend"
+  command = "npm run build:frontend && node scripts/copy-attached-assets.mjs"
   publish = "dist/public"
 
 [build.environment]
   NODE_VERSION = "20"
   FRONTEND_URL = "https://kiyumart.com"
+  VITE_PRESENCE_HEARTBEAT_INTERVAL_MS = "30000"
 
 # Keep code files from earlier deploys online for 14 days, so a visitor who still
 # has the previous version open never hits a missing file (no error screen, no
@@ -55,13 +56,6 @@
   status = 200
   force = true
 
-# Serve attached_assets from backend (must precede the SPA fallback below)
-[[redirects]]
-  from = "/attached_assets/*"
-  to = "https://kiyumart-api-jt2l.onrender.com/attached_assets/:splat"
-  status = 200
-  force = true
-
 # Locally-persisted upload fallback (used only when Cloudinary is unavailable).
 # NOTE: Render's disk is ephemeral, so these files do not survive a restart —
 # Cloudinary remains the durable store. This proxy keeps the fallback reachable.
@@ -71,9 +65,13 @@
   status = 200
   force = true
 
-# A code file from an older release that no longer exists must answer 404, not
-# the start page (HTML served as JavaScript hides the problem). Existing files
-# are served normally because this rule is not forced.
+# A missing static file must answer 404, not the start page (HTML served as
+# JavaScript hides the problem). Existing files are served normally.
+[[redirects]]
+  from = "/attached_assets/*"
+  to = "/404.html"
+  status = 404
+
 [[redirects]]
   from = "/assets/*"
   to = "/404.html"
@@ -107,3 +105,8 @@
   for = "/assets/*"
   [headers.values]
     Cache-Control = "public, max-age=31536000, immutable"
+
+[[headers]]
+  for = "/attached_assets/*"
+  [headers.values]
+    Cache-Control = "public, max-age=86400, stale-while-revalidate=604800"

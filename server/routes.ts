@@ -6571,7 +6571,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     });
   };
 
-  const PRODUCT_LIST_CACHE_TTL_MS = 15000;
+  const PRODUCT_LIST_CACHE_TTL_MS = 60000;
   const productListCache = new Map<string, { timestamp: number; data: any }>();
 
   const getCachedProductList = (key: string) => {
@@ -6594,16 +6594,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.get("/api/products", async (req, res) => {
     try {
-      const { sellerId, category, isActive, search, limit } = req.query;
-      const searchTerm = typeof search === "string" ? search.trim() : "";
-      const limitNum = typeof limit === "string" && parseInt(limit) > 0 ? parseInt(limit) : undefined;
+      const { sellerId, storeId, category, categoryId, isActive, search, q, limit } = req.query;
+      const searchTerm = (typeof search === "string" ? search : typeof q === "string" ? q : "").trim();
+      const requestedLimit = typeof limit === "string" ? Number.parseInt(limit, 10) : Number.NaN;
+      const limitNum = Number.isInteger(requestedLimit) && requestedLimit > 0
+        ? Math.min(requestedLimit, 100)
+        : undefined;
 
       // Get platform settings to check for single-store mode
       const platformSettings = await storage.getPlatformSettings();
 
       // In single-store mode with a primary store set, always force product scope to that exact store.
       let finalSellerId: string | undefined = sellerId as string;
-      let finalStoreId: string | undefined;
+      let finalStoreId = typeof storeId === "string" ? storeId.trim() || undefined : undefined;
       if (!platformSettings.isMultiVendor && platformSettings.primaryStoreId) {
         const primaryStore = await storage.getStore(platformSettings.primaryStoreId);
         if (primaryStore) {
@@ -6614,16 +6617,29 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       const normalizedIsActive =
         isActive === "true" ? true : isActive === "false" ? false : undefined;
+      const normalizedCategoryId = typeof categoryId === "string" ? categoryId.trim() : "";
+      const cacheKey = JSON.stringify({
+        scope: "products",
+        requestedSellerId: typeof sellerId === "string" ? sellerId : null,
+        requestedStoreId: typeof storeId === "string" ? storeId : null,
+        sellerId: finalSellerId || null,
+        storeId: finalStoreId || null,
+        category: String(category || ""),
+        categoryId: normalizedCategoryId,
+        isActive: normalizedIsActive ?? null,
+        limit: limitNum ?? null,
+        applyPublicVisibilityFilter: !sellerId,
+      });
+      const isPublicActiveRequest = normalizedIsActive === true && !sellerId;
+      res.setHeader(
+        "Cache-Control",
+        isPublicActiveRequest
+          ? "public, max-age=0, s-maxage=60, stale-while-revalidate=300"
+          : "private, no-store",
+      );
 
       // Search queries are never cached — each term is unique and caching would waste memory
       if (!searchTerm) {
-        const cacheKey = JSON.stringify({
-          scope: "products",
-          sellerId: finalSellerId || null,
-          storeId: finalStoreId || null,
-          category: String(category || ""),
-          isActive: normalizedIsActive ?? null,
-        });
         const cachedProducts = getCachedProductList(cacheKey);
         if (cachedProducts) {
           return res.json(cachedProducts);
@@ -6634,6 +6650,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         sellerId: finalSellerId,
         storeId: finalStoreId,
         category: category as string,
+        categoryId: normalizedCategoryId || undefined,
         isActive: normalizedIsActive,
         search: searchTerm || undefined,
         limit: limitNum,
@@ -6651,13 +6668,6 @@ export async function registerRoutes(app: Express): Promise<Server> {
         ? await filterPublicMarketplaceProducts(hydratedProducts)
         : hydratedProducts;
       if (!searchTerm) {
-        const cacheKey = JSON.stringify({
-          scope: "products",
-          sellerId: finalSellerId || null,
-          storeId: finalStoreId || null,
-          category: String(category || ""),
-          isActive: normalizedIsActive ?? null,
-        });
         setCachedProductList(cacheKey, responseProducts);
       }
       res.json(responseProducts);
@@ -23579,6 +23589,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const allOrders = await storage.getAllOrders();
       const canonicalActive = new Set(["searching_rider", "assigned", "rider_arrived", "picked_up", "in_transit", "en_route"]);
       const activeOrders = allOrders.filter((o: any) => canonicalActive.has(canonicalizeOrderStatus(o.status)));
+      const trackedOrders = activeOrders.filter((order: any) => order.riderId);
+      const latestTrackingTimestamps = await storage.getLatestDeliveryTimestamps(
+        trackedOrders.map((order: any) => String(order.id)),
+      );
+      const latestTimestampByOrderId = new Map(
+        latestTrackingTimestamps.map(({ orderId, timestamp }) => [orderId, timestamp]),
+      );
 
       const ordersByRider = new Map<string, any[]>();
       for (const order of activeOrders) {
@@ -23590,14 +23607,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       let staleGpsOrders = 0;
       const gpsLossThresholdMs = 2 * 60 * 1000;
-      for (const order of activeOrders) {
-        if (!order.riderId) continue;
-        const latest = await storage.getLatestDeliveryLocation(order.id);
-        if (!latest?.timestamp) {
+      for (const order of trackedOrders) {
+        const latestTimestamp = latestTimestampByOrderId.get(String(order.id));
+        if (!latestTimestamp) {
           staleGpsOrders += 1;
           continue;
         }
-        const ageMs = Date.now() - new Date(latest.timestamp).getTime();
+        const ageMs = Date.now() - new Date(latestTimestamp).getTime();
         if (ageMs > gpsLossThresholdMs) staleGpsOrders += 1;
       }
 

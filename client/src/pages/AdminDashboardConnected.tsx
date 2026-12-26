@@ -403,9 +403,9 @@ export default function AdminDashboardConnected() {
     queryKey: ["/api/analytics"],
     queryFn: fetchDashboardAnalytics,
     enabled: isAuthenticated && isAdminViewer,
-    refetchInterval: 10000,
+    refetchInterval: 60000,
     refetchOnWindowFocus: true,
-    staleTime: 0,
+    staleTime: 30000,
   });
 
   const { data: financeSummary } = useQuery<FinanceSummary>({
@@ -416,9 +416,9 @@ export default function AdminDashboardConnected() {
         cache: "no-store",
       }),
     enabled: isAuthenticated && isAdminViewer,
-    refetchInterval: 15000,
+    refetchInterval: 60000,
     refetchOnWindowFocus: true,
-    staleTime: 0,
+    staleTime: 30000,
   });
 
   const { data: sellerPayoutSummary = [] } = useQuery<SellerPayoutSummary[]>({
@@ -429,9 +429,9 @@ export default function AdminDashboardConnected() {
         cache: "no-store",
       }),
     enabled: isAuthenticated && isSuperAdmin,
-    refetchInterval: 15000,
+    refetchInterval: 60000,
     refetchOnWindowFocus: true,
-    staleTime: 0,
+    staleTime: 30000,
   });
 
   const { data: maintenanceStatus, refetch: refetchMaintenance } = useQuery<MaintenanceStatus>({
@@ -441,8 +441,8 @@ export default function AdminDashboardConnected() {
       return res.json();
     },
     enabled: isAuthenticated && isSuperAdmin,
-    refetchInterval: 15000,
-    staleTime: 0,
+    refetchInterval: 60000,
+    staleTime: 30000,
   });
 
   const [maintenanceMsg, setMaintenanceMsg] = useState("");
@@ -485,7 +485,7 @@ export default function AdminDashboardConnected() {
         cache: "no-store",
       }),
     enabled: isAuthenticated && isAdminViewer,
-    refetchInterval: 30000,
+    refetchInterval: 60000,
     staleTime: 0,
   });
 
@@ -497,9 +497,9 @@ export default function AdminDashboardConnected() {
         cache: "no-store",
       }),
     enabled: isAuthenticated && isAdminViewer,
-    refetchInterval: 10000,
+    refetchInterval: 30000,
     refetchOnWindowFocus: true,
-    staleTime: 0,
+    staleTime: 15000,
   });
 
   interface PeriodStats { orders: number; revenue: number; platformRevenue: number; deliveries: number; pickups: number; newUsers: number; }
@@ -534,9 +534,9 @@ export default function AdminDashboardConnected() {
         cache: "no-store",
       }),
     enabled: isAuthenticated && isAdminViewer,
-    refetchInterval: 10000,
+    refetchInterval: 30000,
     refetchOnWindowFocus: true,
-    staleTime: 0,
+    staleTime: 15000,
   });
 
   const { data: buyers = [] } = useQuery<User[]>({
@@ -594,8 +594,8 @@ export default function AdminDashboardConnected() {
       return Array.isArray(payload) ? payload : [];
     },
     enabled: isAuthenticated && isAdminViewer,
-    refetchInterval: 10000,
-    staleTime: 0,
+    refetchInterval: 60000,
+    staleTime: 30000,
   });
 
   const { data: pickupStations = [] } = useQuery<DeliveryZone[]>({
@@ -607,8 +607,8 @@ export default function AdminDashboardConnected() {
       return Array.isArray(payload) ? payload : [];
     },
     enabled: isAuthenticated && isAdminViewer,
-    refetchInterval: 10000,
-    staleTime: 0,
+    refetchInterval: 60000,
+    staleTime: 30000,
   });
 
   const queryClient = useQueryClient();
@@ -617,7 +617,7 @@ export default function AdminDashboardConnected() {
     queryKey: ["/api/platform-settings"],
     queryFn: () => fetchApiJson<PlatformSettingsVisibility>("/api/platform-settings"),
     enabled: isAuthenticated && isAdminViewer,
-    refetchInterval: 30000,
+    refetchInterval: 60000,
   });
   const { data: riderRiskScores = [] } = useQuery<RiderRiskScore[]>({
     queryKey: ["/api/admin/rider-risk-scores"],
@@ -628,7 +628,7 @@ export default function AdminDashboardConnected() {
       return Array.isArray(data) ? data : [];
     },
     enabled: isAuthenticated && isSuperAdmin,
-    refetchInterval: 30000,
+    refetchInterval: 60000,
   });
   const { data: etaControls } = useQuery<EtaControls>({
     queryKey: ["/api/admin/eta-controls"],
@@ -638,7 +638,7 @@ export default function AdminDashboardConnected() {
       return res.json();
     },
     enabled: isAuthenticated && isSuperAdmin,
-    refetchInterval: 30000,
+    refetchInterval: 60000,
   });
 
   const updateEtaControlsMutation = useMutation({
@@ -709,7 +709,7 @@ export default function AdminDashboardConnected() {
   const { data: pendingPayouts = [], isLoading: payoutsLoading } = useQuery<PendingPayout[]>({
     queryKey: ["/api/admin/rider-payouts/pending"],
     enabled: isAuthenticated && isSuperAdmin,
-    refetchInterval: 15000,
+    refetchInterval: 60000,
   });
 
   // Fetch riders for name lookup

@@ -15,7 +15,9 @@ export default function PromotionalAdsGrid() {
       const res = await fetch('/api/homepage/promotional?section=homepage');
       return res.json();
     },
+    staleTime: 55000,
     refetchInterval: 60000,
+    refetchIntervalInBackground: false,
   });
 
   const now = Date.now();

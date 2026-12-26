@@ -158,7 +158,8 @@ export default function AdminPromotions() {
       const res = await fetch("/api/admin/promotions");
       return res.json();
     },
-    refetchInterval: 5000,
+    refetchInterval: 30000,
+    refetchIntervalInBackground: false,
   });
 
   const { data: promotionPricing = [], refetch: refetchPricing } = useQuery<PromotionPricingRow[]>({
@@ -184,7 +185,8 @@ export default function AdminPromotions() {
       const payload = await res.json();
       return Array.isArray(payload) ? payload : [];
     },
-    refetchInterval: 5000,
+    refetchInterval: 30000,
+    refetchIntervalInBackground: false,
   });
 
   // Create promotion form state

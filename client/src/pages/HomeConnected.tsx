@@ -89,7 +89,9 @@ export default function HomeConnected() {
     queryFn: async () => fetchSameOriginJson<PlatformSettings>("/api/platform-settings"),
     refetchOnMount: true,
     refetchOnWindowFocus: true,
-    refetchInterval: 5000,
+    staleTime: 55000,
+    refetchInterval: 60000,
+    refetchIntervalInBackground: false,
   });
 
   // Defensive flags to avoid runtime errors when settings are undefined during hydration/HMR
@@ -105,7 +107,9 @@ export default function HomeConnected() {
   const { data: allPromotions = [] } = useQuery<any[]>({
     queryKey: ["/api/homepage/promotional", "homepage"],
     queryFn: async () => fetchSameOriginJson<any[]>("/api/homepage/promotional?section=homepage"),
-    refetchInterval: 5000,
+    staleTime: 55000,
+    refetchInterval: 60000,
+    refetchIntervalInBackground: false,
   });
 
   // Determine sidebar display logic based on promotion count
@@ -502,9 +506,7 @@ export default function HomeConnected() {
   }
 
   function SidebarPromotionsPlaceholder() {
-    const { data: proms = [] } = useQuery<any[]>({ queryKey: ['/api/homepage/promotional'], queryFn: async () => { const res = await fetch('/api/homepage/promotional'); return res.json(); }, refetchInterval: 5000 });
-
-    if (proms && proms.length > 0) {
+    if (allPromotions.length > 0) {
       return <div className="min-h-0"><PromotionalAd sidebar /></div>;
     }
 

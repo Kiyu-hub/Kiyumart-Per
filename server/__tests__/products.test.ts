@@ -84,6 +84,39 @@ async function run() {
     throw new Error('GET /api/products did not enforce primary store scope');
   }
 
+  const cappedListResp = await fetch(`http://localhost:${port}/api/products?isActive=true&limit=125`);
+  if (!cappedListResp.headers.get('cache-control')?.includes('s-maxage=60')) {
+    throw new Error('Public active product list did not receive shared-cache headers');
+  }
+  await cappedListResp.json();
+  if (capturedFilters.limit !== 100) {
+    throw new Error('GET /api/products did not cap explicit list limits at 100');
+  }
+
+  const smallerListResp = await fetch(`http://localhost:${port}/api/products?isActive=true&limit=50`);
+  await smallerListResp.json();
+  if (capturedFilters.limit !== 50) {
+    throw new Error('GET /api/products reused a cached list with a different limit');
+  }
+
+  const filteredListResp = await fetch(`http://localhost:${port}/api/products?isActive=true&categoryId=cat-1&q=Test&limit=25`);
+  await filteredListResp.json();
+  if (capturedFilters.categoryId !== 'cat-1' || capturedFilters.search !== 'Test' || capturedFilters.limit !== 25) {
+    throw new Error('GET /api/products did not apply categoryId, q, and limit filters');
+  }
+
+  const storeListResp = await fetch(`http://localhost:${port}/api/products?storeId=store-1&isActive=true&limit=12`);
+  await storeListResp.json();
+  if (capturedFilters.storeId !== 'store-1' || capturedFilters.limit !== 12) {
+    throw new Error('GET /api/products did not apply storeId and limit filters');
+  }
+
+  const sellerListResp = await fetch(`http://localhost:${port}/api/products?sellerId=seller-1&isActive=true`);
+  await sellerListResp.json();
+  if (sellerListResp.headers.get('cache-control') !== 'private, no-store') {
+    throw new Error('Seller-scoped product list was not marked private');
+  }
+
   // Fetch single endpoint
   const singleResp = await fetch(`http://localhost:${port}/api/products/${product.id}`);
   const singleJson = await singleResp.json();

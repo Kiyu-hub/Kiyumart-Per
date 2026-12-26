@@ -48,8 +48,10 @@ export default function AdBanner({ position, className = "", fullBleed = false, 
     retry: 2,
     refetchOnWindowFocus: true,
     refetchOnMount: true,
-    // Proactively refetch so UI reflects server-side changes (admin PATCH) within seconds
-    refetchInterval: 5000,
+    initialDataUpdatedAt: 0,
+    staleTime: 55000,
+    refetchInterval: 60000,
+    refetchIntervalInBackground: false,
   });
 
   // Ensure hooks are invoked unconditionally — we need `navigate` available even if not used

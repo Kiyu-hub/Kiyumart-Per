@@ -4,14 +4,16 @@ import { formatDistanceStrict } from 'date-fns';
 
 export default function PromotionalAd({ sidebar = false }: { sidebar?: boolean }) {
   const { data: promos = [], isLoading } = useQuery<any[]>({
-    queryKey: ['/api/homepage/promotional'],
+    queryKey: ['/api/homepage/promotional', 'homepage'],
     queryFn: async () => {
-      const res = await fetch('/api/homepage/promotional');
+      const res = await fetch('/api/homepage/promotional?section=homepage');
       if (!res.ok) return [];
       const data = await res.json();
       return Array.isArray(data) ? data : [];
     },
-    refetchInterval: 5000,
+    staleTime: 55000,
+    refetchInterval: 60000,
+    refetchIntervalInBackground: false,
   });
 
   const [now, setNow] = useState(() => new Date());

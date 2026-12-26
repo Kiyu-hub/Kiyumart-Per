@@ -34,6 +34,10 @@ services:
         # This disables Vite's development middleware; production serves dist/public.
       - key: FRONTEND_URL
         value: https://kiyumart.com
+      - key: PRESENCE_HEARTBEAT_INTERVAL_MS
+        value: "30000"
+      - key: PRESENCE_HEARTBEAT_TIMEOUT_MS
+        value: "60000"
 
       # ---- Secrets: enter in the Render dashboard. Copy from your .env, but
       #      ROTATE first — these were previously exposed in a public repo. ----

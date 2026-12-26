@@ -3,7 +3,14 @@ import { useQuery } from '@tanstack/react-query';
 import type { PlatformSettings } from '@shared/schema';
 
 export default function ProductPageAd() {
-  const { data: settings } = useQuery<PlatformSettings>({ queryKey: ["/api/platform-settings"], refetchOnMount: true, refetchOnWindowFocus: true, refetchInterval: 5000 });
+  const { data: settings } = useQuery<PlatformSettings>({
+    queryKey: ["/api/platform-settings"],
+    refetchOnMount: true,
+    refetchOnWindowFocus: true,
+    staleTime: 55000,
+    refetchInterval: 60000,
+    refetchIntervalInBackground: false,
+  });
   // Fail closed so product ads only appear after explicit platform settings enable them.
   if ((settings && settings.adsEnabled === false) || !(settings?.productPageAdEnabled ?? false)) return null;
 

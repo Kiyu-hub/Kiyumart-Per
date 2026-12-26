@@ -67,8 +67,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     staleTime: 0,
     refetchOnMount: "always",
     refetchOnWindowFocus: true,
-    refetchInterval: 15000,
-    refetchIntervalInBackground: true,
+    refetchInterval: 60000,
+    refetchIntervalInBackground: false,
   });
 
   useEffect(() => {

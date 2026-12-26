@@ -111,7 +111,9 @@ export default function MultiVendorHome() {
     queryFn: async () => {
       return fetchApiJson<any[]>("/api/homepage/promotional?section=homepage");
     },
-    refetchInterval: 5000,
+    staleTime: 55000,
+    refetchInterval: 60000,
+    refetchIntervalInBackground: false,
   });
 
   const { data: wishlist = [] } = useQuery<WishlistItem[]>({

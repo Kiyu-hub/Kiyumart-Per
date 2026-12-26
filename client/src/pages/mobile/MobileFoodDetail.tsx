@@ -115,7 +115,7 @@ export default function MobileFoodDetail() {
   const { data: related = [] } = useQuery<ProductData[]>({
     queryKey: ["/api/products", "food-related", product?.storeId, productId],
     queryFn: async () => {
-      const r = await fetch("/api/products?isActive=true");
+      const r = await fetch(`/api/products?storeId=${encodeURIComponent(String(product?.storeId || ""))}&isActive=true&limit=12`);
       if (!r.ok) return [];
       const all = await r.json();
       if (!Array.isArray(all)) return [];

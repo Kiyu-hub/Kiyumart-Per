@@ -451,7 +451,7 @@ export default function MobileProductDetails() {
   const { data: relatedProducts = [] } = useQuery<Product[]>({
     queryKey: ["/api/products", "active", "mobile-related", productId],
     queryFn: async () => {
-      const res = await fetchSameOrigin("/api/products?isActive=true");
+      const res = await fetchSameOrigin("/api/products?isActive=true&limit=24");
       if (!res.ok) return [];
       return res.json();
     },

@@ -779,7 +779,7 @@ export default function ProductDetails() {
   const { data: relatedProducts = [] } = useQuery<Product[]>({
     queryKey: ["/api/products", "active", "product-details-related", productId],
     queryFn: async () => {
-      const res = await fetchSameOrigin("/api/products?isActive=true");
+      const res = await fetchSameOrigin("/api/products?isActive=true&limit=24");
       if (!res.ok) return [];
       const data = await res.json();
       return Array.isArray(data) ? data : [];

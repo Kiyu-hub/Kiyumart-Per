@@ -336,15 +336,15 @@ export function useDashboardMenu(role: DashboardSidebarProps["role"] | string) {
     staleTime: 0,
     refetchOnMount: "always",
     refetchOnWindowFocus: true,
-    refetchInterval: 15000,
-    refetchIntervalInBackground: true,
+    refetchInterval: 60000,
+    refetchIntervalInBackground: false,
   });
 
   const { data: notificationCount = 0 } = useQuery({
     ...unreadCountQuery(currentUser?.id),
     enabled: !!currentUser?.id,
     staleTime: 0,
-    refetchInterval: 15000,
+    refetchInterval: 60000,
     refetchOnMount: "always",
     refetchOnWindowFocus: true,
   });
@@ -380,8 +380,8 @@ export function useDashboardMenu(role: DashboardSidebarProps["role"] | string) {
       return { count: sellerCount + riderCount };
     },
     enabled: normalizedRole === "admin" || normalizedRole === "super_admin",
-    refetchInterval: 30000,
-    staleTime: 15000,
+    refetchInterval: 60000,
+    staleTime: 30000,
   });
 
   const pendingApplicationsCount = applicationBadgeData?.count || 0;
@@ -397,8 +397,8 @@ export function useDashboardMenu(role: DashboardSidebarProps["role"] | string) {
       return { count: Array.isArray(queue) ? queue.length : 0 };
     },
     enabled: (normalizedRole === "admin" || normalizedRole === "super_admin") && showInternalRiderFeatures,
-    refetchInterval: 30000,
-    staleTime: 15000,
+    refetchInterval: 60000,
+    staleTime: 30000,
   });
 
   const pendingAssignmentsCount = assignmentBadgeData?.count || 0;
@@ -423,8 +423,8 @@ export function useDashboardMenu(role: DashboardSidebarProps["role"] | string) {
       return res.json();
     },
     enabled: normalizedRole === "admin" || normalizedRole === "super_admin",
-    refetchInterval: 15000,
-    staleTime: 5000,
+    refetchInterval: 60000,
+    staleTime: 30000,
     refetchOnMount: "always",
     refetchOnWindowFocus: true,
   });
@@ -442,8 +442,8 @@ export function useDashboardMenu(role: DashboardSidebarProps["role"] | string) {
       return { count: open };
     },
     enabled: normalizedRole === "admin" || normalizedRole === "super_admin",
-    refetchInterval: 30000,
-    staleTime: 20000,
+    refetchInterval: 60000,
+    staleTime: 30000,
   });
 
   const { data: suggestionsBadge } = useQuery<{ count: number }>({
@@ -456,8 +456,8 @@ export function useDashboardMenu(role: DashboardSidebarProps["role"] | string) {
       return { count: unreplied };
     },
     enabled: (normalizedRole === "admin" || normalizedRole === "super_admin") && suggestionsEnabled,
-    refetchInterval: 30000,
-    staleTime: 20000,
+    refetchInterval: 60000,
+    staleTime: 30000,
   });
 
   const reportedCasesCount = reportedCasesBadge?.count || 0;
@@ -474,8 +474,8 @@ export function useDashboardMenu(role: DashboardSidebarProps["role"] | string) {
       return { count };
     },
     enabled: normalizedRole === "admin" || normalizedRole === "super_admin",
-    refetchInterval: 30000,
-    staleTime: 15000,
+    refetchInterval: 60000,
+    staleTime: 30000,
   });
 
   const pendingPromotionsCount = promotionsBadgeData?.count || 0;

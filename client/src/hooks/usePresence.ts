@@ -21,7 +21,10 @@ interface PresenceChangeEvent {
   lastSeen: string;
 }
 
-const HEARTBEAT_INTERVAL = Number((import.meta.env as any).VITE_PRESENCE_HEARTBEAT_INTERVAL_MS || 8000);
+const HEARTBEAT_INTERVAL = Math.max(
+  30000,
+  Number((import.meta.env as any).VITE_PRESENCE_HEARTBEAT_INTERVAL_MS) || 30000,
+);
 
 export function usePresence(userId?: string) {
   const socket = useSocket();

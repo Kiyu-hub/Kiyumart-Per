@@ -33,7 +33,7 @@ export default function ProductAutocomplete({
     const id = window.setTimeout(async () => {
       setLoading(true);
       try {
-        const res = await fetch(`/api/products?sellerId=${sellerId}&q=${encodeURIComponent(query)}&isActive=true`);
+        const res = await fetch(`/api/products?sellerId=${sellerId}&q=${encodeURIComponent(query)}&isActive=true&limit=10`);
         if (!res.ok) {
           setResults([]);
           setOpen(false);

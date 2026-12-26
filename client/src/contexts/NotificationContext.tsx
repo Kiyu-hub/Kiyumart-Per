@@ -8,6 +8,10 @@ import { connectRealtime } from "@/lib/realtimeSocket";
 import { subscribeTrackingNotifications } from "@/tracking/notifications/trackingNotificationService";
 import { usageMonitor } from "@/tracking/usage/usageMonitor";
 import { ToastAction } from "@/components/ui/toast";
+
+const PRESENCE_HEARTBEAT_INTERVAL_MS = Number(
+  Math.max(30000, Number((import.meta.env as any).VITE_PRESENCE_HEARTBEAT_INTERVAL_MS) || 30000),
+);
 import { useLocation } from "wouter";
 
 interface NotificationContextType {
@@ -489,12 +493,12 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
 
     setSocket(newSocket);
 
-    // Heartbeat interval for presence tracking (8 seconds)
+    // The socket connection handles transport liveness; this heartbeat refreshes presence.
     const heartbeatInterval = setInterval(() => {
       if (newSocket.connected) {
         newSocket.emit("heartbeat");
       }
-    }, 8000);
+    }, PRESENCE_HEARTBEAT_INTERVAL_MS);
 
     return () => {
       clearInterval(heartbeatInterval);

@@ -53,8 +53,9 @@ export default function HeroCarousel() {
   // Fetch platform settings to determine store mode
   const { data: platformSettings } = useQuery<PlatformSettings>({
     queryKey: ["/api/platform-settings"],
-    refetchOnMount: "always",
-    staleTime: 0,
+    refetchOnMount: true,
+    refetchOnWindowFocus: true,
+    staleTime: 55000,
   });
 
   // Determine which store mode to filter by
@@ -70,7 +71,9 @@ export default function HeroCarousel() {
       return Array.isArray(data) ? data : [];
     },
     enabled: !!platformSettings,
-    staleTime: 0,
+    staleTime: 55000,
+    refetchInterval: 60000,
+    refetchIntervalInBackground: false,
   });
 
   const { data: bannerPromos = [] } = useQuery<any[]>({
@@ -81,8 +84,9 @@ export default function HeroCarousel() {
       const data = await res.json();
       return Array.isArray(data) ? data : [];
     },
-    staleTime: 0,
-    refetchInterval: 10_000,
+    staleTime: 55000,
+    refetchInterval: 60000,
+    refetchIntervalInBackground: false,
   });
 
   const banners = Array.isArray(bannerResponse) ? bannerResponse : [];

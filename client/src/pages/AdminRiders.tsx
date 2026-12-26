@@ -1006,8 +1006,8 @@ export default function AdminRiders() {
       return payload.map(normalizeRider);
     },
     enabled: isAuthenticated && (user?.role === "admin" || user?.role === "super_admin"),
-    refetchInterval: 5000,
-    refetchIntervalInBackground: true,
+    refetchInterval: 30000,
+    refetchIntervalInBackground: false,
     refetchOnWindowFocus: true,
     staleTime: 0,
   });
@@ -1024,7 +1024,7 @@ export default function AdminRiders() {
       return Array.isArray(payload) ? payload : [];
     },
     enabled: isAuthenticated && (user?.role === "admin" || user?.role === "super_admin"),
-    refetchInterval: 10000,
+    refetchInterval: 30000,
     refetchOnWindowFocus: true,
     staleTime: 0,
   });

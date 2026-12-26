@@ -56,8 +56,8 @@ export default function AdminNotifications() {
     staleTime: 0,
     refetchOnWindowFocus: true,
     refetchOnMount: "always",
-    refetchInterval: 15000,
-    refetchIntervalInBackground: true,
+    refetchInterval: 60000,
+    refetchIntervalInBackground: false,
   });
 
   useEffect(() => {

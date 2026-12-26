@@ -237,8 +237,8 @@ export default function AdminMessages() {
     staleTime: 0,
     refetchOnWindowFocus: true,
     refetchOnMount: "always",
-    refetchInterval: 30000,
-    refetchIntervalInBackground: true,
+    refetchInterval: 60000,
+    refetchIntervalInBackground: false,
   });
   const users = useMemo<UserData[]>(() => {
     const byId = new Map<string, UserData>();
@@ -289,8 +289,8 @@ export default function AdminMessages() {
     staleTime: 0,
     refetchOnWindowFocus: true,
     refetchOnMount: "always",
-    refetchInterval: selectedUserId ? 10000 : false,
-    refetchIntervalInBackground: true,
+    refetchInterval: selectedUserId ? 30000 : false,
+    refetchIntervalInBackground: false,
   });
 
   const sendMessageMutation = useMutation({

@@ -43,7 +43,7 @@ export default function TrackingMetricsPanel({ role, title = "Real-Time Tracking
       return res.json();
     },
     enabled: isAdminRole,
-    refetchInterval: 15000,
+    refetchInterval: 60000,
     staleTime: 10000,
   });
 

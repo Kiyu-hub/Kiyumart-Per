@@ -271,8 +271,8 @@ export default function DashboardLayout({
     staleTime: 0,
     refetchOnMount: "always",
     refetchOnWindowFocus: true,
-    refetchInterval: 15000,
-    refetchIntervalInBackground: true,
+    refetchInterval: 60000,
+    refetchIntervalInBackground: false,
   });
 
   // Normalize role variants (some tokens may use `superadmin` without underscore)

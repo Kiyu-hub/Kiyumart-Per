@@ -448,7 +448,7 @@ export default function AdminAnalytics() {
   const superAdmins = superAdminsQuery.data || [];
 
   const { data: support } = useQuery<SupportAnalytics>({ queryKey: ["/api/support/analytics"], enabled: isAuthenticated && canView, staleTime: 55_000, refetchOnWindowFocus: false, refetchIntervalInBackground: false, refetchInterval: 60_000 });
-  const { data: health } = useQuery<SystemHealth>({ queryKey: ["/api/admin/system-health"], enabled: isAuthenticated && canView, staleTime: 25_000, refetchOnWindowFocus: false, refetchIntervalInBackground: false, refetchInterval: 30_000 });
+  const { data: health } = useQuery<SystemHealth>({ queryKey: ["/api/admin/system-health"], enabled: isAuthenticated && canView, staleTime: 55_000, refetchOnWindowFocus: false, refetchIntervalInBackground: false, refetchInterval: 60_000 });
   const { data: messaging } = useQuery<MessagingStats>({ queryKey: ["/api/admin/messaging-stats"], enabled: isAuthenticated && canView, staleTime: 25_000, refetchOnWindowFocus: false, refetchIntervalInBackground: false, refetchInterval: 30_000 });
   const { data: revenueViews } = useQuery<any>({ queryKey: ["/api/admin/revenue/views/summary"], enabled: isAuthenticated && canView, staleTime: 55_000, refetchOnWindowFocus: false, refetchIntervalInBackground: false, refetchInterval: 60_000 });
   const { data: reportActivity = [], refetch: refetchReportActivity } = useQuery<ReportActivityRow[]>({

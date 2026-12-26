@@ -13,8 +13,8 @@ export const runtimeConfig = {
     autoDispatchMinutes: parseNumber(process.env.AUTO_DISPATCH_MINUTES, 60),
   },
   presence: {
-    heartbeatIntervalMs: parseNumber(process.env.PRESENCE_HEARTBEAT_INTERVAL_MS, 8000),
-    heartbeatTimeoutMs: parseNumber(process.env.PRESENCE_HEARTBEAT_TIMEOUT_MS, 15000),
+    heartbeatIntervalMs: Math.max(30000, parseNumber(process.env.PRESENCE_HEARTBEAT_INTERVAL_MS, 30000)),
+    heartbeatTimeoutMs: Math.max(60000, parseNumber(process.env.PRESENCE_HEARTBEAT_TIMEOUT_MS, 60000)),
     awayThresholdMs: parseNumber(process.env.PRESENCE_AWAY_THRESHOLD_MS, 60000),
     cleanupIntervalMs: parseNumber(process.env.PRESENCE_CLEANUP_INTERVAL_MS, 5000),
   },

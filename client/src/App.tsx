@@ -470,8 +470,10 @@ function MaintenanceGuard({ children }: { children: React.ReactNode }) {
       if (!res.ok) return { isMaintenanceMode: false, isAutoMaintenance: false, maintenanceMessage: null, maintenanceScheduledEnd: null };
       return res.json();
     },
-    refetchInterval: 10000,
-    staleTime: 8000,
+    refetchInterval: 60000,
+    staleTime: 30000,
+    refetchOnWindowFocus: true,
+    refetchIntervalInBackground: false,
     retry: false,
   });
 

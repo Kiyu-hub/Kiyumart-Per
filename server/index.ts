@@ -1298,7 +1298,10 @@ app.use(cookieParser());
   });
 
   // Serve static files from attached_assets directory
-  app.use("/attached_assets", express.static(path.resolve(import.meta.dirname, "..", "attached_assets")));
+  app.use(
+    "/attached_assets",
+    express.static(path.resolve(import.meta.dirname, "..", "attached_assets"), { maxAge: "1d" }),
+  );
   // Serve local fallback uploads used when external media provider is unavailable.
   app.use("/uploads", express.static(path.resolve(process.cwd(), "uploads")));
 

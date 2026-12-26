@@ -532,7 +532,7 @@ export interface IStorage {
   // Product operations
   createProduct(product: InsertProduct & { sellerId: string }): Promise<Product>;
   getProduct(id: string): Promise<Product | undefined>;
-  getProducts(filters?: { sellerId?: string; storeId?: string; category?: string; isActive?: boolean; search?: string; limit?: number }): Promise<Product[]>;
+  getProducts(filters?: { sellerId?: string; storeId?: string; category?: string; categoryId?: string; isActive?: boolean; search?: string; limit?: number }): Promise<Product[]>;
   updateProduct(id: string, data: Partial<Product>): Promise<Product | undefined>;
   deleteProduct(id: string): Promise<boolean>;
   
@@ -678,6 +678,7 @@ export interface IStorage {
   // Delivery Tracking operations
   createDeliveryTracking(data: InsertDeliveryTracking): Promise<DeliveryTracking>;
   getLatestDeliveryLocation(orderId: string): Promise<DeliveryTracking | undefined>;
+  getLatestDeliveryTimestamps(orderIds: string[]): Promise<Array<{ orderId: string; timestamp: Date | null }>>;
   getLatestRiderLocation(riderId: string): Promise<DeliveryTracking | undefined>;
   getDeliveryTrackingHistory(orderId: string): Promise<DeliveryTracking[]>;
   
@@ -1323,7 +1324,7 @@ export class DbStorage implements IStorage {
     return product;
   }
 
-  async getProducts(filters?: { sellerId?: string; storeId?: string; category?: string; isActive?: boolean; search?: string; limit?: number }): Promise<Product[]> {
+  async getProducts(filters?: { sellerId?: string; storeId?: string; category?: string; categoryId?: string; isActive?: boolean; search?: string; limit?: number }): Promise<Product[]> {
     const conditions = [];
 
     if (filters?.sellerId) {
@@ -1334,6 +1335,9 @@ export class DbStorage implements IStorage {
     }
     if (filters?.category) {
       conditions.push(eq(products.category, filters.category));
+    }
+    if (filters?.categoryId) {
+      conditions.push(eq(products.categoryId, filters.categoryId));
     }
     if (filters?.isActive !== undefined) {
       conditions.push(eq(products.isActive, filters.isActive));
@@ -5147,6 +5151,20 @@ export class DbStorage implements IStorage {
       .orderBy(desc(deliveryTracking.timestamp))
       .limit(1);
     return result[0];
+  }
+
+  async getLatestDeliveryTimestamps(orderIds: string[]): Promise<Array<{ orderId: string; timestamp: Date | null }>> {
+    const uniqueOrderIds = Array.from(new Set(orderIds.filter(Boolean)));
+    if (uniqueOrderIds.length === 0) return [];
+
+    return db
+      .select({
+        orderId: deliveryTracking.orderId,
+        timestamp: sql<Date | null>`max(${deliveryTracking.timestamp})`,
+      })
+      .from(deliveryTracking)
+      .where(inArray(deliveryTracking.orderId, uniqueOrderIds))
+      .groupBy(deliveryTracking.orderId);
   }
 
   async getLatestRiderLocation(riderId: string): Promise<DeliveryTracking | undefined> {
