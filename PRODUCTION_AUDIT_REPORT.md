@@ -93,7 +93,7 @@ if (origin === 'https://kiyumart.netlify.app' ||
 **File**: `.env` (committed to repo)  
 **Issue**: Database password is visible in version control
 ```env
-DATABASE_URL=postgresql://postgres.qovtekcukmfowlsuoeze:Smartprince%40399@...
+DATABASE_URL=postgresql://<username>:<password>@<host>:<port>/<database>
 ```
 **Impact**: Any repo access exposes database credentials  
 **Fix**:
