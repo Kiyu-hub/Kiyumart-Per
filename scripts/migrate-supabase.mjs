@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { Client } from "pg";
@@ -164,12 +164,46 @@ try {
     `--file=${dumpPath}`,
   ], source);
 
+  const childEnv = {
+    ...process.env,
+    PGHOST: target.host,
+    PGPORT: String(target.port),
+    PGUSER: target.username,
+    PGPASSWORD: target.password,
+    PGDATABASE: target.database,
+    PGSSLMODE: target.isLocal ? "disable" : "require",
+  };
+  delete childEnv.DATABASE_URL;
+  delete childEnv.SOURCE_DATABASE_URL;
+  delete childEnv.TARGET_DATABASE_URL;
+
+  const listResult = spawnSync("pg_restore", ["--list", dumpPath], {
+    encoding: "utf8",
+    env: childEnv,
+  });
+  if (listResult.error) {
+    throw new Error(`pg_restore could not start: ${listResult.error.message}`);
+  }
+  if (listResult.status !== 0) {
+    throw new Error(`pg_restore --list failed with exit code ${listResult.status ?? "unknown"}.`);
+  }
+
+  const restoreList = listResult.stdout
+    .split(/\r?\n/)
+    .filter((line) => !/^\d+;\s+\d+\s+\d+\s+SCHEMA\s+-\s+public(?:\s|$)/.test(line));
+  if (restoreList.length === listResult.stdout.split(/\r?\n/).length) {
+    throw new Error("The dump did not contain the expected public schema entry; refusing to restore.");
+  }
+  const restoreListPath = path.join(temporaryDirectory, "restore.list");
+  writeFileSync(restoreListPath, restoreList.join("\n"), { mode: 0o600 });
+
   console.log("Restoring into the empty target in a single transaction...");
   runPostgresTool("pg_restore", [
     "--exit-on-error",
     "--single-transaction",
     "--no-owner",
     "--no-privileges",
+    `--use-list=${restoreListPath}`,
     `--dbname=${target.database}`,
     dumpPath,
   ], target);
