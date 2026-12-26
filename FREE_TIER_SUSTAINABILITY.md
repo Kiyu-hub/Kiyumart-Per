@@ -1,7 +1,36 @@
 # Free Tier Sustainability Plan (Supabase + Cloudinary)
 
-**Last Updated**: March 31, 2026  
-**Status**: ✅ Setup for long-term free tier usage
+**Last Updated**: December 26, 2026
+**Status**: ❌ Supabase Free plan egress exceeded; service restricted
+
+## Verified Supabase Usage Snapshot (December 26, 2026)
+
+The live organization usage dashboard reports a billing period of December 6, 2026
+through January 6, 2027:
+
+| Metric | Observed | Free allowance |
+|--------|----------|----------------|
+| Uncached egress | 19.07 GB (14.07 GB over) | 5 GB |
+| Cached egress | 0 GB | 5 GB |
+| Database size | 36.09 MB | 500 MB |
+| Supabase Storage | 0 GB | 1 GB |
+| Monthly active users | 0 | 50,000 |
+| Log ingestion | 0.106 GB | 1 GB |
+
+Supabase marks the organization as restricted for **Egress Exceeded**; projects
+respond with HTTP 402. The usage page defines egress as outgoing traffic across
+Database, Storage, Realtime, Auth, API, Edge Functions, Pooler, and Log Drains,
+so the organization-level total alone does not identify which service sent the
+bytes. This app connects to PostgreSQL through `DATABASE_URL` and does not use
+Supabase Storage; repeated, broad database reads are the strongest code-level
+suspect, not a confirmed per-service attribution.
+
+The project overview also reports **no scheduled backups**. Take and verify an
+independent database export before any migration or destructive action.
+
+The projections and risk estimates below are historical planning notes, not
+current measurements. Do not use them as evidence that the project is within
+free-tier limits.
 
 ---
 
@@ -138,7 +167,7 @@ Estimate: $0/month (within free tier)
 - [ ] **Quarterly**: Compress/optimize stored images
 
 ### Monitoring Links
-- **Supabase Dashboard**: https://app.supabase.com/project/qovtekcukmfowlsuoeze/settings/billings
+- **Supabase Usage Dashboard**: https://supabase.com/dashboard/org/qvuktjnbnijcdcorfbjl/usage
 - **Cloudinary Dashboard**: https://cloudinary.com/console
 - **Usage Logs**: Supabase Edge Functions → Usage Stats
 
