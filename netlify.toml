@@ -43,7 +43,7 @@
 # Redirect API calls to your backend server
 [[redirects]]
   from = "/api/*"
-  to = "https://kiyumart-api-jt2l.onrender.com/api/:splat"
+  to = "https://kiyumart-per-p0uk.onrender.com/api/:splat"
   status = 200
   force = true
 
@@ -52,7 +52,7 @@
 # Netlify's 26-second proxy limit (server pingInterval is 15s).
 [[redirects]]
   from = "/socket.io/*"
-  to = "https://kiyumart-api-jt2l.onrender.com/socket.io/:splat"
+  to = "https://kiyumart-per-p0uk.onrender.com/socket.io/:splat"
   status = 200
   force = true
 
@@ -61,7 +61,7 @@
 # Cloudinary remains the durable store. This proxy keeps the fallback reachable.
 [[redirects]]
   from = "/uploads/*"
-  to = "https://kiyumart-api-jt2l.onrender.com/uploads/:splat"
+  to = "https://kiyumart-per-p0uk.onrender.com/uploads/:splat"
   status = 200
   force = true
 
