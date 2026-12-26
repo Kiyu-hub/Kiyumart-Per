@@ -111,7 +111,7 @@ export default function SellerDashboard() {
       return Array.isArray(data) ? data : [];
     },
     enabled: !!user?.id && user?.role === "seller" && user?.isApproved === true,
-    refetchInterval: 10000,
+    refetchInterval: 30000,
     refetchOnWindowFocus: true,
     staleTime: 0,
   });

@@ -23,7 +23,8 @@
     "test:finance": "scripts\\run-tsx-safe.cmd scripts/verify-platform-earnings.ts",
     "seed:dev": "scripts\\run-tsx-safe.cmd scripts/seed-dev-data.ts",
     "wipe:dev": "scripts\\run-tsx-safe.cmd scripts/wipe-dev-data.ts",
-    "lint:hooks": "eslint --no-eslintrc -c .eslintrc.hooks.json --ext .ts,.tsx --no-inline-config client/src",
+    "lint:hooks": "node scripts/lint-hooks.mjs",
+    "db:migrate-supabase": "node scripts/migrate-supabase.mjs",
     "test:server": "node scripts/run-tsx-test-suite-safe.mjs",
     "typecheck:node": "node scripts/typecheck-safe.mjs"
   },

@@ -487,7 +487,7 @@ function SellerDashboardContent() {
       return data && typeof data === "object" ? data : {};
     },
     enabled: isAuthenticated && user?.role === "seller",
-    refetchInterval: 10000,
+    refetchInterval: 60000,
     refetchOnWindowFocus: true,
     refetchOnMount: "always",
     staleTime: 0,
@@ -500,7 +500,7 @@ function SellerDashboardContent() {
       return fetchApiJson<Product[]>(`/api/products?sellerId=${encodeURIComponent(user.id)}`);
     },
     enabled: isAuthenticated && user?.role === "seller" && !!user?.id,
-    refetchInterval: 10000,
+    refetchInterval: 60000,
     refetchOnWindowFocus: true,
     refetchOnMount: "always",
     staleTime: 0,
@@ -561,7 +561,7 @@ function SellerDashboardContent() {
       };
     },
     enabled: isAuthenticated && user?.role === "seller",
-    refetchInterval: 8000,
+    refetchInterval: 30000,
     refetchOnWindowFocus: true,
     refetchOnMount: "always",
     staleTime: 0,

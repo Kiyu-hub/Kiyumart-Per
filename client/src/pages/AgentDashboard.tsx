@@ -112,13 +112,13 @@ export default function AgentDashboard() {
       return r.json();
     },
     enabled: isAuthenticated && user?.role === "agent",
-    refetchInterval: 5000,
+    refetchInterval: 30000,
   });
 
   const { data: supportAnalytics } = useQuery<SupportAnalytics>({
     queryKey: ["/api/support/analytics"],
     enabled: isAuthenticated && user?.role === "agent",
-    refetchInterval: 15000,
+    refetchInterval: 60000,
   });
 
   const {

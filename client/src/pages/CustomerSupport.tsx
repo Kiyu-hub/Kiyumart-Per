@@ -292,7 +292,7 @@ export default function CustomerSupport() {
       return res.json();
     },
     enabled: isAuthenticated,
-    refetchInterval: 5000,
+    refetchInterval: 30000,
   });
 
   const { data: messages = [], isLoading: messagesLoading } = useQuery<Message[]>({
@@ -303,7 +303,7 @@ export default function CustomerSupport() {
       return res.json();
     },
     enabled: !!selectedConversation,
-    refetchInterval: selectedConversation ? 3000 : false,
+    refetchInterval: selectedConversation ? 10000 : false,
   });
 
   const { data: supportStaff = [] } = useQuery<SupportStaffUser[]>({

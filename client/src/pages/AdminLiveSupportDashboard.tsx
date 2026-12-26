@@ -151,7 +151,7 @@ export default function AdminLiveSupportDashboard() {
   // Fetch messaging stats
   const { data: messagingStats, refetch: refetchMessagingStats } = useQuery<MessagingStats>({
     queryKey: ['/api/admin/messaging-stats'],
-    refetchInterval: 15000,
+    refetchInterval: 60000,
   });
 
   // Fetch conversation details when selected
@@ -167,7 +167,7 @@ export default function AdminLiveSupportDashboard() {
       return res.json();
     },
     enabled: !!selectedConversation,
-    refetchInterval: 5000,
+    refetchInterval: 15000,
   });
 
   // Send message mutation

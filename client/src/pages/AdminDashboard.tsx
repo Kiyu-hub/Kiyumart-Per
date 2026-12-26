@@ -299,7 +299,7 @@ export default function AdminDashboard() {
       return res.json();
     },
     enabled: isAuthenticated && (normalizedRole === "admin" || normalizedRole === "super_admin"),
-    refetchInterval: 10000,
+    refetchInterval: 60000,
     refetchOnWindowFocus: true,
     staleTime: 0,
   });
@@ -309,7 +309,7 @@ export default function AdminDashboard() {
     queryFn: async () =>
       fetchApiJson<Order[]>("/api/orders?context=admin&includeItems=false"),
     enabled: isAuthenticated && (normalizedRole === "admin" || normalizedRole === "super_admin"),
-    refetchInterval: 10000,
+    refetchInterval: 60000,
     refetchOnWindowFocus: true,
     staleTime: 0,
   });
@@ -323,8 +323,7 @@ export default function AdminDashboard() {
       return Array.isArray(payload) ? payload : [];
     },
     enabled: isAuthenticated && (normalizedRole === "admin" || normalizedRole === "super_admin"),
-    staleTime: 0,
-    refetchInterval: 10000,
+    staleTime: 5 * 60 * 1000,
   });
 
   const { data: pickupStations = [] } = useQuery<DeliveryZone[]>({
@@ -336,8 +335,7 @@ export default function AdminDashboard() {
       return Array.isArray(payload) ? payload : [];
     },
     enabled: isAuthenticated && (normalizedRole === "admin" || normalizedRole === "super_admin"),
-    staleTime: 0,
-    refetchInterval: 10000,
+    staleTime: 5 * 60 * 1000,
   });
 
   if (authLoading || !isAuthenticated || (normalizedRole !== "admin" && normalizedRole !== "super_admin")) {

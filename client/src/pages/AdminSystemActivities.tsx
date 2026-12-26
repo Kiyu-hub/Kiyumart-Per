@@ -148,8 +148,8 @@ export default function AdminSystemActivities() {
     enabled: isAuthenticated && (normalizedRole === "admin" || normalizedRole === "super_admin"),
     refetchOnMount: "always",
     refetchOnWindowFocus: true,
-    refetchInterval: 15000,
-    staleTime: 5000,
+    refetchInterval: 60000,
+    staleTime: 55000,
   });
 
   const autoFixStatusQuery = useQuery<AutoFixStatus>({
@@ -175,8 +175,8 @@ export default function AdminSystemActivities() {
     enabled: isAuthenticated && (normalizedRole === "admin" || normalizedRole === "super_admin"),
     refetchOnMount: "always",
     refetchOnWindowFocus: true,
-    refetchInterval: 15000,
-    staleTime: 5000,
+    refetchInterval: 60000,
+    staleTime: 55000,
   });
 
   const resolveMutation = useMutation({

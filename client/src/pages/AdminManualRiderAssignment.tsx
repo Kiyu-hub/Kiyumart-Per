@@ -537,7 +537,7 @@ export default function AdminManualRiderAssignment() {
       })) as Order[];
     },
     enabled: isAuthenticated && isAdminViewer,
-    refetchInterval: 10000,
+    refetchInterval: 30000,
     staleTime: 0,
   });
 
@@ -550,7 +550,7 @@ export default function AdminManualRiderAssignment() {
       return res.json();
     },
     enabled: isAuthenticated && isAdminViewer,
-    refetchInterval: 15000,
+    refetchInterval: 30000,
     staleTime: 0,
   });
 
@@ -568,7 +568,7 @@ export default function AdminManualRiderAssignment() {
       return Array.isArray(payload) ? payload : [];
     },
     enabled: isAuthenticated && isAdminViewer,
-    refetchInterval: 5000,
+    refetchInterval: 15000,
     staleTime: 0,
   });
 

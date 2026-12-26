@@ -81,7 +81,7 @@ export default function AgentTickets() {
       return res.json();
     },
     enabled: isAuthenticated && user?.role === "agent",
-    refetchInterval: 5000,
+    refetchInterval: 30000,
   });
 
   useEffect(() => {
@@ -102,7 +102,7 @@ export default function AgentTickets() {
       return res.json();
     },
     enabled: !!selectedId,
-    refetchInterval: selectedId ? 3000 : false,
+    refetchInterval: selectedId ? 10000 : false,
   });
 
   useEffect(() => {

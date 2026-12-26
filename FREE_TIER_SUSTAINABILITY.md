@@ -32,9 +32,72 @@ The projections and risk estimates below are historical planning notes, not
 current measurements. Do not use them as evidence that the project is within
 free-tier limits.
 
+## Preparing the New Supabase Database
+
+The repository includes a guarded PostgreSQL migration helper:
+
+1. Install PostgreSQL client tools (`pg_dump` and `pg_restore`) on the migration
+   machine.
+2. Put `SOURCE_DATABASE_URL` and `TARGET_DATABASE_URL` in the ignored local
+   `.env` file. Use SSL-enabled Supabase **Session Pooler** connection strings;
+   never commit or paste them into chat.
+3. Run `npm run db:migrate-supabase` for a read-only connectivity and schema
+   preflight.
+4. After confirming the target is the new project and has no public tables, run
+   `npm run db:migrate-supabase -- --restore`. The helper copies only the
+   application `public` schema, writes a temporary local dump, restores in one
+   transaction without dropping destination tables, and compares table names
+   and row counts.
+5. Validate application login, checkout, order status, seller/rider workflows,
+   and background jobs against the target before changing Render's
+   `DATABASE_URL`. Switching production traffic is a separate manual step.
+
+This does not migrate Supabase Auth users, Storage buckets, project settings, or
+secrets. KiyuMart stores application accounts in its own PostgreSQL schema and
+uses Cloudinary for media, but verify any other project-level dependencies
+before retiring the old project. The old database currently has no scheduled
+backup and its organization is egress-restricted, so a source connection/export
+must be available before a migration can run. The local workspace currently
+has no `.env` or source/target credentials; no database was contacted or
+changed by preparing this helper.
+
+## Render Production and Failover
+
+Creating another Render account does not move the service, database, domain, or
+environment variables. Deploy a separate web service from the same repository
+and configure its secrets independently. A new Render service still needs a
+reachable `DATABASE_URL`; it will not fix a restricted Supabase database.
+
+The app starts payout, promotion, order-cancellation, and reminder workers in
+every server process. Do not keep both Render services serving production
+traffic at the same time: duplicate workers can process the same work. Use a
+manual failover: first confirm the standby service is healthy, stop or disable
+the primary service, then switch the Netlify `/api/*`, `/socket.io/*`, and
+`/uploads/*` proxy targets in `netlify.toml` to the standby URL and deploy
+Netlify. Update the Paystack webhook URL to the active service too. Switch back
+the same way after the original service is healthy. This is not automatic
+failover; without a shared router/health-based proxy, changing providers
+requires a deploy and can cause brief downtime.
+
+Keep `PAYSTACK_SECRET_KEY` only in the server's secret environment settings
+(never as a `VITE_` variable, in source control, or in logs). It is normal for
+the public `PAYSTACK_PUBLIC_KEY` to be delivered to checkout clients. The
+server can copy the secret into `platform_settings`; set a strong
+`SETTINGS_ENCRYPTION_KEY` before saving credentials so database copies are
+encrypted. Keep that key stable on all services using the same database.
+Encryption does not retroactively protect secrets already stored in plaintext;
+re-save them after enabling encryption, and rotate any key that was ever
+committed, logged, or otherwise exposed.
+
 ---
 
-## 🎯 Free Tier Limits & Current Usage
+## Historical Free-Tier Planning Assumptions (Unverified)
+
+The estimates, service limits, status notes, checklists, and savings figures in
+the remaining historical sections below were not captured from provider usage
+dashboards. They are not current measurements and must not be used to predict
+costs or claim that another service is within limits. The verified Supabase
+snapshot and migration guidance above take precedence.
 
 ### Supabase (PostgreSQL)
 | Limit | Amount | Risk Level | Mitigation |
@@ -54,7 +117,7 @@ free-tier limits.
 | Delivery URLs | Unlimited | 🟢 N/A | Unlimited via CDN |
 | API requests | 5K/month | 🟡 Medium | Cache config, batch operations |
 
-### Current Risk Status
+### Previous code-risk notes (not current usage data)
 ```
 ⚠️ CRITICAL: 4K Enhancement enabled (250+ transformations/upload)
 ⚠️ CRITICAL: No Cloudinary config caching (API call per upload)
@@ -106,26 +169,26 @@ eager: [{ width: 3840, height: 2160, ... }] // 1 transformation per image
 - **Savings**: Prevents 500MB+ video uploads
 
 ### 5. Query Result Caching
-**Status**: ✅ IMPLEMENTED
+**Status**: Some caching exists; earlier savings claim was not measured
 ```typescript
 // Caching strategy applied to:
-- getAllOrders() → 5 min cache (44 calls → 1 DB hit)
-- getProducts() → 15 sec cache (responsive + efficient)
+- getAllOrders() → 5 min cache
+- getOrdersByUser() → 30 sec cache, invalidated on order writes
+- getProducts() → 60 sec cache for non-search filters, invalidated on product writes
 - getPlatformSettings() → 1 hour cache (static config)
 - getDeliveryZones() → 30 min cache
 ```
 
 ### 6. Pagination by Default
-**Status**: ✅ ENFORCED
-- Max results: Limited to prevent database bloat
-- Default limit: 50 items
-- Offset-based pagination for APIs
+**Status**: Not enforced globally
+- Some endpoints have bounded result counts; others still return full lists.
+- Do not assume every list endpoint is paginated.
 
 ---
 
-## 📊 Monthly Cost Projection
+## Historical Monthly Cost Projection (Superseded; Not Measured)
 
-### Supabase (Expected)
+### Supabase (Old, unmeasured estimate)
 ```
 Database: Free ($0)
 API Calls: 18,000/50,000 = 36% utilization ✅
@@ -134,7 +197,7 @@ Connections: Peak 2/5 = 40% utilization ✅
 Estimate: $0/month (within free tier)
 ```
 
-### Cloudinary (Expected)
+### Cloudinary (Old, unmeasured estimate)
 ```
 Uploads: 400 files × 1.2 MB = 480 MB / 25 GB = 1.9% ✅
 Transformations: 0 (4K disabled) / 50 GB = 0% ✅
@@ -142,11 +205,11 @@ Bandwidth: 480 MB / 25 GB = 1.9% ✅
 Estimate: $0/month (within free tier)
 ```
 
-### **Total Projected Cost: $0/month** ✅
+### **Old total projection: $0/month (invalidated by the measured overage)**
 
 ---
 
-## 🚨 Triggers for Upgrade (When to Worry)
+## Historical Monitoring Thresholds (Verify Against Your Plan)
 
 | Metric | Threshold | Action |
 |--------|-----------|--------|
@@ -173,9 +236,9 @@ Estimate: $0/month (within free tier)
 
 ---
 
-## 🛡️ Production Safety Rules
+## General Operational Reminders (Not Usage Guarantees)
 
-### NEVER (Will cause charges)
+### Avoid (general guidance; not a provider billing guarantee)
 ```
 ❌ Enable eager transformations on all images
 ❌ Upload videos without size/duration limits
@@ -185,34 +248,34 @@ Estimate: $0/month (within free tier)
 ❌ Enable 4K enhancement by default
 ```
 
-### ALWAYS DO
+### Prefer
 ```
 ✅ Compress images before uploading
-✅ Cache Cloudinary configuration (1 hour TTL)
-✅ Use connection pooling (max 5 concurrent)
-✅ Paginate all list API responses (limit 50)
+✅ Cache repeated provider configuration reads where appropriate
+✅ Set DB pool size based on plan limits and total running instances
+✅ Paginate large list responses where the UI supports it
 ✅ Archive old records monthly
 ✅ Monitor free tier usage weekly
 ```
 
 ---
 
-## 📝 Deployment Checklist
+## Previous Deployment Checklist (Not a Current Verification)
 
 - [x] Cloudinary config caching implemented
 - [x] 4K enhancement disabled
 - [x] Image compression on upload
 - [x] Video upload limits (25 MB, 30 sec)
 - [x] Query result caching (5 levels)
-- [x] Pagination enforced
-- [x] Connection pooling configured (10s timeout)
+- [x] Connection pooling configured (historical state; recheck after migration)
+- [ ] Pagination enforced across all list endpoints
 - [x] Rate limiting enabled
 - [x] Environment variables secured (.env)
 - [x] Monitoring scripts ready
 
 ---
 
-## 🚀 Long-Term Strategy
+## Previous Long-Term Strategy (Reassess for the New Account)
 
 ### Year 1 (Free Tier)
 - Keep everything within free tier limits
@@ -234,15 +297,17 @@ Estimate: $0/month (within free tier)
 
 ## 📞 Support & Issues
 
-If you exceed free tier limits:
+If a project is restricted:
 
-1. **Supabase Support**: supabase.com/support
-2. **Cloudinary Support**: support.cloudinary.com
-3. **Check**: Have you accidentally enabled transformations? (was 4K enhancement running?)
-4. **Action**: Upgrade to Pro or request trial extension
+1. Use the provider usage dashboard to identify the exceeded metric.
+2. For the current Supabase project, uncached egress exceeded its allowance;
+   the dashboard says restrictions lift after the billing cycle resets unless
+   the plan changes.
+3. Export and verify a backup before migrating or deleting the project.
+4. Do not assume other providers are within limits without their usage metrics.
 
 ---
 
-**Status**: ✅ All fixes implemented and tested
-**Expected Cost**: $0/month indefinitely (within free tiers)
-**Safety Level**: HIGH - Multiple safeguards in place
+**Current status**: Supabase egress is over allowance and the organization is
+restricted. Usage for Render, Netlify, Cloudinary, Paystack, email, and calling
+providers has not been verified from their dashboards.

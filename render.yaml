@@ -91,6 +91,7 @@ services:
         sync: false
       - key: ADMIN_PASSWORD
         sync: false
-      # Optional — leave unset to run in plaintext-fallback mode (current behaviour).
+      # Required in production to encrypt sensitive platform settings at rest.
+      # Keep the same value on every service sharing this database.
       - key: SETTINGS_ENCRYPTION_KEY
         sync: false

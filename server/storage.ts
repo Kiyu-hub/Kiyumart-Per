@@ -787,7 +787,8 @@ export class DbStorage implements IStorage {
   private buyerOrderResolutionInFlight = new Map<string, Promise<number>>();
   private readonly CACHE_TTL = {
     getAllOrders: 5 * 60 * 1000,      // 5 minutes
-    getProducts: 15 * 1000,            // 15 seconds
+    getOrdersByUser: 30 * 1000,       // 30 seconds
+    getProducts: 60 * 1000,            // 1 minute
     getProduct: 60 * 1000,             // 1 minute
     getProductVariants: 60 * 1000,     // 1 minute
     getProductReviews: 30 * 1000,      // 30 seconds
@@ -1142,6 +1143,7 @@ export class DbStorage implements IStorage {
 
   private invalidateOrderCache(): void {
     this.invalidateCache("getAllOrders");
+    this.invalidateCache("getOrdersByUser:");
   }
 
   private invalidateProductInventoryCaches(productIds: Iterable<string>): void {
@@ -1325,6 +1327,21 @@ export class DbStorage implements IStorage {
   }
 
   async getProducts(filters?: { sellerId?: string; storeId?: string; category?: string; categoryId?: string; isActive?: boolean; search?: string; limit?: number }): Promise<Product[]> {
+    const cacheKey = `getProducts:${JSON.stringify({
+      sellerId: filters?.sellerId ?? null,
+      storeId: filters?.storeId ?? null,
+      category: filters?.category ?? null,
+      categoryId: filters?.categoryId ?? null,
+      isActive: filters?.isActive ?? null,
+      search: filters?.search?.trim() || null,
+      limit: filters?.limit ?? null,
+    })}`;
+    const cacheable = !filters?.search?.trim();
+    if (cacheable) {
+      const cached = this.getCachedResult(cacheKey, this.CACHE_TTL.getProducts);
+      if (cached) return cached;
+    }
+
     const conditions = [];
 
     if (filters?.sellerId) {
@@ -1351,6 +1368,7 @@ export class DbStorage implements IStorage {
     const orderedQuery = filteredQuery.orderBy(desc(products.createdAt));
     const rows = filters?.limit ? await orderedQuery.limit(filters.limit) : await orderedQuery;
 
+    if (cacheable) this.setCachedResult(cacheKey, rows);
     return rows;
   }
 
@@ -1600,13 +1618,20 @@ export class DbStorage implements IStorage {
   }
 
   async getOrdersByUser(userId: string, role: "buyer" | "seller" | "rider"): Promise<Order[]> {
+    const cacheKey = `getOrdersByUser:${role}:${userId}`;
+    const cached = this.getCachedResult(cacheKey, this.CACHE_TTL.getOrdersByUser);
+    if (cached) return cached;
+
+    let result: Order[];
     if (role === "buyer") {
-      return db.select().from(orders).where(eq(orders.buyerId, userId)).orderBy(desc(orders.createdAt));
+      result = await db.select().from(orders).where(eq(orders.buyerId, userId)).orderBy(desc(orders.createdAt));
     } else if (role === "seller") {
-      return db.select().from(orders).where(eq(orders.sellerId, userId)).orderBy(desc(orders.createdAt));
+      result = await db.select().from(orders).where(eq(orders.sellerId, userId)).orderBy(desc(orders.createdAt));
     } else {
-      return db.select().from(orders).where(eq(orders.riderId, userId as any)).orderBy(desc(orders.createdAt));
+      result = await db.select().from(orders).where(eq(orders.riderId, userId as any)).orderBy(desc(orders.createdAt));
     }
+    this.setCachedResult(cacheKey, result);
+    return result;
   }
 
   async getOrderItems(orderId: string): Promise<Array<{

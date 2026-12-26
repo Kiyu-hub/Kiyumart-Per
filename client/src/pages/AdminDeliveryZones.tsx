@@ -147,8 +147,7 @@ export function AdminDeliveryZonesPage({
       return Array.isArray(payload) ? payload : [];
     },
     enabled: isAuthenticated && isAdminViewer,
-    staleTime: 0,
-    refetchInterval: 10000,
+    staleTime: 5 * 60 * 1000,
     refetchOnMount: "always",
     refetchOnWindowFocus: true,
   });
@@ -162,8 +161,7 @@ export function AdminDeliveryZonesPage({
       return Array.isArray(payload) ? payload : [];
     },
     enabled: isAuthenticated && isAdminViewer && isPickupStationPage,
-    staleTime: 0,
-    refetchInterval: 10000,
+    staleTime: 5 * 60 * 1000,
     refetchOnMount: "always",
     refetchOnWindowFocus: true,
   });

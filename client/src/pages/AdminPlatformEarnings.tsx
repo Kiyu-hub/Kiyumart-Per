@@ -152,7 +152,7 @@ export default function AdminPlatformEarnings() {
       if (!response.ok) return {};
       return response.json();
     },
-    refetchInterval: 30000,
+    refetchInterval: 60000,
     refetchOnWindowFocus: true,
     staleTime: 0,
   });
@@ -174,7 +174,7 @@ export default function AdminPlatformEarnings() {
       if (!response.ok) throw new Error("Failed to load finance summary");
       return response.json();
     },
-    refetchInterval: 30000,
+    refetchInterval: 60000,
     refetchOnWindowFocus: true,
     staleTime: 0,
   });
@@ -196,7 +196,7 @@ export default function AdminPlatformEarnings() {
       if (!response.ok) throw new Error("Failed to load platform earnings");
       return response.json();
     },
-    refetchInterval: 15000,
+    refetchInterval: 60000,
     refetchOnWindowFocus: true,
     staleTime: 0,
   });
@@ -212,7 +212,7 @@ export default function AdminPlatformEarnings() {
       if (!response.ok) throw new Error("Failed to load transactions");
       return response.json();
     },
-    refetchInterval: 15000,
+    refetchInterval: 60000,
     refetchOnWindowFocus: true,
     staleTime: 0,
   });

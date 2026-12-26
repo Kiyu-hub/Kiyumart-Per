@@ -314,7 +314,7 @@ export default function AdminSellersPayouts() {
     refetchOnWindowFocus: true,
     refetchIntervalInBackground: false,
     retry: 1,
-    refetchInterval: 15000,
+    refetchInterval: 60000,
   });
 
   const {
@@ -337,7 +337,7 @@ export default function AdminSellersPayouts() {
     refetchOnWindowFocus: true,
     refetchIntervalInBackground: false,
     retry: 1,
-    refetchInterval: 15000,
+    refetchInterval: 60000,
   });
 
   const {
@@ -355,7 +355,7 @@ export default function AdminSellersPayouts() {
       return payload;
     },
     enabled: !!selectedSeller,
-    refetchInterval: 15000,
+    refetchInterval: 60000,
   });
 
   const {
@@ -381,7 +381,7 @@ export default function AdminSellersPayouts() {
     refetchOnWindowFocus: true,
     refetchIntervalInBackground: false,
     retry: 1,
-    refetchInterval: 15000,
+    refetchInterval: 60000,
   });
 
   useEffect(() => {

@@ -127,13 +127,13 @@ export default function AdminRiderPayouts() {
   // Fetch riders with payout summary
   const { data: riders = [], isLoading: ridersLoading, refetch: refetchRiders } = useQuery<Rider[]>({
     queryKey: ["/api/admin/riders-payouts"],
-    refetchInterval: 15000,
+    refetchInterval: 60000,
   });
 
   // Fetch all pending payouts awaiting approval
   const { data: pendingPayouts = [], refetch: refetchPending } = useQuery<RiderPayout[]>({
     queryKey: ["/api/admin/rider-payouts/pending"],
-    refetchInterval: 15000,
+    refetchInterval: 60000,
   });
 
   // Fetch selected rider's payouts
@@ -146,7 +146,7 @@ export default function AdminRiderPayouts() {
       return res.json();
     },
     enabled: !!selectedRider,
-    refetchInterval: 15000,
+    refetchInterval: 60000,
   });
 
   // Approve payout mutation
