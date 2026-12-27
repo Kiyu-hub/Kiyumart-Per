@@ -18,11 +18,13 @@ export interface SplitOrderInput {
   storeId?: string | null;
   subtotal?: string | number | null;
   couponDiscount?: string | number | null;
+  commissionRate?: string | number | null;
 }
 
 export interface SplitStoreInput {
   id: string;
   paystackSubaccountId?: string | null;
+  commissionEnabled?: boolean | null;
 }
 
 export interface SplitPlan {
@@ -71,9 +73,13 @@ export function buildSellerSplitPlan(params: {
   const shares: Record<string, number> = {};
 
   for (const order of orders) {
-    const share = sellerShareKobo(order, commissionRatePercent);
-    shares[order.id] = share;
     const store = order.storeId ? storesById[order.storeId] : undefined;
+    const snapshotRate = Number(order.commissionRate);
+    const storeCommissionRate = order.commissionRate != null && Number.isFinite(snapshotRate)
+      ? snapshotRate
+      : store?.commissionEnabled === false ? 0 : commissionRatePercent;
+    const share = sellerShareKobo(order, storeCommissionRate);
+    shares[order.id] = share;
     const code = String(store?.paystackSubaccountId || "").trim();
     if (share > 0 && isPaystackSubaccountCode(code)) {
       bySubaccount.set(code, (bySubaccount.get(code) || 0) + share);

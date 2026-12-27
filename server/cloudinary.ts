@@ -3,6 +3,7 @@ import { Readable } from "stream";
 import { storage } from "./storage";
 import sharp from "sharp";
 import { decryptField } from "./utils/sensitiveEncrypt";
+import type { CloudinaryResourceType } from "./cloudinaryAsset";
 
 // Initialize with environment variables as default
 cloudinary.config({
@@ -299,9 +300,24 @@ export function buildTrimmedCloudinaryVideoUrl(url: string | undefined, maxDurat
   return normalized;
 }
 
-export async function deleteFromCloudinary(publicId: string): Promise<void> {
+export async function deleteFromCloudinary(
+  publicId: string,
+  cloudName?: string,
+  resourceType: CloudinaryResourceType = "image",
+): Promise<void> {
   await ensureCloudinaryConfig();
-  await cloudinary.uploader.destroy(publicId);
+  const account = cloudName
+    ? configCache?.accounts.find((candidate) => candidate.cloud_name.toLowerCase() === cloudName.toLowerCase())
+    : undefined;
+  if (cloudName && !account) {
+    throw new Error(`No configured Cloudinary account matches cloud "${cloudName}".`);
+  }
+  if (account) cloudinary.config(account);
+
+  const result = await cloudinary.uploader.destroy(publicId, { resource_type: resourceType });
+  if (result?.result !== "ok" && result?.result !== "not found") {
+    throw new Error(`Cloudinary did not confirm deletion of "${publicId}".`);
+  }
 }
 
 export async function uploadWith4KEnhancement(

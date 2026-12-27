@@ -89,14 +89,16 @@ export default function SellerMediaLibrary() {
 
   const deleteMutation = useMutation({
     mutationFn: async (id: string) => {
-      return apiRequest("DELETE", `/api/media-library/${id}`);
+      const response = await apiRequest("DELETE", `/api/media-library/${id}`);
+      return response.json();
     },
-    onSuccess: () => {
+    onSuccess: (result) => {
       queryClient.invalidateQueries({ queryKey: ["/api/media-library"] });
       setSelectedImages(new Set());
       toast({
-        title: "Success",
-        description: "Image deleted successfully",
+        title: result.permanentlyDeleted ? "Image permanently deleted" : "Media removed",
+        description: result.warning || result.message || "Image deleted successfully",
+        variant: result.warning ? "destructive" : "default",
       });
     },
     onError: (error: any) => {
@@ -110,14 +112,28 @@ export default function SellerMediaLibrary() {
 
   const bulkDeleteMutation = useMutation({
     mutationFn: async (ids: string[]) => {
-      await Promise.all(ids.map(id => apiRequest("DELETE", `/api/media-library/${id}`)));
+      const results: Array<{ permanentlyDeleted?: boolean; warning?: string }> = [];
+      for (const id of ids) {
+        const response = await apiRequest("DELETE", `/api/media-library/${id}`);
+        results.push(await response.json());
+      }
+      return {
+        count: ids.length,
+        retainedCount: results.filter((result) => !result.permanentlyDeleted).length,
+        warningCount: results.filter((result) => result.warning).length,
+      };
     },
-    onSuccess: () => {
+    onSuccess: (result) => {
       queryClient.invalidateQueries({ queryKey: ["/api/media-library"] });
       setSelectedImages(new Set());
       toast({
-        title: "Success",
-        description: `${selectedImages.size} items deleted successfully`,
+        title: result.warningCount ? "Some files need attention" : "Media removed",
+        description: result.warningCount
+          ? `${result.warningCount} item(s) were removed from the library, but Cloudinary cleanup failed.`
+          : result.retainedCount
+            ? `${result.count} item(s) were removed. ${result.retainedCount} file(s) were retained because they are referenced or aren't Cloudinary uploads.`
+            : `${result.count} image(s) permanently deleted.`,
+        variant: result.warningCount ? "destructive" : "default",
       });
     },
     onError: (error: any) => {

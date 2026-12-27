@@ -9,6 +9,8 @@ interface User {
   role: string;
   emailVerified?: boolean;
   roleFeatures?: Record<string, boolean>;
+  managedStoreSession?: boolean;
+  managedStoreId?: string | null;
   requestedRole?: "seller" | "rider" | null;
   applicationStatus?: "pending" | "interview_scheduled" | "approved" | "rejected";
   interviewScheduledAt?: string | null;

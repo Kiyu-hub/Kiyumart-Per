@@ -708,6 +708,8 @@ export interface IStorage {
   
   // Store operations
   createStore(store: any): Promise<any>;
+  createSuperAdminManagedStore(ownerSuperAdminId: string, sellerUser: InsertUser, storeData: any): Promise<{ store: Store; seller: User }>;
+  getSuperAdminManagedStores(ownerSuperAdminId: string): Promise<any[]>;
   getStore(id: string): Promise<any | undefined>;
   getStores(filters?: { isActive?: boolean; isApproved?: boolean }): Promise<any[]>;
   getStoreByPrimarySeller(sellerId: string): Promise<any | undefined>;
@@ -2471,7 +2473,15 @@ export class DbStorage implements IStorage {
 
       // Step 3: Get platform commission rate
       const settings = await this.getPlatformSettings();
-      const commissionRatePercent = parseFloat(settings.defaultCommissionRate ?? "3.00");
+      const platformCommissionRate = parseFloat(settings.defaultCommissionRate ?? "3.00");
+      const orderCommissionRate = Number(order.commissionRate);
+      const [store] = order.storeId
+        ? await tx.select({ commissionEnabled: stores.commissionEnabled }).from(stores)
+          .where(eq(stores.id, order.storeId)).limit(1)
+        : [];
+      const commissionRatePercent = order.commissionRate != null && Number.isFinite(orderCommissionRate)
+        ? orderCommissionRate
+        : store?.commissionEnabled === false ? 0 : platformCommissionRate;
 
       // Step 4: Calculate amounts using integer arithmetic (cents) for precision.
       // Commission applies only to the merchandise amount net of coupon discounts.
@@ -5649,6 +5659,56 @@ export class DbStorage implements IStorage {
     return newStore;
   }
 
+  async createSuperAdminManagedStore(
+    ownerSuperAdminId: string,
+    sellerUser: InsertUser,
+    storeData: any,
+  ): Promise<{ store: Store; seller: User }> {
+    return db.transaction(async (tx) => {
+      const { vehicleInfo: _vehicleInfo, ...sellerFields } = sellerUser;
+      const [seller] = await tx.insert(users).values({
+        ...sellerFields,
+        managedBySuperAdminId: ownerSuperAdminId,
+        role: "seller",
+        isActive: true,
+        isApproved: true,
+        emailVerified: true,
+        isPremiumSeller: true,
+        sellerUpgradePlan: "plan_c",
+        sellerPlanExpiresAt: null,
+      }).returning();
+      const [store] = await tx.insert(stores).values({
+        ...storeData,
+        primarySellerId: seller.id,
+        ownerSuperAdminId,
+      }).returning();
+      return { store, seller };
+    });
+  }
+
+  async getSuperAdminManagedStores(ownerSuperAdminId: string): Promise<any[]> {
+    return db.select({
+      id: stores.id,
+      primarySellerId: stores.primarySellerId,
+      ownerSuperAdminId: stores.ownerSuperAdminId,
+      name: stores.name,
+      description: stores.description,
+      logo: stores.logo,
+      banner: stores.banner,
+      storeType: stores.storeType,
+      businessType: stores.businessType,
+      commissionEnabled: stores.commissionEnabled,
+      isActive: stores.isActive,
+      isApproved: stores.isApproved,
+      deletedAt: stores.deletedAt,
+      createdAt: stores.createdAt,
+      productCount: sql<number>`(SELECT COUNT(*)::integer FROM products p WHERE p.store_id = ${stores.id})`,
+    })
+      .from(stores)
+      .where(and(eq(stores.ownerSuperAdminId, ownerSuperAdminId), isNull(stores.deletedAt)))
+      .orderBy(desc(stores.createdAt));
+  }
+
   // Centralized idempotent store creation/retrieval for sellers
   // Returns: Store object on success, throws error with specific message on failure
   // `allowPendingPromotion`: skip the "user must already be a seller" gate. Used by
@@ -5754,6 +5814,9 @@ export class DbStorage implements IStorage {
       .select({
         id: stores.id,
         primarySellerId: stores.primarySellerId,
+        ownerSuperAdminId: stores.ownerSuperAdminId,
+        deletedAt: stores.deletedAt,
+        commissionEnabled: stores.commissionEnabled,
         name: stores.name,
         description: stores.description,
         logo: stores.logo,
@@ -5849,8 +5912,24 @@ export class DbStorage implements IStorage {
   }
 
   async deleteStore(id: string): Promise<boolean> {
-    const result = await db.delete(stores).where(eq(stores.id, id));
-    return result.rowCount !== null && result.rowCount > 0;
+    return db.transaction(async (tx) => {
+      const [store] = await tx.update(stores)
+        .set({
+          isActive: false,
+          isApproved: false,
+          deletedAt: new Date(),
+          updatedAt: new Date(),
+        })
+        .where(and(eq(stores.id, id), isNull(stores.deletedAt)))
+        .returning({ id: stores.id });
+      if (!store) return false;
+
+      await tx.update(products)
+        .set({ isActive: false })
+        .where(eq(products.storeId, id));
+      await tx.delete(cartLinks).where(eq(cartLinks.storeId, id));
+      return true;
+    });
   }
 
   async applyForVerification(storeId: string, docs: { front: string; back: string; selfie: string }): Promise<any> {

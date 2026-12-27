@@ -33,6 +33,8 @@ interface StoreType {
   primarySellerId: string | null;
   isActive: boolean;
   isApproved: boolean;
+  deletedAt?: string | null;
+  commissionEnabled?: boolean;
   createdAt: string;
   verificationStatus?: string | null;
   verificationDocFront?: string | null;
@@ -75,7 +77,6 @@ const storeSchema = z.object({
   }),
   primarySellerId: z.string().min(1, "Please select a seller"),
 });
-
 type StoreFormData = z.infer<typeof storeSchema>;
 
 function CreateStoreDialog({ sellers }: { sellers: Seller[] }) {
@@ -437,6 +438,11 @@ export default function AdminStoresList() {
   const { user, isAuthenticated, isLoading: authLoading } = useAuth();
   const { toast } = useToast();
 
+  const { data: myAdminPermissions } = useQuery<{ canDeleteStoreData?: boolean }>({
+    queryKey: ["/api/admin/my-permissions"],
+    enabled: isAuthenticated && user?.role === "super_admin",
+  });
+
   useEffect(() => {
     if (!authLoading && (!isAuthenticated || (user?.role !== "admin" && user?.role !== "super_admin"))) {
       navigate("/auth");
@@ -455,14 +461,11 @@ export default function AdminStoresList() {
   });
 
   const deleteStoreMutation = useMutation({
-    mutationFn: async (storeId: string) => {
-      return apiRequest("DELETE", `/api/stores/${storeId}`);
+    mutationFn: async ({ storeId, storeName }: { storeId: string; storeName: string }) => {
+      return apiRequest("DELETE", `/api/stores/${storeId}`, { confirmStoreName: storeName });
     },
     onSuccess: () => {
-      toast({
-        title: "Success",
-        description: "Store deleted successfully",
-      });
+      toast({ title: "Store removed", description: "Its storefront is hidden. Order and financial history remains available for audit." });
       queryClient.invalidateQueries({ queryKey: ["/api/stores"] });
     },
     onError: (error: any) => {
@@ -474,10 +477,16 @@ export default function AdminStoresList() {
     },
   });
 
-  const handleDelete = (id: string) => {
-    if (confirm("Are you sure you want to delete this store?")) {
-      deleteStoreMutation.mutate(id);
+  const handleDelete = (store: StoreType) => {
+    const typedName = window.prompt(
+      `This hides the store and deactivates its catalog. Orders, payment/payout history, and the seller account are preserved.\n\nType "${store.name}" to continue.`,
+    );
+    if (typedName === null) return;
+    if (typedName !== store.name) {
+      toast({ title: "Store not removed", description: "The store name did not match.", variant: "destructive" });
+      return;
     }
+    deleteStoreMutation.mutate({ storeId: store.id, storeName: typedName });
   };
 
   // Treat a store as "food" if its storeType is food_beverages/restaurant OR its
@@ -519,7 +528,21 @@ export default function AdminStoresList() {
                   lead={st.logo ? <Thumb src={st.logo} size={44} /> : <Initial name={st.name} />}
                   title={st.name}
                   sub={<>{st.isActive ? "Open" : "Closed"} · Added {new Date(st.createdAt).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}</>}
-                  right={v ? <StatusBadge tone={v.tone}>{v.t}</StatusBadge> : undefined} />
+                  right={
+                    <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 6 }}>
+                      {v ? <StatusBadge tone={v.tone}>{v.t}</StatusBadge> : null}
+                      {user?.role === "super_admin" && myAdminPermissions?.canDeleteStoreData && (
+                        <button
+                          type="button"
+                          onClick={(event) => { event.stopPropagation(); handleDelete(st); }}
+                          disabled={deleteStoreMutation.isPending}
+                          style={{ color: "#b91c1c", fontSize: 12, fontWeight: 600, opacity: deleteStoreMutation.isPending ? 0.5 : 1 }}
+                        >
+                          Remove
+                        </button>
+                      )}
+                    </div>
+                  } />
               );
             })}
           </div>
@@ -630,7 +653,9 @@ export default function AdminStoresList() {
                         {store.description || "No description"}
                       </TableCell>
                       <TableCell>
-                        {store.isActive ? (
+                        {store.deletedAt ? (
+                          <Badge variant="secondary" data-testid={`badge-status-${store.id}`}>Removed · history retained</Badge>
+                        ) : store.isActive ? (
                           <Badge className="bg-green-500" data-testid={`badge-status-${store.id}`}>Active</Badge>
                         ) : (
                           <Badge variant="secondary" data-testid={`badge-status-${store.id}`}>Inactive</Badge>
@@ -676,22 +701,30 @@ export default function AdminStoresList() {
                           >
                             <Eye className="h-4 w-4" />
                           </Button>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            onClick={() => navigate(`/admin/store?id=${store.id}`)}
-                            data-testid={`button-edit-${store.id}`}
-                          >
-                            <Edit className="h-4 w-4" />
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            onClick={() => handleDelete(store.id)}
-                            data-testid={`button-delete-${store.id}`}
-                          >
-                            <Trash2 className="h-4 w-4 text-destructive" />
-                          </Button>
+                          {!store.deletedAt && (
+                            <>
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                onClick={() => navigate(`/admin/store?id=${store.id}`)}
+                                data-testid={`button-edit-${store.id}`}
+                              >
+                                <Edit className="h-4 w-4" />
+                              </Button>
+                              {user?.role === "super_admin" && myAdminPermissions?.canDeleteStoreData && (
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  onClick={() => handleDelete(store)}
+                                  disabled={deleteStoreMutation.isPending}
+                                  data-testid={`button-delete-${store.id}`}
+                                  title="Remove store and preserve financial history"
+                                >
+                                  <Trash2 className="h-4 w-4 text-destructive" />
+                                </Button>
+                              )}
+                            </>
+                          )}
                         </div>
                       </TableCell>
                     </TableRow>

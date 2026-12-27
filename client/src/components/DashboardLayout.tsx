@@ -135,6 +135,7 @@ const routeToMenuId: Record<string, string> = {
   "/admin/orders": "orders",
   "/admin/users": "users",
   "/admin/sellers": "sellers",
+  "/admin/my-stores": "my-stores",
   "/admin/riders": "riders",
   "/admin/applications": "applications",
   "/admin/permissions": "permissions",

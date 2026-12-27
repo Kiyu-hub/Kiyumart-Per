@@ -689,6 +689,7 @@ app.use(cookieParser());
     await db.execute(sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS seller_upgrade_plan text`);
     await db.execute(sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS seller_plan_expires_at timestamp`);
     await db.execute(sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS seller_bonus_slots integer DEFAULT 0`);
+    await db.execute(sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS managed_by_super_admin_id varchar REFERENCES users(id) ON DELETE CASCADE`);
     await db.execute(sql`ALTER TABLE promotion_applications ADD COLUMN IF NOT EXISTS paystack_reference text`);
     await db.execute(sql`ALTER TABLE platform_settings ADD COLUMN IF NOT EXISTS cloudinary_accounts text`);
     // Referral programme
@@ -704,6 +705,7 @@ app.use(cookieParser());
     await db.execute(sql`ALTER TABLE admin_permissions ADD COLUMN IF NOT EXISTS can_manage_payouts boolean DEFAULT true`);
     await db.execute(sql`ALTER TABLE admin_permissions ADD COLUMN IF NOT EXISTS can_view_payouts boolean DEFAULT true`);
     await db.execute(sql`ALTER TABLE admin_permissions ADD COLUMN IF NOT EXISTS can_manage_features boolean DEFAULT false`);
+    await db.execute(sql`ALTER TABLE admin_permissions ADD COLUMN IF NOT EXISTS can_delete_store_data boolean DEFAULT false`);
     // GA4 Data API + Sentry API credentials stored in DB
     await db.execute(sql`ALTER TABLE platform_settings ADD COLUMN IF NOT EXISTS ga4_property_id text`);
     await db.execute(sql`ALTER TABLE platform_settings ADD COLUMN IF NOT EXISTS google_credentials_json text`);
@@ -838,6 +840,9 @@ app.use(cookieParser());
     await db.execute(sql`ALTER TABLE stores ADD COLUMN IF NOT EXISTS whatsapp_number text`);
     await db.execute(sql`ALTER TABLE stores ADD COLUMN IF NOT EXISTS social_links jsonb`);
     await db.execute(sql`ALTER TABLE stores ADD COLUMN IF NOT EXISTS branding_config jsonb`);
+    await db.execute(sql`ALTER TABLE stores ADD COLUMN IF NOT EXISTS owner_super_admin_id varchar REFERENCES users(id) ON DELETE SET NULL`);
+    await db.execute(sql`ALTER TABLE stores ADD COLUMN IF NOT EXISTS deleted_at timestamp`);
+    await db.execute(sql`ALTER TABLE stores ADD COLUMN IF NOT EXISTS commission_enabled boolean NOT NULL DEFAULT true`);
     // Product slug for /p/:slug social commerce pages
     await db.execute(sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS slug text`);
     await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS products_slug_unique_idx ON products(slug) WHERE slug IS NOT NULL`);
@@ -1029,6 +1034,7 @@ app.use(cookieParser());
     await db.execute(sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS seller_application jsonb`);
     await db.execute(sql`ALTER TABLE stores ADD COLUMN IF NOT EXISTS business_days jsonb`);
     await db.execute(sql`ALTER TABLE orders ADD COLUMN IF NOT EXISTS paystack_split jsonb`);
+    await db.execute(sql`ALTER TABLE orders ADD COLUMN IF NOT EXISTS commission_rate numeric(5, 2)`);
     // Variant FK cascade — orphan variant rows when a product is deleted is
     // a data-integrity bug. Drop the old FK and recreate with ON DELETE CASCADE.
     // Postgres requires this dance because ALTER CONSTRAINT can't change the

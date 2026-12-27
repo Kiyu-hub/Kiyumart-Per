@@ -430,51 +430,13 @@ function FoodImageGallery({ images, onChange }: { images: string[]; onChange: (i
         </div>
       </div>
 
-      {images.length > 0 ? (
-        <div className="space-y-2">
-          <p className="text-sm font-medium">Selected Images ({images.length}/8)</p>
-          <div className="grid grid-cols-4 gap-2">
-            {images.map((url, idx) => (
-              <div key={idx} className="relative aspect-square overflow-hidden rounded-lg border">
-                <img src={url} alt={`Product ${idx + 1}`} className="h-full w-full object-cover" />
-                {idx === 0 && <span className="absolute top-1 left-1 rounded bg-primary px-1 py-0.5 text-[10px] font-medium text-primary-foreground">Primary</span>}
-                <button
-                  type="button"
-                  onClick={() => onChange(images.filter((_, i) => i !== idx))}
-                  className="absolute top-1 right-1 rounded-full bg-destructive p-0.5 text-destructive-foreground hover:bg-destructive/80"
-                >
-                  <X className="h-3 w-3" />
-                </button>
-              </div>
-            ))}
-            {images.length < 8 && (
-              <div className="aspect-square rounded-lg border-2 border-dashed flex items-center justify-center p-1">
-                <MediaUploadInput
-                  id="food-store-extra-img"
-                  label=""
-                  value=""
-                  onChange={(url) => { if (url && images.length < 8) onChange([...images, url]); }}
-                  accept="image"
-                  placeholder="Upload"
-                  compact={true}
-                />
-              </div>
-            )}
-          </div>
-        </div>
-      ) : (
-        <div className="rounded-lg border-2 border-dashed p-4 text-center space-y-2">
-          <p className="text-sm text-muted-foreground">No images selected yet. Pick from the gallery above or upload your own.</p>
-          <MediaUploadInput
-            id="food-store-img-upload"
-            label="Upload Image"
-            value=""
-            onChange={(url) => { if (url) onChange([url]); }}
-            accept="image"
-            placeholder="Upload image or enter URL"
-          />
-        </div>
-      )}
+      <ProductGallery
+        images={images}
+        onChange={onChange}
+        maxImages={8}
+        required
+        description="Selected photos are shown larger. Rotate Cloudinary images and make any photo the cover image."
+      />
     </Card>
   );
 }
@@ -1066,8 +1028,9 @@ function ProductFormDialog({ product, mode, controlledOpen, onControlledOpenChan
     },
     onSuccess: (updatedProduct: any) => {
       toast({
-        title: "Success",
-        description: "Product updated successfully",
+        title: updatedProduct?.imageCleanupWarning ? "Product updated" : "Success",
+        description: updatedProduct?.imageCleanupWarning || "Product updated successfully",
+        variant: updatedProduct?.imageCleanupWarning ? "destructive" : "default",
       });
       if (updatedProduct?.id) {
         queryClient.setQueryData(["/api/products", updatedProduct.id], updatedProduct);
@@ -1720,6 +1683,22 @@ function ProductFormDialog({ product, mode, controlledOpen, onControlledOpenChan
                 onChange={(imgs) => form.setValue("images", imgs, { shouldValidate: true })}
               />
             )}
+            {!["food_beverages", "restaurant", "clothing"].includes(String(store?.storeType || "")) &&
+              !productVariants.some((variant) => getVariantImages(variant).length > 0) && (
+              <ProductGallery
+                images={form.watch("images") || []}
+                onChange={(imgs) => form.setValue("images", imgs, { shouldValidate: true })}
+                maxImages={8}
+                required
+                description="Choose product photos, rotate Cloudinary images, and set the cover image. For products with variants, edit each variant's photos in its variant settings."
+              />
+            )}
+            {!["food_beverages", "restaurant", "clothing"].includes(String(store?.storeType || "")) &&
+              productVariants.some((variant) => getVariantImages(variant).length > 0) && (
+                <p className="text-sm text-muted-foreground">
+                  This product gallery is sourced from variant photos. Edit the variant photos below to change the product images and cover.
+                </p>
+              )}
 
             {/* 360° Photo Guidance — multi-angle uploads unlock free 3D rotation.
                 Hidden when the platform 3D/AR toggle is off OR the store is a food vendor. */}
@@ -2957,10 +2936,11 @@ function DeleteProductDialog({ product, controlledOpen, onControlledOpenChange, 
 
       return payload;
     },
-    onSuccess: (_payload: any) => {
+    onSuccess: (payload: any) => {
       toast({
-        title: "Success",
-        description: "Product deleted successfully",
+        title: payload?.archived ? "Product archived" : "Success",
+        description: payload?.imageCleanupWarning || payload?.message || "Product deleted successfully",
+        variant: payload?.imageCleanupWarning ? "destructive" : "default",
       });
       queryClient.invalidateQueries({ queryKey: ["/api/products"] });
       queryClient.invalidateQueries({ queryKey: ["/api/homepage/featured-products"] });

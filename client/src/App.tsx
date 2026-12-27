@@ -2,6 +2,7 @@ import { lazyWithRetry } from "@/lib/staleChunkReload";
 import PaymentSafeBoundary from "@/components/PaymentSafeBoundary";
 import PushPrompt from "@/components/PushPrompt";
 import ConfirmReceivedPrompt from "@/components/ConfirmReceivedPrompt";
+import ManagedStoreModeBanner from "@/components/ManagedStoreModeBanner";
 import { Switch, Route, useLocation, useRoute, Redirect } from "wouter";
 import * as React from "react";
 import { queryClient } from "./lib/queryClient";
@@ -72,6 +73,7 @@ const AdminPlatformEarnings = lazyWithRetry(() => import("@/pages/AdminPlatformE
 const AdminSellersPayouts = lazyWithRetry(() => import("@/pages/AdminSellersPayouts"));
 const AdminRiderPayouts = lazyWithRetry(() => import("@/pages/AdminRiderPayouts"));
 const AdminProducts = lazyWithRetry(() => import("@/pages/AdminProducts"));
+const AdminBulkProductUpload = lazyWithRetry(() => import("@/pages/AdminBulkProductUpload"));
 const AdminFoodProducts = lazyWithRetry(() => import("@/pages/AdminFoodProducts"));
 const AdminOrders = lazyWithRetry(() => import("@/pages/AdminOrders"));
 const AdminOrderActionPage = lazyWithRetry(() => import("@/pages/AdminOrderActionPage"));
@@ -131,6 +133,7 @@ const AdminApplications = lazyWithRetry(() => import("@/pages/AdminApplications"
 const AdminProductEdit = lazyWithRetry(() => import("@/pages/AdminProductEdit"));
 const AdminProductCreate = lazyWithRetry(() => import("@/pages/AdminProductCreate"));
 const SuperAdminPermissions = lazyWithRetry(() => import("@/pages/SuperAdminPermissions"));
+const SuperAdminMyStores = lazyWithRetry(() => import("@/pages/SuperAdminMyStores"));
 const DynamicPage = lazyWithRetry(() => import("@/pages/DynamicPage"));
 const SearchPage = lazyWithRetry(() => import("@/pages/SearchPage"));
 const EReceipt = lazyWithRetry(() => import("@/pages/EReceipt"));
@@ -632,6 +635,7 @@ function Router() {
       <Route path="/admin" component={AdminDashboardConnected} />
       <Route path="/admin/stores" component={AdminStoresList} />
       <Route path="/admin/stores/:id" component={StoreDetailsPage} />
+      <Route path="/admin/my-stores" component={SuperAdminMyStores} />
       <Route path="/admin/store" component={AdminStoreManager} />
       <Route path="/admin/settings" component={AdminSettings} />
       <Route path="/admin/sellers-payouts" component={AdminSellersPayouts} />
@@ -650,6 +654,7 @@ function Router() {
       <Route path="/admin/platform-earnings" component={AdminPlatformEarnings} />
       <Route path="/admin/media-library" component={AdminMediaLibrary} />
       <Route path="/admin/products/create" component={AdminProductCreate} />
+      <Route path="/admin/products/bulk-upload" component={AdminBulkProductUpload} />
       <Route path="/admin/products/:id/edit" component={AdminProductEdit} />
       <Route path="/admin/food-products" component={GuardedAdminFoodProducts} />
       <Route path="/admin/products" component={AdminProducts} />
@@ -857,7 +862,10 @@ function App() {
               <Toaster />
               <MaintenanceGuard>
                 <EmailVerificationGuard>
-                  <Router />
+                  <>
+                    <ManagedStoreModeBanner />
+                    <Router />
+                  </>
                 </EmailVerificationGuard>
               </MaintenanceGuard>
               <AnalyticsInjector />

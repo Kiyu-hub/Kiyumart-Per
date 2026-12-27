@@ -12,7 +12,7 @@ import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useAuth } from "@/lib/auth";
 import { useToast } from "@/hooks/use-toast";
 import DashboardLayout from "@/components/DashboardLayout";
-import MediaUploadInput from "@/components/MediaUploadInput";
+import ProductGallery from "@/components/ProductGallery";
 import ProductVideoField from "@/components/ProductVideoField";
 import { CategorySelect } from "@/components/CategorySelect";
 import { Button } from "@/components/ui/button";
@@ -20,7 +20,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { ArrowLeft, Loader2, X } from "lucide-react";
+import { ArrowLeft, Loader2 } from "lucide-react";
 
 interface Category {
   id: string;
@@ -170,8 +170,9 @@ export default function AdminProductEdit() {
     },
     onSuccess: (updatedProduct: any) => {
       toast({
-        title: "Success",
-        description: "Product updated successfully",
+        title: updatedProduct?.imageCleanupWarning ? "Product updated" : "Success",
+        description: updatedProduct?.imageCleanupWarning || "Product updated successfully",
+        variant: updatedProduct?.imageCleanupWarning ? "destructive" : "default",
       });
       if (updatedProduct?.id) {
         queryClient.setQueryData(["/api/products", updatedProduct.id], updatedProduct);
@@ -206,14 +207,6 @@ export default function AdminProductEdit() {
       images: imageUrls,
       video: videoUrl,
     });
-  };
-
-  const addImageUrl = (url: string) => {
-    setImageUrls([...imageUrls, url]);
-  };
-
-  const removeImageUrl = (index: number) => {
-    setImageUrls(imageUrls.filter((_, i) => i !== index));
   };
 
   if (authLoading || !isAuthenticated || (user?.role !== "admin" && user?.role !== "super_admin")) {
@@ -395,48 +388,16 @@ export default function AdminProductEdit() {
 
             <Card>
               <CardHeader>
-                <CardTitle>Product photos <span className="text-sm font-normal text-muted-foreground">(3 needed, up to 8)</span></CardTitle>
+                <CardTitle>Product photos <span className="text-sm font-normal text-muted-foreground">(up to 8)</span></CardTitle>
               </CardHeader>
               <CardContent className="space-y-4">
-                <div>
-                  <MediaUploadInput
-                    id="product-image"
-                    label="Add Product Image"
-                    value=""
-                    onChange={(url: string) => { if (imageUrls.length < 8) addImageUrl(url); }}
-                    accept="image"
-                    placeholder="https://example.com/image.jpg"
-                    description="Upload product images (max 10MB each)"
-                  />
-                </div>
-
-                {imageUrls.length > 0 && (
-                  <div className="grid grid-cols-2 md:grid-cols-3 gap-4 mt-4">
-                    {imageUrls.map((url, index) => (
-                      <div key={index} className="relative group" data-testid={`image-preview-${index}`}>
-                        <img
-                          src={url}
-                          alt={`Product ${index + 1}`}
-                          className="w-full h-32 object-cover rounded border"
-                        />
-                        <Button
-                          type="button"
-                          variant="destructive"
-                          size="icon"
-                          className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity"
-                          onClick={() => removeImageUrl(index)}
-                          data-testid={`button-remove-image-${index}`}
-                        >
-                          <X className="h-4 w-4" />
-                        </Button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                {imageUrls.length === 0 && (
-                  <p className="text-sm text-destructive">Add at least 3 photos</p>
-                )}
+                <ProductGallery
+                  images={imageUrls}
+                  onChange={setImageUrls}
+                  maxImages={8}
+                  required
+                  description="Preview photos, rotate Cloudinary images, and choose which image appears first on the product."
+                />
               </CardContent>
             </Card>
 

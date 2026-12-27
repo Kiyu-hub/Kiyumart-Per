@@ -3,6 +3,7 @@ import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import MediaUploadInput from "@/components/MediaUploadInput";
+import MediaRotationButton from "@/components/MediaRotationButton";
 import { cn } from "@/lib/utils";
 
 interface ProductGalleryProps {
@@ -92,50 +93,60 @@ export default function ProductGallery({
       )}
 
       {images.length > 0 && (
-        <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
+        <div className="grid grid-cols-2 gap-4 xl:grid-cols-3">
           {images.map((image, index) => (
             <Card
               key={index}
-              className={cn(
-                "group relative aspect-square overflow-hidden",
-                index === 0 && "ring-2 ring-primary",
-              )}
+              className={cn("overflow-hidden", index === 0 && "ring-2 ring-primary")}
               data-testid={`image-preview-${index}`}
             >
-              <img
-                src={image}
-                alt={`Product ${index + 1}`}
-                className="h-full w-full object-cover"
-              />
+              <div className="relative aspect-square bg-muted/40 p-2">
+                <img
+                  src={image}
+                  alt={`Product photo ${index + 1}`}
+                  className="h-full w-full rounded object-contain"
+                  loading="lazy"
+                />
+                {index === 0 && (
+                  <div className="absolute left-3 top-3 rounded bg-primary px-2 py-1 text-xs font-medium text-primary-foreground">
+                    Cover image
+                  </div>
+                )}
+              </div>
 
-              <div className="absolute inset-0 flex items-center justify-center gap-2 bg-black/60 opacity-0 transition-opacity group-hover:opacity-100">
-                {index !== 0 && (
+              <div className="flex flex-wrap items-center gap-2 border-t p-3">
+                {index !== 0 ? (
                   <Button
                     type="button"
                     size="sm"
-                    variant="secondary"
+                    variant="outline"
                     onClick={() => handleSetPrimary(index)}
                     data-testid={`button-set-primary-${index}`}
                   >
-                    Set Primary
+                    Make cover
                   </Button>
+                ) : (
+                  <span className="text-xs font-medium text-primary">Primary image</span>
                 )}
+                <MediaRotationButton
+                  value={image}
+                  onChange={(rotated) =>
+                    onChange(images.map((current, i) => (i === index ? rotated : current)))
+                  }
+                  compact
+                />
                 <Button
                   type="button"
-                  size="sm"
-                  variant="destructive"
+                  size="icon"
+                  variant="ghost"
                   onClick={() => handleRemoveImage(index)}
                   data-testid={`button-remove-image-${index}`}
+                  aria-label={`Remove product photo ${index + 1}`}
+                  title="Remove image"
                 >
                   <X className="h-4 w-4" />
                 </Button>
               </div>
-
-              {index === 0 && (
-                <div className="absolute left-2 top-2 rounded bg-primary px-2 py-1 text-xs font-medium text-primary-foreground">
-                  Primary
-                </div>
-              )}
             </Card>
           ))}
 

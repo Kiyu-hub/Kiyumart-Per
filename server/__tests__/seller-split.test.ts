@@ -15,6 +15,24 @@ check(sellerShareKobo({ id: "b", subtotal: "700", couponDiscount: "50" }, 3) ===
 check(sellerShareKobo({ id: "c", subtotal: "100", couponDiscount: "0" }, 0) === 10000, "0% commission → seller gets everything");
 check(sellerShareKobo({ id: "d", subtotal: "50", couponDiscount: "80" }, 3) === 0, "coupon bigger than items never goes negative");
 
+console.log("per-store commission settings");
+const mixedCommissionPlan = buildSellerSplitPlan({
+  orders: [
+    { id: "commissioned", storeId: "commissioned-store", subtotal: "100" },
+    { id: "commission-free", storeId: "commission-free-store", subtotal: "100" },
+    { id: "snapshotted", storeId: "commission-free-store", subtotal: "100", commissionRate: "3" },
+  ],
+  storesById: {
+    "commissioned-store": { id: "commissioned-store", paystackSubaccountId: "ACCT_one" },
+    "commission-free-store": { id: "commission-free-store", paystackSubaccountId: "ACCT_two", commissionEnabled: false },
+  },
+  commissionRatePercent: 3,
+  totalKobo: 30000,
+});
+check(mixedCommissionPlan.sellerShareKobo.commissioned === 9700, "enabled store keeps the platform commission");
+check(mixedCommissionPlan.sellerShareKobo["commission-free"] === 10000, "commission-free store receives the full merchandise amount");
+check(mixedCommissionPlan.sellerShareKobo.snapshotted === 9700, "an order's saved rate survives later store setting changes");
+
 console.log("10-shop checkout (the worked example)");
 const shops: Array<[string, number, number]> = [
   ["Amira", 720, 0], ["UrbanKente", 700, 50], ["EfuaGlow", 320, 0], ["KumasiSneakers", 665, 0], ["OsuDenim", 980, 0],

@@ -43,6 +43,7 @@ type StoreProfile = {
   primarySellerId?: string | null;
   isActive?: boolean | null;
   isApproved?: boolean | null;
+  commissionEnabled?: boolean | null;
   storeType?: string | null;
   createdAt?: string | null;
   whatsappNumber?: string | null;
@@ -283,6 +284,23 @@ export default function StoreDetailsPage() {
     },
   });
 
+  const commissionMutation = useMutation({
+    mutationFn: async (commissionEnabled: boolean) => {
+      const res = await apiRequest("PATCH", `/api/stores/${storeId}`, { commissionEnabled });
+      return res.json();
+    },
+    onSuccess: (_updated, commissionEnabled) => {
+      toast({
+        title: commissionEnabled ? "Commission enabled" : "Commission disabled",
+        description: "This applies to future orders only.",
+      });
+      queryClient.invalidateQueries({ queryKey: [`/api/admin/stores/${storeId}/dashboard`] });
+    },
+    onError: (err: any) => {
+      toast({ title: "Update failed", description: err?.message || "Could not update commission settings.", variant: "destructive" });
+    },
+  });
+
   // Fashion-only marketplace: Fashion Boutique is the only merchant persona offered.
   const MERCHANT_CATEGORIES = [
     { value: "RETAIL_BOUTIQUE", label: "Fashion Boutique" },
@@ -343,6 +361,17 @@ export default function StoreDetailsPage() {
           <SectionLabel>Shop</SectionLabel>
           <div style={{ padding: "0 24px" }}>
             {kv("About", store.description || "No description")}
+            {user?.role === "super_admin" && (
+              <div style={{ padding: "12px 0", borderBottom: `1px solid ${P.line}` }}>
+                <div style={{ color: P.soft, fontSize: 13, marginBottom: 8 }}>Platform commission · future orders only</div>
+                <PrimaryButton
+                  onClick={() => commissionMutation.mutate(store.commissionEnabled === false)}
+                  disabled={commissionMutation.isPending}
+                >
+                  {commissionMutation.isPending ? "Saving..." : store.commissionEnabled === false ? "Enable commission" : "Disable commission"}
+                </PrimaryButton>
+              </div>
+            )}
             {seller?.phone && kv("Owner phone", <a href={`tel:${seller.phone}`} style={{ color: "#00796B" }}>{seller.phone}</a>)}
             {seller?.email && kv("Owner email", seller.email)}
             {kv("Opened", store.createdAt ? shortDate(store.createdAt) : "—", true)}
@@ -478,6 +507,19 @@ export default function StoreDetailsPage() {
                   <div><p className="text-muted-foreground">Store Type</p><p className="font-medium">{store.storeType || "Not set"}</p></div>
                   <div><p className="text-muted-foreground">Description</p><p className="font-medium">{store.description || "No description"}</p></div>
                   <div><p className="text-muted-foreground">Created</p><p className="font-medium">{formatDateTime(store.createdAt)}</p></div>
+                  {user?.role === "super_admin" && (
+                    <div className="border-t pt-4">
+                      <p className="text-muted-foreground">Platform commission</p>
+                      <p className="mb-3 font-medium">{store.commissionEnabled === false ? "Disabled for future orders" : "Enabled"}</p>
+                      <Button
+                        variant="outline"
+                        onClick={() => commissionMutation.mutate(store.commissionEnabled === false)}
+                        disabled={commissionMutation.isPending}
+                      >
+                        {commissionMutation.isPending ? "Saving..." : store.commissionEnabled === false ? "Enable commission" : "Disable commission"}
+                      </Button>
+                    </div>
+                  )}
                 </CardContent>
               </Card>
 

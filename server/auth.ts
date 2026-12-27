@@ -25,6 +25,8 @@ export interface AuthRequest extends Request {
     id: string;
     email: string;
     role: string;
+    actingSuperAdminId?: string;
+    managedStoreId?: string;
   };
 }
 
@@ -45,6 +47,24 @@ export function generateToken(user: Pick<User, "id" | "email" | "role">): string
     },
     JWT_SECRET,
     { expiresIn: JWT_EXPIRES_IN }
+  );
+}
+
+export function generateManagedStoreToken(
+  seller: Pick<User, "id" | "email" | "role">,
+  superAdminId: string,
+  storeId: string,
+): string {
+  return jwt.sign(
+    {
+      id: seller.id,
+      email: seller.email,
+      role: normalizeRoleValue(seller.role),
+      actingSuperAdminId: superAdminId,
+      managedStoreId: storeId,
+    },
+    JWT_SECRET,
+    { expiresIn: "6h" },
   );
 }
 
@@ -119,7 +139,7 @@ function authenticateRequest(req: AuthRequest, res: Response, next: NextFunction
     return res.status(401).json({ error: "Invalid or expired token" });
   }
   getAccountStatus(userId)
-    .then((status) => {
+    .then(async (status) => {
       if (!status.exists) {
         return res.status(401).json({ error: "Account not found" });
       }
@@ -138,6 +158,12 @@ function authenticateRequest(req: AuthRequest, res: Response, next: NextFunction
       // Use the role in the database, not the one written into the 7-day token,
       // so a demoted admin loses admin rights on every endpoint straight away.
       if (status.role && req.user) req.user.role = status.role;
+      if (req.user?.actingSuperAdminId) {
+        const ownerStatus = await getAccountStatus(req.user.actingSuperAdminId);
+        if (!ownerStatus.exists || !ownerStatus.isActive || !ownerStatus.emailVerified || ownerStatus.role !== "super_admin") {
+          return res.status(403).json({ error: "The super-admin account that started this managed session is no longer active." });
+        }
+      }
       next();
     })
     .catch((error) => {
@@ -283,6 +309,31 @@ export function requirePermission(...permissions: string[]) {
     } catch (error) {
       console.error("Permission check error:", error);
       return res.status(500).json({ error: "Failed to verify permissions" });
+    }
+  };
+}
+
+export function requireStoreDataDeletionPermission() {
+  return async (req: AuthRequest, res: Response, next: NextFunction) => {
+    if (!req.user || normalizeRoleValue(req.user.role) !== "super_admin") {
+      return res.status(403).json({ error: "Super admin access required" });
+    }
+    try {
+      const { db } = await import("../db");
+      const { adminPermissions } = await import("@shared/schema");
+      const { eq } = await import("drizzle-orm");
+      const [permissions] = await db
+        .select({ allowed: adminPermissions.canDeleteStoreData })
+        .from(adminPermissions)
+        .where(eq(adminPermissions.userId, req.user.id))
+        .limit(1);
+      if (permissions?.allowed !== true) {
+        return res.status(403).json({ error: "This super admin has not been granted store-data deletion permission" });
+      }
+      return next();
+    } catch (error) {
+      console.error("Store-data deletion permission check failed:", error);
+      return res.status(500).json({ error: "Failed to verify store-data deletion permission" });
     }
   };
 }

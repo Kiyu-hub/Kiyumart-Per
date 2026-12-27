@@ -58,6 +58,7 @@ export interface SellerData {
   createdAt: string | null;
   storeId?: string | null;
   storeLogo?: string | null;
+  managedBySuperAdminId?: string | null;
   productCount?: number;
   orderCount?: number;
   storeTypeMetadata?: Record<string, any> | null;
@@ -1851,8 +1852,8 @@ export default function AdminSellers() {
                       
                       <div className="mt-2 space-y-1">
                         <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                          <span data-testid={`text-email-${seller.id}`}>{seller.email}</span>
-                          {seller.phone && (
+                          <span data-testid={`text-email-${seller.id}`}>{seller.managedBySuperAdminId ? "Super-admin managed store" : seller.email}</span>
+                          {!seller.managedBySuperAdminId && seller.phone && (
                             <>
                               <span>•</span>
                               <span data-testid={`text-phone-${seller.id}`}>{seller.phone}</span>
@@ -1874,6 +1875,7 @@ export default function AdminSellers() {
                       )}
 
                       <div className="mt-auto flex items-center gap-2 pt-4">
+                        {seller.managedBySuperAdminId && <Badge variant="outline">Super-admin owned</Badge>}
                         {seller.isActive ? (
                           <Badge className="bg-green-500" data-testid={`badge-status-${seller.id}`}>
                             <CheckCircle className="h-3 w-3 mr-1" />

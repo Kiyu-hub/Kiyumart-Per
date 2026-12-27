@@ -10,6 +10,8 @@ import fs from "fs/promises";
 import { randomUUID, randomInt } from "crypto";
 import { storage } from "./storage";
 import { db } from "../db";
+import { deleteCloudinaryAssetIfUnreferenced } from "./imageDeletion";
+import { getStorePatchAccessError } from "./storePatchAccess";
 import { enhanceCloudinaryUrl, enhanceImageList } from "./imageEnhance";
 import { sendApiError } from "./utils/apiError";
 import {
@@ -77,12 +79,14 @@ import {
   hashPassword, 
   comparePassword, 
   generateToken, 
+  generateManagedStoreToken,
   verifyToken,
   requireAuth, 
   requireAuthAllowUnverified,
   invalidateAccountStatus,
   requireRole,
   requireRoleAllowInactive,
+  requireStoreDataDeletionPermission,
   requirePermission,
   requirePermissionIfAdmin,
   requireRoleFeature,
@@ -124,6 +128,7 @@ function isNonFashionSellerRequest(storeType: unknown, businessType?: unknown): 
   if (businessType === "restaurant" || businessType === "local_vendor") return true;
   return typeof storeType === "string" && storeType !== "" && !isFashionStoreType(storeType);
 }
+
 import buildPaystackInitializePayload from './paystackUtils';
 import {
   buildPaymentCallbackUrl,
@@ -183,6 +188,19 @@ import {
   getAdminReferralReport,
   getOrCreateReferralCode,
 } from "./services/referralService";
+
+async function cleanupUnusedCloudinaryAssets(urls: string[], context: string): Promise<string[]> {
+  const failures: string[] = [];
+  for (const url of Array.from(new Set(urls.filter(Boolean)))) {
+    try {
+      await deleteCloudinaryAssetIfUnreferenced(url);
+    } catch (error) {
+      console.error(`[${context}] Permanent Cloudinary cleanup failed:`, error);
+      failures.push(url);
+    }
+  }
+  return failures;
+}
 
 const upload = multer({ storage: multer.memoryStorage() });
 const PROFILE_IMAGE_MAX_BYTES = runtimeConfig.upload.profileImageMaxBytes;
@@ -1881,6 +1899,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
         sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
         maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
       });
+      res.clearCookie("managedStoreReturnToken", {
+        path: "/",
+        secure: process.env.NODE_ENV === "production",
+        sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
+      });
 
       res.json({ user: userWithoutPassword });
     } catch (error: any) {
@@ -1903,6 +1926,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.post("/api/auth/logout", (req, res) => {
     res.clearCookie("token");
+    res.clearCookie("managedStoreReturnToken", {
+      path: "/",
+      secure: process.env.NODE_ENV === "production",
+      sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
+    });
     res.json({ success: true });
   });
 
@@ -2273,6 +2301,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.json({
         ...userWithoutPassword,
         roleFeatures,
+        managedStoreSession: Boolean(req.user?.actingSuperAdminId),
+        managedStoreId: req.user?.managedStoreId || null,
       });
     } catch (error: any) {
       sendApiError(res, error);
@@ -2746,6 +2776,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
 
       const imageUrl = await uploadToCloudinary(req.file.buffer, "kiyumart/profiles");
+      const previousImageUrl = String((await storage.getUser(req.user!.id))?.profileImage || "");
 
       const updatedUser = await storage.updateUser(req.user!.id, {
         profileImage: imageUrl,
@@ -2766,8 +2797,15 @@ export async function registerRoutes(app: Express): Promise<Server> {
         }
       }
 
+      const imageCleanupFailures = previousImageUrl && previousImageUrl !== imageUrl
+        ? await cleanupUnusedCloudinaryAssets([previousImageUrl], "PROFILE IMAGE UPDATE")
+        : [];
       const { password, ...userWithoutPassword } = updatedUser;
-      res.json({ profileImage: imageUrl, user: userWithoutPassword });
+      res.json({
+        profileImage: imageUrl,
+        user: userWithoutPassword,
+        ...(imageCleanupFailures.length ? { imageCleanupWarning: "Profile image was updated, but the prior image could not be permanently deleted." } : {}),
+      });
     } catch (error: any) {
       console.error("Profile image upload error:", error);
       res.status(500).json({ error: error.message || "Failed to upload profile image" });
@@ -6258,6 +6296,146 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  app.post("/api/admin/products/bulk-import", requireAuth, requireRole("super_admin"), requirePermission("manage_products"), async (req: AuthRequest, res) => {
+    try {
+      const storeId = String(req.body?.storeId || "").trim();
+      const rows = req.body?.products;
+      if (!storeId || !Array.isArray(rows) || rows.length === 0) {
+        return res.status(400).json({ error: "Choose a store and provide at least one product row." });
+      }
+      if (rows.length > 100) {
+        return res.status(400).json({ error: "Import up to 100 products per batch." });
+      }
+
+      const store = await storage.getStore(storeId);
+      if (
+        !store ||
+        store.deletedAt ||
+        store.isActive === false ||
+        store.isApproved === false ||
+        store.ownerSuperAdminId !== req.user!.id ||
+        !store.primarySellerId
+      ) {
+        return res.status(404).json({ error: "Select an active store that you own." });
+      }
+      const seller = await storage.getUser(store.primarySellerId);
+      if (!seller || seller.role !== "seller" || seller.managedBySuperAdminId !== req.user!.id) {
+        return res.status(409).json({ error: "The selected store's managed seller profile is unavailable." });
+      }
+      const linkedStore = await storage.ensureStoreForSeller(seller.id, { requireApproval: true });
+      if (linkedStore.id !== store.id) {
+        return res.status(409).json({ error: "The selected seller profile is linked to a different store." });
+      }
+      const categories = await storage.getCategories();
+      const categoriesById = new Map(categories.map((category: any) => [category.id, category]));
+      const results: Array<{ row: number; success: boolean; productId?: string; name?: string; error?: string }> = [];
+
+      for (let index = 0; index < rows.length; index += 1) {
+        const row = rows[index];
+        const requestedRowNumber = Number(row?.rowNumber);
+        const sourceRowNumber = Number.isInteger(requestedRowNumber) && requestedRowNumber > 1
+          ? requestedRowNumber
+          : index + 2;
+        try {
+          if (!row || typeof row !== "object" || Array.isArray(row)) {
+            throw new Error("Row must contain product fields.");
+          }
+          const name = String(row.name || "").trim();
+          const description = String(row.description || "").trim();
+          const deliveryDuration = String(row.deliveryDuration || "").trim();
+          const price = String(row.price ?? "").trim();
+          const rawStock = Number(row.stock);
+          const discount = row.discount === "" || row.discount == null ? 0 : Number(row.discount);
+          const costPrice = row.costPrice === "" || row.costPrice == null ? null : String(row.costPrice).trim();
+          const images = Array.isArray(row.images)
+            ? row.images.map((value: unknown) => String(value || "").trim()).filter(Boolean)
+            : String(row.images || "").split("|").map((value) => value.trim()).filter(Boolean);
+          const tags = Array.isArray(row.tags)
+            ? row.tags.map((value: unknown) => String(value || "").trim()).filter(Boolean)
+            : String(row.tags || "").split("|").map((value) => value.trim()).filter(Boolean);
+          if (!deliveryDuration) throw new Error("Delivery duration is required.");
+          if (!/^\d+(?:\.\d{1,2})?$/.test(price) || Number(price) <= 0) {
+            throw new Error("Price must be a positive number with up to two decimal places.");
+          }
+          if (!Number.isInteger(rawStock) || rawStock < 0) throw new Error("Stock must be a whole number of zero or more.");
+          if (!Number.isInteger(discount) || discount < 0 || discount > 100) {
+            throw new Error("Discount must be a whole number from 0 to 100.");
+          }
+          if (costPrice !== null && (!/^\d+(?:\.\d{1,2})?$/.test(costPrice) || Number(costPrice) < 0)) {
+            throw new Error("Cost price must be zero or a positive number with up to two decimal places.");
+          }
+
+          const categoryId = String(row.categoryId || "").trim();
+          const selectedCategory = categoryId ? categoriesById.get(categoryId) : undefined;
+          if (categoryId && !selectedCategory) throw new Error("Category ID was not found.");
+
+          const dynamicFields = normalizeProductDynamicFieldsForStore(
+            store.storeType as StoreType | undefined,
+            row.dynamicFields,
+          );
+          const availabilityError = validateProductAvailabilityFields(dynamicFields);
+          if (availabilityError) throw new Error(availabilityError);
+
+          const productData = insertProductSchema.parse({
+            name,
+            description,
+            categoryId: categoryId || null,
+            costPrice,
+            price,
+            discount,
+            stock: rawStock,
+            images,
+            video: null,
+            tags,
+            deliveryDuration,
+            dynamicFields,
+            storeId: store.id,
+          });
+          const product = await storage.createProduct({
+            ...productData,
+            category: selectedCategory?.slug,
+            sellerId: seller.id,
+          } as any);
+          try {
+            const slug = generateProductSlug(product.name, product.id);
+            await db.update(products).set({ slug } as any).where(eq(products.id, product.id));
+          } catch (slugError) {
+            console.error(`[ADMIN BULK PRODUCT IMPORT] Could not generate a social slug for ${product.id}:`, slugError);
+          }
+          results.push({ row: sourceRowNumber, success: true, productId: product.id, name: product.name });
+        } catch (rowError: any) {
+          const message = rowError?.issues
+            ? rowError.issues.map((issue: any) => issue.message).join("; ")
+            : rowError?.message || "Product row could not be imported.";
+          results.push({ row: sourceRowNumber, success: false, error: message });
+        }
+      }
+
+      const createdCount = results.filter((result) => result.success).length;
+      clearProductListCache();
+      if (createdCount > 0) {
+        try {
+          await notifyAdmins(
+            "product",
+            "Products imported",
+            `${createdCount} product${createdCount === 1 ? "" : "s"} imported to ${store.name}.`,
+            { storeId: store.id, storeName: store.name, importedCount: createdCount },
+            { requiredAdminPermission: "manage_products", includeAgents: true, requiredAgentFeature: "products.viewAll" },
+          );
+        } catch (notifyError) {
+          console.error("[ADMIN BULK PRODUCT IMPORT] Failed to send import notification:", notifyError);
+        }
+      }
+      res.json({
+        createdCount,
+        failedCount: results.length - createdCount,
+        results,
+      });
+    } catch (error: any) {
+      sendApiError(res, error);
+    }
+  });
+
   // Admin: create product on behalf of a seller
   app.post("/api/admin/products", requireAuth, requireRole("admin", "super_admin"), requirePermission("manage_products"), async (req: AuthRequest, res) => {
     try {
@@ -7248,6 +7426,16 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(404).json({ error: "Product not found" });
       }
 
+      const oldImages = Array.isArray(product.images) ? product.images : [];
+      const nextImages = Array.isArray(updated.images) ? updated.images : [];
+      const removedImageUrls = [
+        ...(Array.isArray(updateData.images) ? oldImages.filter((url) => !nextImages.includes(url)) : []),
+        ...(["video", "modelUrl", "modelUrlIos", "modelPoster"] as const)
+          .filter((field) => Object.prototype.hasOwnProperty.call(updateData, field) && product[field] && product[field] !== updated[field])
+          .map((field) => product[field] as string),
+      ];
+      const imageCleanupFailures = await cleanupUnusedCloudinaryAssets(removedImageUrls, "PRODUCT UPDATE");
+
       try {
         await notifyLowStockIfNeeded(product, updated);
       } catch (lowStockError) {
@@ -7256,7 +7444,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       clearProductListCache();
       const [hydratedUpdated] = await hydrateProductsWithCategories([updated]);
-      res.json(hydratedUpdated);
+      res.json(imageCleanupFailures.length
+        ? { ...hydratedUpdated, imageCleanupWarning: "Product changes were saved, but one or more removed images could not be permanently deleted." }
+        : hydratedUpdated);
     } catch (error: any) {
       sendApiError(res, error);
     }
@@ -7350,6 +7540,15 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return await archiveProductForHistory();
       }
 
+      const variantsBeforeDelete = await storage.getProductVariants(req.params.id);
+      const removedImageUrls = [
+        ...(Array.isArray(product.images) ? product.images : []),
+        ...[product.video, product.modelUrl, product.modelUrlIos, product.modelPoster].filter((url): url is string => Boolean(url)),
+        ...variantsBeforeDelete.flatMap((variant) => [
+          ...(Array.isArray(variant.images) ? variant.images : []),
+          ...(variant.image ? [variant.image] : []),
+        ]),
+      ];
       try {
         await storage.deleteProduct(req.params.id);
       } catch (deleteError: any) {
@@ -7366,7 +7565,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
 
       clearProductListCache();
-      res.json({ success: true });
+      const imageCleanupFailures = await cleanupUnusedCloudinaryAssets(removedImageUrls, "PRODUCT DELETE");
+      res.json({
+        success: true,
+        ...(imageCleanupFailures.length
+          ? { imageCleanupWarning: "Product was deleted, but one or more unreferenced images could not be permanently deleted." }
+          : {}),
+      });
     } catch (error: any) {
       sendApiError(res, error);
     }
@@ -8083,7 +8288,16 @@ export async function registerRoutes(app: Express): Promise<Server> {
         },
       });
 
-      res.json(variant);
+      const nextVariantImages: string[] = Array.isArray(variant?.images) ? variant.images : [];
+      const removedImageUrls = [
+        ...(Array.isArray(currentVariant.images) ? currentVariant.images : [])
+          .filter((url: string) => !nextVariantImages.includes(url)),
+        ...(currentVariant.image && currentVariant.image !== variant?.image ? [currentVariant.image] : []),
+      ];
+      const imageCleanupFailures = await cleanupUnusedCloudinaryAssets(removedImageUrls, "PRODUCT VARIANT UPDATE");
+      res.json(imageCleanupFailures.length
+        ? { ...variant, imageCleanupWarning: "Variant changes were saved, but one or more removed images could not be permanently deleted." }
+        : variant);
     } catch (error: any) {
       sendApiError(res, error);
     }
@@ -8136,7 +8350,17 @@ export async function registerRoutes(app: Express): Promise<Server> {
         },
       });
 
-      res.json({ success: true });
+      const removedImageUrls = [
+        ...(Array.isArray(currentVariant.images) ? currentVariant.images : []),
+        ...(currentVariant.image ? [currentVariant.image] : []),
+      ];
+      const imageCleanupFailures = await cleanupUnusedCloudinaryAssets(removedImageUrls, "PRODUCT VARIANT DELETE");
+      res.json({
+        success: true,
+        ...(imageCleanupFailures.length
+          ? { imageCleanupWarning: "Variant was deleted, but one or more unreferenced images could not be permanently deleted." }
+          : {}),
+      });
     } catch (error: any) {
       sendApiError(res, error);
     }
@@ -8240,7 +8464,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (req.body.displayOrder !== undefined) updates.displayOrder = req.body.displayOrder;
 
       const updated = await storage.updateHeroBanner(req.params.id, updates);
-      res.json(updated);
+      const imageCleanupFailures = updates.image && updates.image !== banner.image
+        ? await cleanupUnusedCloudinaryAssets([banner.image], "HERO BANNER UPDATE")
+        : [];
+      res.json(imageCleanupFailures.length
+        ? { ...updated, imageCleanupWarning: "Banner was updated, but its prior image could not be permanently deleted." }
+        : updated);
     } catch (error: any) {
       sendApiError(res, error);
     }
@@ -8255,7 +8484,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
       
       await storage.deleteHeroBanner(req.params.id);
-      res.json({ success: true, message: "Banner deleted successfully" });
+      const imageCleanupFailures = await cleanupUnusedCloudinaryAssets([banner.image], "HERO BANNER DELETE");
+      res.json({
+        success: true,
+        message: "Banner deleted successfully",
+        ...(imageCleanupFailures.length ? { imageCleanupWarning: "Banner was deleted, but its image could not be permanently deleted." } : {}),
+      });
     } catch (error: any) {
       sendApiError(res, error);
     }
@@ -8376,6 +8610,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.patch("/api/admin/marketplace-banners/:id", requireAuth, requireRole("admin", "super_admin"), requirePermission("manage_promotions"), upload.single("image"), async (req, res) => {
     try {
+      const banner = await storage.getMarketplaceBanner(req.params.id);
+      if (!banner) {
+        return res.status(404).json({ error: "Banner not found" });
+      }
       const updateData: any = { ...req.body };
       
       if (req.file) {
@@ -8396,7 +8634,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (!updated) {
         return res.status(404).json({ error: "Banner not found" });
       }
-      res.json(updated);
+      const imageCleanupFailures = updateData.imageUrl && updateData.imageUrl !== banner.imageUrl
+        ? await cleanupUnusedCloudinaryAssets([banner.imageUrl], "MARKETPLACE BANNER UPDATE")
+        : [];
+      res.json(imageCleanupFailures.length
+        ? { ...updated, imageCleanupWarning: "Banner was updated, but its prior image could not be permanently deleted." }
+        : updated);
     } catch (error: any) {
       sendApiError(res, error);
     }
@@ -8404,8 +8647,16 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.delete("/api/admin/marketplace-banners/:id", requireAuth, requireRole("admin", "super_admin"), requirePermission("manage_promotions"), async (req, res) => {
     try {
+      const banner = await storage.getMarketplaceBanner(req.params.id);
+      if (!banner) {
+        return res.status(404).json({ error: "Banner not found" });
+      }
       await storage.deleteMarketplaceBanner(req.params.id);
-      res.json({ success: true });
+      const imageCleanupFailures = await cleanupUnusedCloudinaryAssets([banner.imageUrl], "MARKETPLACE BANNER DELETE");
+      res.json({
+        success: true,
+        ...(imageCleanupFailures.length ? { imageCleanupWarning: "Banner was deleted, but its image could not be permanently deleted." } : {}),
+      });
     } catch (error: any) {
       sendApiError(res, error);
     }
@@ -19801,11 +20052,17 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.get("/api/admin/my-permissions", requireAuth, requireRole("admin", "super_admin"), async (req: AuthRequest, res) => {
     try {
       if (req.user!.role === "super_admin") {
+        const [storeDataPermission] = await db
+          .select({ canDeleteStoreData: adminPermissions.canDeleteStoreData })
+          .from(adminPermissions)
+          .where(eq(adminPermissions.userId, req.user!.id))
+          .limit(1);
         return res.json({
           canManageUsers: true, canManageProducts: true, canManageOrders: true, canManageStores: true,
           canManageCategories: true, canManageAdmins: true, canEditPasswords: true, canManageRoles: true,
           canManagePlatformSettings: true, canViewAnalytics: true, canManagePromotions: true,
           canManageReviews: true, canManagePayouts: true, canViewPayouts: true, canManageFeatures: true,
+          canDeleteStoreData: storeDataPermission?.canDeleteStoreData === true,
         });
       }
       const [row] = await db.select().from(adminPermissions).where(eq(adminPermissions.userId, req.user!.id)).limit(1);
@@ -19814,6 +20071,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         canManageCategories: true, canManageAdmins: false, canEditPasswords: false, canManageRoles: false,
         canManagePlatformSettings: true, canViewAnalytics: true, canManagePromotions: true,
         canManageReviews: true, canManagePayouts: true, canViewPayouts: true, canManageFeatures: false,
+        canDeleteStoreData: false,
       };
       res.json({ ...defaults, ...(row ? {
         canManageUsers: row.canManageUsers ?? defaults.canManageUsers,
@@ -19831,6 +20089,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         canManagePayouts: (row as any).canManagePayouts ?? defaults.canManagePayouts,
         canViewPayouts: (row as any).canViewPayouts ?? defaults.canViewPayouts,
         canManageFeatures: (row as any).canManageFeatures ?? defaults.canManageFeatures,
+        canDeleteStoreData: row.canDeleteStoreData ?? defaults.canDeleteStoreData,
       } : {}) });
     } catch (error: any) {
       res.status(500).json({ error: error.message });
@@ -19860,6 +20119,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           canViewAnalytics: adminPermissions.canViewAnalytics,
           canManagePromotions: adminPermissions.canManagePromotions,
           canManageReviews: adminPermissions.canManageReviews,
+          canDeleteStoreData: adminPermissions.canDeleteStoreData,
           maxProductsPerDay: adminPermissions.maxProductsPerDay,
           maxOrdersPerDay: adminPermissions.maxOrdersPerDay,
         })
@@ -19884,6 +20144,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         canManagePayouts: true,
         canViewPayouts: true,
         canManageFeatures: false,
+        canDeleteStoreData: false,
         maxProductsPerDay: 100,
         maxOrdersPerDay: 500,
       };
@@ -19912,6 +20173,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           canManagePayouts: (u as any).canManagePayouts ?? defaultPermissions.canManagePayouts,
           canViewPayouts: (u as any).canViewPayouts ?? defaultPermissions.canViewPayouts,
           canManageFeatures: (u as any).canManageFeatures ?? defaultPermissions.canManageFeatures,
+          canDeleteStoreData: u.canDeleteStoreData ?? defaultPermissions.canDeleteStoreData,
           maxProductsPerDay: u.maxProductsPerDay ?? defaultPermissions.maxProductsPerDay,
           maxOrdersPerDay: u.maxOrdersPerDay ?? defaultPermissions.maxOrdersPerDay,
         },
@@ -19951,6 +20213,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         "canManagePayouts",
         "canViewPayouts",
         "canManageFeatures",
+        "canDeleteStoreData",
       ] as const;
       const numberFields = ["maxProductsPerDay", "maxOrdersPerDay"] as const;
 
@@ -19959,6 +20222,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
         if (field in payload) {
           if (typeof payload[field] !== "boolean") {
             return res.status(400).json({ error: `${field} must be a boolean` });
+          }
+          if (field === "canDeleteStoreData" && payload[field] && targetUser.role !== "super_admin") {
+            return res.status(400).json({ error: "Store-data deletion permission is super-admin-only" });
           }
           updates[field] = payload[field];
         }
@@ -20656,6 +20922,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
           } catch (storeError) {
             console.error("[payments/initialize] Could not load store for split:", storeError);
           }
+        }
+        for (const order of orders) {
+          if (order.commissionRate != null) continue;
+          const store = order.storeId ? storesById[order.storeId] : undefined;
+          const rate = store?.commissionEnabled === false ? 0 : commissionRate;
+          order.commissionRate = rate.toFixed(2);
+          await storage.updateOrder(order.id, { commissionRate: order.commissionRate });
         }
         const plan = buildSellerSplitPlan({
           orders,
@@ -26137,6 +26410,154 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // ============ Store Routes ============
+  app.get("/api/admin/my-stores", requireAuth, requireRole("super_admin"), async (req: AuthRequest, res) => {
+    try {
+      res.json(await storage.getSuperAdminManagedStores(req.user!.id));
+    } catch (error: any) {
+      sendApiError(res, error);
+    }
+  });
+
+  app.post("/api/admin/my-stores", requireAuth, requireRole("super_admin"), async (req: AuthRequest, res) => {
+    try {
+      const name = String(req.body?.name || "").trim();
+      const description = String(req.body?.description || "").trim();
+      const storeType = String(req.body?.storeType || "").trim();
+      if (name.length < 3 || name.length > 100) {
+        return res.status(400).json({ error: "Store name must be between 3 and 100 characters." });
+      }
+      if (description.length > 2000) {
+        return res.status(400).json({ error: "Store description must be 2,000 characters or fewer." });
+      }
+      if (!(STORE_TYPES as readonly string[]).includes(storeType)) {
+        return res.status(400).json({ error: "Choose a valid store type." });
+      }
+      if (req.body?.commissionEnabled !== undefined && typeof req.body.commissionEnabled !== "boolean") {
+        return res.status(400).json({ error: "commissionEnabled must be a boolean." });
+      }
+      const isFoodStore = storeType === "food_beverages" || storeType === "restaurant";
+      const sellerUser = insertUserSchema.parse({
+        email: `managed-${randomUUID()}@managed.kiyumart.local`,
+        password: await hashPassword(randomUUID()),
+        name,
+        role: "seller",
+        storeName: name,
+        storeDescription: description,
+        storeType,
+      });
+      const created = await storage.createSuperAdminManagedStore(req.user!.id, sellerUser, {
+        name,
+        description: description || null,
+        logo: null,
+        storeType,
+        businessType: storeType === "restaurant" ? "restaurant" : isFoodStore ? "local_vendor" : "store",
+        isActive: true,
+        isApproved: true,
+        commissionEnabled: req.body?.commissionEnabled ?? true,
+      });
+      res.status(201).json(created.store);
+    } catch (error: any) {
+      sendApiError(res, error);
+    }
+  });
+
+  app.post("/api/admin/my-stores/:storeId/enter", requireAuth, requireRole("super_admin"), async (req: AuthRequest, res) => {
+    try {
+      const store = await storage.getStore(req.params.storeId);
+      if (!store || store.deletedAt || store.ownerSuperAdminId !== req.user!.id) {
+        return res.status(404).json({ error: "Managed store not found." });
+      }
+      if (!store.primarySellerId) {
+        return res.status(409).json({ error: "This store has no seller management profile." });
+      }
+      const seller = await storage.getUser(store.primarySellerId);
+      if (
+        !seller ||
+        seller.role !== "seller" ||
+        seller.isActive === false ||
+        seller.managedBySuperAdminId !== req.user!.id
+      ) {
+        return res.status(409).json({ error: "This store's management profile is unavailable." });
+      }
+
+      const authorization = String(req.headers.authorization || "");
+      const originalToken = String(
+        req.cookies?.token || (authorization.startsWith("Bearer ") ? authorization.slice(7) : ""),
+      );
+      const originalClaims = originalToken ? verifyToken(originalToken) : null;
+      if (!originalClaims || originalClaims.id !== req.user!.id || originalClaims.role !== "super_admin") {
+        return res.status(401).json({ error: "Your super-admin session could not be resumed later. Sign in again and retry." });
+      }
+
+      const cookieOptions = {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === "production",
+        sameSite: process.env.NODE_ENV === "production" ? "none" as const : "lax" as const,
+        path: "/",
+        maxAge: 6 * 60 * 60 * 1000,
+      };
+      res.cookie("managedStoreReturnToken", originalToken, cookieOptions);
+      res.cookie("token", generateManagedStoreToken(seller, req.user!.id, store.id), cookieOptions);
+      res.json({ success: true, storeId: store.id, storeName: store.name });
+    } catch (error: any) {
+      sendApiError(res, error);
+    }
+  });
+
+  app.post("/api/admin/my-stores/exit", requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const actingSuperAdminId = req.user?.actingSuperAdminId;
+      const managedStoreId = req.user?.managedStoreId;
+      const returnToken = String(req.cookies?.managedStoreReturnToken || "");
+      const returnClaims = returnToken ? verifyToken(returnToken) : null;
+      if (
+        req.user?.role !== "seller" ||
+        !actingSuperAdminId ||
+        !managedStoreId ||
+        !returnClaims ||
+        returnClaims.id !== actingSuperAdminId ||
+        returnClaims.role !== "super_admin"
+      ) {
+        return res.status(403).json({ error: "No resumable super-admin store session was found." });
+      }
+
+      const [superAdmin, seller, store] = await Promise.all([
+        storage.getUser(actingSuperAdminId),
+        storage.getUser(req.user.id),
+        storage.getStore(managedStoreId),
+      ]);
+      if (
+        !superAdmin ||
+        superAdmin.role !== "super_admin" ||
+        superAdmin.isActive === false ||
+        !seller ||
+        seller.managedBySuperAdminId !== superAdmin.id ||
+        !store ||
+        store.ownerSuperAdminId !== superAdmin.id ||
+        store.primarySellerId !== seller.id
+      ) {
+        return res.status(403).json({ error: "The super-admin store session is no longer valid." });
+      }
+
+      const cookieOptions = {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === "production",
+        sameSite: process.env.NODE_ENV === "production" ? "none" as const : "lax" as const,
+        path: "/",
+        maxAge: 7 * 24 * 60 * 60 * 1000,
+      };
+      res.cookie("token", returnToken, cookieOptions);
+      res.clearCookie("managedStoreReturnToken", {
+        path: "/",
+        secure: process.env.NODE_ENV === "production",
+        sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
+      });
+      res.json({ success: true });
+    } catch (error: any) {
+      sendApiError(res, error);
+    }
+  });
+
   app.post("/api/stores", requireAuth, requireRole("admin", "super_admin", "seller"), requirePermissionIfAdmin("manage_stores"), async (req: AuthRequest, res) => {
     try {
       if (rejectSellerContactInfo(req, res, [[req.body?.name, "Shop name"], [req.body?.description, "Shop description"], [req.body?.brandingConfig?.tagline, "Shop tagline"]])) return;
@@ -26365,15 +26786,36 @@ export async function registerRoutes(app: Express): Promise<Server> {
     try {
       if (rejectSellerContactInfo(req, res, [[req.body?.name, "Shop name"], [req.body?.description, "Shop description"], [req.body?.brandingConfig?.tagline, "Shop tagline"]])) return;
       const store = await storage.getStore(req.params.id);
-      if (!store) {
+      if (!store || store.deletedAt) {
         return res.status(404).json({ error: "Store not found" });
+      }
+      const patchAccessError = getStorePatchAccessError(req.user!.role, req.body);
+      if (patchAccessError) {
+        return res.status(patchAccessError.status).json({ error: patchAccessError.message });
       }
 
       // Sellers can only update their own store
       if (req.user!.role === "seller" && store.primarySellerId !== req.user!.id) {
         return res.status(403).json({ error: "Not authorized" });
       }
+      if (req.body?.commissionEnabled !== undefined) {
+        if (req.user!.role !== "super_admin") {
+          return res.status(403).json({ error: "Only a super admin can change store commission settings" });
+        }
+        if (typeof req.body.commissionEnabled !== "boolean") {
+          return res.status(400).json({ error: "commissionEnabled must be a boolean" });
+        }
+      }
 
+      const oldBranding = (store.brandingConfig || {}) as Record<string, unknown>;
+      const requestedBranding = (req.body?.brandingConfig || {}) as Record<string, unknown>;
+      const oldStoreImageUrls = [
+        ...(req.body?.logo !== undefined && req.body.logo !== store.logo && store.logo ? [store.logo] : []),
+        ...(req.body?.banner !== undefined && req.body.banner !== store.banner && store.banner ? [store.banner] : []),
+        ...(["logoOverride", "coverImage"] as const)
+          .filter((field) => requestedBranding[field] !== undefined && requestedBranding[field] !== oldBranding[field] && typeof oldBranding[field] === "string")
+          .map((field) => oldBranding[field] as string),
+      ];
       const updated = await storage.updateStore(req.params.id, req.body);
 
       // Keep seller user profile fields aligned when store details are edited directly.
@@ -26402,19 +26844,38 @@ export async function registerRoutes(app: Express): Promise<Server> {
         }
       }
 
-      res.json(updated);
+      const imageCleanupFailures = await cleanupUnusedCloudinaryAssets(oldStoreImageUrls, "STORE IMAGE UPDATE");
+      res.json(imageCleanupFailures.length
+        ? { ...updated, imageCleanupWarning: "Store changes were saved, but one or more previous images could not be permanently deleted." }
+        : updated);
     } catch (error: any) {
       sendApiError(res, error);
     }
   });
 
-  app.delete("/api/stores/:id", requireAuth, requireRole("admin", "super_admin"), requirePermission("manage_stores"), async (req: AuthRequest, res) => {
+  app.delete(
+    "/api/stores/:id",
+    requireAuth,
+    requireRole("super_admin"),
+    requireStoreDataDeletionPermission(),
+    async (req: AuthRequest, res) => {
     try {
-      const success = await storage.deleteStore(req.params.id);
-      if (!success) {
+      const store = await storage.getStore(req.params.id);
+      if (!store) {
         return res.status(404).json({ error: "Store not found" });
       }
-      res.json({ success: true });
+      if (String(req.body?.confirmStoreName || "").trim() !== store.name) {
+        return res.status(400).json({ error: "Type the exact store name to confirm this action" });
+      }
+      const success = await storage.deleteStore(req.params.id);
+      if (!success) {
+        return res.status(409).json({ error: "Store has already been removed" });
+      }
+      res.json({
+        success: true,
+        archived: true,
+        preserved: ["orders", "payments", "payouts", "accounting history", "seller account"],
+      });
     } catch (error: any) {
       sendApiError(res, error);
     }
@@ -26975,11 +27436,20 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.patch("/api/categories/:id", requireAuth, requireRole("admin", "super_admin"), requirePermission("manage_categories"), async (req: AuthRequest, res) => {
     try {
+      const category = await storage.getCategory(req.params.id);
+      if (!category) {
+        return res.status(404).json({ error: "Category not found" });
+      }
       const updated = await storage.updateCategory(req.params.id, req.body);
       if (!updated) {
         return res.status(404).json({ error: "Category not found" });
       }
-      res.json(updated);
+      const imageCleanupFailures = req.body?.image && req.body.image !== category.image
+        ? await cleanupUnusedCloudinaryAssets([category.image], "CATEGORY IMAGE UPDATE")
+        : [];
+      res.json(imageCleanupFailures.length
+        ? { ...updated, imageCleanupWarning: "Category was updated, but its prior image could not be permanently deleted." }
+        : updated);
     } catch (error: any) {
       sendApiError(res, error);
     }
@@ -27075,6 +27545,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (!success) {
         return res.status(404).json({ error: "Category not found" });
       }
+      const imageCleanupFailures = await cleanupUnusedCloudinaryAssets([category.image], "CATEGORY DELETE");
 
       if (sellerUserId) {
         const rejectionMessage = rejectionReason
@@ -27113,6 +27584,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         success: true,
         categoryId: category.id,
         message: `"${category.name}" was rejected successfully.`,
+        ...(imageCleanupFailures.length ? { imageCleanupWarning: "Category was removed, but its image could not be permanently deleted." } : {}),
       });
     } catch (error: any) {
       sendApiError(res, error);
@@ -27121,11 +27593,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.delete("/api/categories/:id", requireAuth, requireRole("admin", "super_admin"), requirePermission("manage_categories"), async (req: AuthRequest, res) => {
     try {
+      const category = await storage.getCategory(req.params.id);
+      if (!category) {
+        return res.status(404).json({ error: "Category not found" });
+      }
       const success = await storage.deleteCategory(req.params.id);
       if (!success) {
         return res.status(404).json({ error: "Category not found" });
       }
-      res.json({ success: true });
+      const imageCleanupFailures = await cleanupUnusedCloudinaryAssets([category.image], "CATEGORY DELETE");
+      res.json({
+        success: true,
+        ...(imageCleanupFailures.length ? { imageCleanupWarning: "Category was removed, but its image could not be permanently deleted." } : {}),
+      });
     } catch (error: any) {
       sendApiError(res, error);
     }
@@ -27396,12 +27876,24 @@ export async function registerRoutes(app: Express): Promise<Server> {
       } else if (userRole !== "admin" && userRole !== "super_admin") {
         return res.status(403).json({ error: "Unauthorized" });
       }
-
+      let permanentlyDeleted = false;
+      try {
+        permanentlyDeleted = await deleteCloudinaryAssetIfUnreferenced(item.url, item.id);
+      } catch (error) {
+        console.error("[MEDIA LIBRARY DELETE] Permanent Cloudinary cleanup failed:", error);
+        return sendApiError(res, error);
+      }
       const success = await storage.deleteMediaLibraryItem(req.params.id);
       if (!success) {
         return res.status(404).json({ error: "Media item not found" });
       }
-      res.json({ success: true });
+      res.json({
+        success: true,
+        permanentlyDeleted,
+        ...(!permanentlyDeleted
+          ? { message: "The media library item was removed. Its file was retained because it is still referenced or is not a Cloudinary upload." }
+          : {}),
+      });
     } catch (error: any) {
       sendApiError(res, error);
     }

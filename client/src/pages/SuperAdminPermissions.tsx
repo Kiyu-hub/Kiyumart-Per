@@ -334,10 +334,11 @@ interface AdminPermRecord {
     canEditPasswords: boolean; canManageRoles: boolean; canManagePlatformSettings: boolean;
     canViewAnalytics: boolean; canManagePromotions: boolean; canManageReviews: boolean;
     canManagePayouts: boolean; canViewPayouts: boolean; canManageFeatures: boolean;
+    canDeleteStoreData: boolean;
   };
 }
 
-const ADMIN_PERM_LABELS: { key: keyof AdminPermRecord["permissions"]; label: string; description: string; superAdminOnly?: boolean }[] = [
+const ADMIN_PERM_LABELS: { key: keyof AdminPermRecord["permissions"]; label: string; description: string; superAdminOnly?: boolean; onlyForSuperAdminTarget?: boolean }[] = [
   { key: "canManageUsers", label: "Manage Users", description: "View, edit, approve, reject buyers/sellers/riders (not other admins)" },
   { key: "canManageProducts", label: "Manage Products", description: "View, edit, approve, delete any product platform-wide" },
   { key: "canManageOrders", label: "Manage Orders", description: "Update order status, assign riders, resolve disputes" },
@@ -353,6 +354,7 @@ const ADMIN_PERM_LABELS: { key: keyof AdminPermRecord["permissions"]; label: str
   { key: "canManageAdmins", label: "Manage Admins", description: "Create and manage admin accounts (super admin territory)", superAdminOnly: true },
   { key: "canEditPasswords", label: "Edit Passwords", description: "Reset or override any user password", superAdminOnly: true },
   { key: "canManageRoles", label: "Manage Roles", description: "Modify role policy and assignments", superAdminOnly: true },
+  { key: "canDeleteStoreData", label: "Delete Store Data", description: "Archive a store and remove its active catalog while preserving orders, payment/payout history, and the owner account.", onlyForSuperAdminTarget: true },
 ];
 
 function AdminPermissionsSection() {
@@ -378,21 +380,21 @@ function AdminPermissionsSection() {
       return res.json();
     },
     onSuccess: (_, { userId }) => {
-      toast({ title: "Permissions saved", description: "Admin permissions updated successfully." });
+      toast({ title: "Permissions saved", description: "Account permissions updated successfully." });
       setPendingChanges((prev) => { const next = { ...prev }; delete next[userId]; return next; });
       refetch();
     },
     onError: (err: any) => toast({ title: "Save failed", description: err.message, variant: "destructive" }),
   });
 
-  const onlineAdmins = admins.filter((a) => a.role === "admin");
+  const permissionUsers = admins.filter((a) => a.role === "admin" || a.role === "super_admin");
 
   if (isLoading) return <div className="flex justify-center py-8"><Loader2 className="h-6 w-6 animate-spin text-primary" /></div>;
-  if (onlineAdmins.length === 0) return <Card><CardContent className="py-10 text-center text-sm text-muted-foreground">No admin users found.</CardContent></Card>;
+  if (permissionUsers.length === 0) return <Card><CardContent className="py-10 text-center text-sm text-muted-foreground">No admin users found.</CardContent></Card>;
 
   return (
     <div className="space-y-3">
-      {onlineAdmins.map((admin) => {
+      {permissionUsers.map((admin) => {
         const isOpen = expandedAdmin === admin.id;
         const local = { ...admin.permissions, ...(pendingChanges[admin.id] || {}) };
         const hasPending = Object.keys(pendingChanges[admin.id] || {}).length > 0;
@@ -419,20 +421,21 @@ function AdminPermissionsSection() {
             {isOpen && (
               <CardContent className="pt-0 space-y-4 border-t">
                 <div className="grid gap-2 sm:grid-cols-2 pt-4">
-                  {ADMIN_PERM_LABELS.map(({ key, label, description, superAdminOnly }) => {
+                  {ADMIN_PERM_LABELS.map(({ key, label, description, superAdminOnly, onlyForSuperAdminTarget }) => {
                     const isOn = !!local[key];
+                    const permissionDisabled = superAdminOnly || (onlyForSuperAdminTarget && admin.role !== "super_admin");
                     return (
-                      <div key={key} className={`flex items-start justify-between rounded-lg border px-3 py-2.5 ${superAdminOnly ? "opacity-60" : ""}`}>
+                      <div key={key} className={`flex items-start justify-between rounded-lg border px-3 py-2.5 ${permissionDisabled ? "opacity-60" : ""}`}>
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center gap-1.5">
                             <p className="text-xs font-medium truncate">{label}</p>
-                            {superAdminOnly && <Badge variant="secondary" className="text-[9px] px-1 py-0">SA Only</Badge>}
+                            {(superAdminOnly || onlyForSuperAdminTarget) && <Badge variant="secondary" className="text-[9px] px-1 py-0">SA Only</Badge>}
                           </div>
                           <p className="text-[11px] text-muted-foreground mt-0.5 leading-tight">{description}</p>
                         </div>
                         <Switch
                           checked={isOn}
-                          disabled={superAdminOnly}
+                          disabled={permissionDisabled}
                           onCheckedChange={(checked) => {
                             setPendingChanges((prev) => ({
                               ...prev,

@@ -16,6 +16,7 @@
  */
 import ProductVideoField from "@/components/ProductVideoField";
 import MediaRotationButton from "@/components/MediaRotationButton";
+import { restoreCloudinaryOriginalUrl } from "@/lib/cloudinaryMedia";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -448,6 +449,43 @@ export default function MobileAddProductWizard({ open, onClose, store, userId, e
     if (target === "__single") setSinglePhotos((p) => p.filter((u) => u !== url));
     else setColours((p) => p.map((c) => (c.id === target ? { ...c, images: c.images.filter((u) => u !== url) } : c)));
   };
+  const handleStudioPhotosToggle = async (enabled: boolean) => {
+    if (uploadingFor) return;
+    setUploadingFor("__studio");
+    try {
+      const mapPhotos = async (photos: string[]) => Promise.all(photos.map(async (url) => {
+        if (!enabled) return restoreCloudinaryOriginalUrl(url) || url;
+        return (await makeStudioPhoto({ url })).url;
+      }));
+
+      if (hasOptions) {
+        const updatedColours = await Promise.all(colours.map(async (colour) => ({
+          ...colour,
+          images: await mapPhotos(colour.images),
+        })));
+        setColours(updatedColours);
+        if (enabled && updatedColours.some((colour) => colour.images.some((url) => !url.includes("/e_background_removal/")))) {
+          toast({ title: "Some photos kept as they are", description: "Studio processing wasn't available for every photo. Original photos are still selected." });
+        }
+      } else {
+        const updatedPhotos = await mapPhotos(singlePhotos);
+        setSinglePhotos(updatedPhotos);
+        if (enabled && updatedPhotos.some((url) => !url.includes("/e_background_removal/"))) {
+          toast({ title: "Some photos kept as they are", description: "Studio processing wasn't available for every photo. Original photos are still selected." });
+        }
+      }
+      setStudioPhotos(enabled);
+    } finally {
+      setUploadingFor(null);
+    }
+  };
+  const makePhotoPrimary = (target: string, url: string) => {
+    const moveToFront = (photos: string[]) => [url, ...photos.filter((photo) => photo !== url)];
+    if (target === "__single") setSinglePhotos((photos) => moveToFront(photos));
+    else setColours((current) => current.map((colour) => (
+      colour.id === target ? { ...colour, images: moveToFront(colour.images) } : colour
+    )));
+  };
   const setMeasure = (size: string, key: string, v: string, body = false) => {
     const clean = v.replace(/[^0-9.]/g, "");
     (body ? setBodyMeasures : setMeasures)((prev) => ({ ...prev, [size]: { ...(prev[size] || {}), [key]: clean } }));
@@ -782,7 +820,7 @@ export default function MobileAddProductWizard({ open, onClose, store, userId, e
                     <div className="text-[13px] font-bold">Studio photos</div>
                     <p className="text-xs leading-snug text-muted-foreground">Removes the background and puts your product on clean white, like the photos on KiyuMart.</p>
                   </div>
-                  <Toggle on={studioPhotos} onChange={setStudioPhotos} label="Studio photos" />
+                  <Toggle on={studioPhotos} onChange={(enabled) => { void handleStudioPhotosToggle(enabled); }} label="Studio photos" />
                 </div>
                 <div className="flex flex-col gap-2">
                   <div className="text-[13px] font-bold">{isBeauty ? "Shades & photos" : "Colours & photos"}</div>
@@ -797,12 +835,21 @@ export default function MobileAddProductWizard({ open, onClose, store, userId, e
                             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12" /></svg>
                           </button>
                         </div>
-                        <div className="flex flex-wrap gap-1.5">
-                          {c.images.map((u) => (
-                            <div key={u} className="relative h-14 w-11 overflow-visible">
-                              <img src={u} alt="" className="h-14 w-11 rounded-md border border-border object-cover" />
-                              <button type="button" aria-label="Remove photo" onClick={() => removePhoto(c.id, u)} className="absolute right-0.5 top-0.5 grid h-4 w-4 place-items-center rounded-full bg-black/60 text-[10px] text-white">×</button>
-                              <div className="absolute bottom-0.5 right-0.5">
+                        <div className="grid grid-cols-2 gap-3">
+                          {c.images.map((u, index) => (
+                            <div key={u} className="overflow-hidden rounded-xl border border-border bg-background">
+                              <div className="relative aspect-square bg-muted/40 p-2">
+                                <img src={u} alt={`${c.name} product photo ${index + 1}`} className="h-full w-full rounded object-contain" loading="lazy" />
+                                {colours[0]?.id === c.id && index === 0 && (
+                                  <span className="absolute left-3 top-3 rounded bg-primary px-2 py-1 text-[11px] font-semibold text-primary-foreground">Cover image</span>
+                                )}
+                              </div>
+                              <div className="flex flex-wrap items-center gap-2 border-t border-border p-2">
+                                {index > 0 && (
+                                  <button type="button" onClick={() => makePhotoPrimary(c.id, u)} className="min-h-9 rounded-lg border border-border px-2 text-xs font-semibold text-foreground">
+                                    Set first for colour
+                                  </button>
+                                )}
                                 <MediaRotationButton
                                   value={u}
                                   compact
@@ -813,11 +860,14 @@ export default function MobileAddProductWizard({ open, onClose, store, userId, e
                                     })));
                                   }}
                                 />
+                                <button type="button" aria-label={`Remove ${c.name} photo ${index + 1}`} onClick={() => removePhoto(c.id, u)} className="grid h-9 w-9 place-items-center rounded-lg text-muted-foreground hover:bg-muted">
+                                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12" /></svg>
+                                </button>
                               </div>
                             </div>
                           ))}
                           {c.images.length < 8 && (
-                            <label className="grid h-14 w-11 cursor-pointer place-items-center rounded-md border border-dashed border-muted-foreground text-lg text-primary">
+                            <label className="grid aspect-square cursor-pointer place-items-center rounded-xl border-2 border-dashed border-muted-foreground text-2xl text-primary">
                               {uploadingFor === c.id ? <span className="h-4 w-4 animate-spin rounded-full border-2 border-primary border-t-transparent" /> : "+"}
                               <input type="file" accept="image/*" multiple className="sr-only" aria-label={`Add photos for ${c.name}`} onChange={(e) => { void handlePhotos(e.target.files, c.id); e.target.value = ""; }} />
                             </label>
@@ -875,19 +925,36 @@ export default function MobileAddProductWizard({ open, onClose, store, userId, e
                     <div className="text-[13px] font-bold">Studio photos</div>
                     <p className="text-xs leading-snug text-muted-foreground">Removes the background and puts your product on clean white, like the photos on KiyuMart.</p>
                   </div>
-                  <Toggle on={studioPhotos} onChange={setStudioPhotos} label="Studio photos" />
+                  <Toggle on={studioPhotos} onChange={(enabled) => { void handleStudioPhotosToggle(enabled); }} label="Studio photos" />
                 </div>
                 <div className="flex flex-col gap-2">
                   <div className="text-[13px] font-bold">Photos (at least 3)</div>
-                  <div className="flex flex-wrap gap-2">
-                    {singlePhotos.map((u) => (
-                      <button key={u} type="button" aria-label="Remove photo" onClick={() => removePhoto("__single", u)} className="relative h-[90px] w-[72px] overflow-hidden rounded-xl border border-border">
-                        <img src={u} alt="" className="h-full w-full object-cover" />
-                        <span className="absolute right-1 top-1 grid h-5 w-5 place-items-center rounded-full bg-black/60 text-xs text-white">×</span>
-                      </button>
+                  <div className="grid grid-cols-2 gap-3">
+                    {singlePhotos.map((u, index) => (
+                      <div key={u} className="overflow-hidden rounded-xl border border-border bg-background">
+                        <div className="relative aspect-square bg-muted/40 p-2">
+                          <img src={u} alt={`Product photo ${index + 1}`} className="h-full w-full rounded object-contain" loading="lazy" />
+                          {index === 0 && <span className="absolute left-3 top-3 rounded bg-primary px-2 py-1 text-[11px] font-semibold text-primary-foreground">Cover image</span>}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2 border-t border-border p-2">
+                          {index > 0 && (
+                            <button type="button" onClick={() => makePhotoPrimary("__single", u)} className="min-h-9 rounded-lg border border-border px-3 text-xs font-semibold text-foreground">
+                              Make cover
+                            </button>
+                          )}
+                          <MediaRotationButton
+                            value={u}
+                            compact
+                            onChange={(rotated) => setSinglePhotos((photos) => photos.map((photo) => photo === u ? rotated : photo))}
+                          />
+                          <button type="button" aria-label={`Remove product photo ${index + 1}`} onClick={() => removePhoto("__single", u)} className="grid h-9 w-9 place-items-center rounded-lg text-muted-foreground hover:bg-muted">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12" /></svg>
+                          </button>
+                        </div>
+                      </div>
                     ))}
                     {singlePhotos.length < 8 && (
-                      <label className="grid h-[90px] w-[72px] cursor-pointer place-items-center rounded-xl border border-dashed border-muted-foreground text-2xl text-primary">
+                      <label className="grid aspect-square cursor-pointer place-items-center rounded-xl border-2 border-dashed border-muted-foreground text-2xl text-primary">
                         {uploadingFor === "__single" ? <span className="h-5 w-5 animate-spin rounded-full border-2 border-primary border-t-transparent" /> : "+"}
                         <input type="file" accept="image/*" multiple className="sr-only" aria-label="Add photos" onChange={(e) => { void handlePhotos(e.target.files, "__single"); e.target.value = ""; }} />
                       </label>

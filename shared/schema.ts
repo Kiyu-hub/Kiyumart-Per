@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { pgTable, text, varchar, integer, decimal, timestamp, boolean, jsonb, pgEnum, unique, serial, index } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, integer, decimal, timestamp, boolean, jsonb, pgEnum, unique, serial, index, type AnyPgColumn } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
@@ -116,6 +116,7 @@ export const users = pgTable("users", {
   password: text("password").notNull(),
   name: text("name").notNull(),
   role: userRoleEnum("role").notNull().default("buyer"),
+  managedBySuperAdminId: varchar("managed_by_super_admin_id").references((): AnyPgColumn => users.id, { onDelete: "cascade" }),
   requestedRole: userRoleEnum("requested_role"),
   phone: text("phone"),
   isActive: boolean("is_active").default(true),
@@ -191,6 +192,7 @@ export const adminPermissions = pgTable("admin_permissions", {
   canManagePayouts: boolean("can_manage_payouts").default(true),
   canViewPayouts: boolean("can_view_payouts").default(true),
   canManageFeatures: boolean("can_manage_features").default(false),
+  canDeleteStoreData: boolean("can_delete_store_data").default(false),
   maxProductsPerDay: integer("max_products_per_day").default(100),
   maxOrdersPerDay: integer("max_orders_per_day").default(500),
   createdAt: timestamp("created_at").defaultNow(),
@@ -379,6 +381,9 @@ export const platformSettings = pgTable("platform_settings", {
 export const stores = pgTable("stores", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   primarySellerId: varchar("primary_seller_id").references(() => users.id).unique(), // Unique constraint: one store per seller
+  ownerSuperAdminId: varchar("owner_super_admin_id").references(() => users.id, { onDelete: "set null" }),
+  deletedAt: timestamp("deleted_at"),
+  commissionEnabled: boolean("commission_enabled").notNull().default(true),
   name: text("name").notNull(),
   description: text("description"),
   logo: text("logo"),
@@ -585,6 +590,7 @@ export const orders = pgTable("orders", {
   // through the split for that reference ({ reference, paidBySplit, at }).
   // The payout code reads it so a split-paid seller is never transferred again.
   paystackSplit: jsonb("paystack_split"),
+  commissionRate: decimal("commission_rate", { precision: 5, scale: 2 }),
   qrCode: text("qr_code"),
   deliveryOtp: varchar("delivery_otp", { length: 6 }),
   pickupOtp: varchar("pickup_otp", { length: 6 }),

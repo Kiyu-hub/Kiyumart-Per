@@ -38,6 +38,26 @@ export function isCloudinaryMediaUrl(value: string): boolean {
   return Boolean(url && getUploadPath(url));
 }
 
+export function restoreCloudinaryOriginalUrl(value: string): string | null {
+  const url = parseCloudinaryUrl(value);
+  if (!url) return null;
+
+  const segments = url.pathname.split("/");
+  const uploadIndex = segments.lastIndexOf("upload");
+  if (uploadIndex < 0) return null;
+
+  const isVersion = (segment: string) => /^v\d+$/.test(segment);
+  const assetIndex = segments.findIndex(
+    (segment, index) =>
+      index > uploadIndex &&
+      (isVersion(segment) || !CLOUDINARY_TRANSFORM_SEGMENT.test(segment)),
+  );
+  if (assetIndex < 0) return null;
+
+  url.pathname = [...segments.slice(0, uploadIndex + 1), ...segments.slice(assetIndex)].join("/");
+  return url.toString();
+}
+
 export function getCloudinaryMediaRotation(value: string): number {
   const url = parseCloudinaryUrl(value);
   if (!url) return 0;
