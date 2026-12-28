@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useMobileDevice } from "@/hooks/useMobileDevice";
 import { MobileSellerShell, Pills, Spinner, EmptyState, StatusBadge, SectionLabel, MI } from "@/components/mobile/MobileSellerShell";
 import { ListRow, PhoneSearch, Thumb, Initial, SmallButton, Muted, ghs, shortDate } from "@/components/mobile/AdminPhone";
@@ -11,7 +11,7 @@ import { DataExportButtons } from "@/components/DataExportButtons";
 import PaystackReconciliationPanel from "@/components/admin/PaystackReconciliationPanel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
@@ -118,25 +118,6 @@ interface PayoutLedgerRow {
 
 type FilterTab = "all" | "pending" | "processing" | "completed" | "verified_paid" | "audit_required" | "missing_setup";
 type HistoryTab = "all" | "pending" | "processing" | "completed";
-
-function CollapsibleDashboardNote({
-  title = "Notes",
-  defaultOpen = false,
-  children,
-}: {
-  title?: string;
-  defaultOpen?: boolean;
-  children: ReactNode;
-}) {
-  return (
-    <details className="text-xs text-muted-foreground" open={defaultOpen}>
-      <summary className="cursor-pointer text-xs font-medium text-muted-foreground hover:text-foreground">
-        {title}
-      </summary>
-      <div className="mt-1 space-y-1">{children}</div>
-    </details>
-  );
-}
 
 const statusTone: Record<Payout["status"] | "audit_required", string> = {
   pending: "text-amber-700 dark:text-amber-300",
@@ -911,10 +892,7 @@ export default function AdminSellersPayouts() {
           <Card>
             <CardHeader>
               <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
-                <div>
-                  <CardTitle>Payout History</CardTitle>
-                  <CardDescription>Live payout records for this seller account.</CardDescription>
-                </div>
+                <CardTitle>Payout History</CardTitle>
                 <Tabs value={historyTab} onValueChange={(value) => setHistoryTab(value as HistoryTab)}>
                   <TabsList>
                     <TabsTrigger value="all">All</TabsTrigger>
@@ -1202,73 +1180,11 @@ export default function AdminSellersPayouts() {
 
         <PaystackReconciliationPanel />
 
-        <Card className="border-border/70 bg-card shadow-sm">
-          <details>
-            <summary className="cursor-pointer list-none px-6 py-5">
-              <div className="flex items-center justify-between gap-4">
-                <div>
-                  <p className="text-base font-semibold">How Seller Settlement Works</p>
-                  <p className="mt-1 text-sm text-muted-foreground">
-                    Expand to view the full finance explanation for seller settlement, fees, and payout totals.
-                  </p>
-                </div>
-                <span className="text-xs font-medium text-muted-foreground">Show / Hide</span>
-              </div>
-            </summary>
-            <CardContent className="space-y-4 pt-0">
-              <CardDescription>
-                This page separates verified Paystack split settlements from queued transfers. Automated transfers require AUTO_TRANSFER_PAYOUTS=true; checkout processing fees and payout transfer fees are tracked separately.
-              </CardDescription>
-              <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-6">
-                <div className="rounded-xl border border-border/70 bg-background/80 p-4">
-                  <p className="text-sm font-medium">Seller Share</p>
-                  <p className="mt-1 text-sm text-muted-foreground">
-                    Seller settlement comes from merchandise subtotal minus coupon discount and minus platform commission.
-                  </p>
-                </div>
-                <div className="rounded-xl border border-border/70 bg-background/80 p-4">
-                  <p className="text-sm font-medium">Delivery Fees</p>
-                  <p className="mt-1 text-sm text-muted-foreground">
-                    Delivery charges are not added to seller settlement. They are tracked separately on the platform side.
-                  </p>
-                </div>
-                <div className="rounded-xl border border-border/70 bg-background/80 p-4">
-                  <p className="text-sm font-medium">Processing Fees</p>
-                  <p className="mt-1 text-sm text-muted-foreground">
-                    Processor fees represent the exact Paystack checkout fee paid by the customer and do not reduce or increase seller settlement amount.
-                  </p>
-                </div>
-                <div className="rounded-xl border border-border/70 bg-background/80 p-4">
-                  <p className="text-sm font-medium">Payout Transfer Costs</p>
-                  <p className="mt-1 text-sm text-muted-foreground">
-                    Paystack payout costs are tracked separately from checkout fees and commission. Reference payout costs are GHS 1 for mobile money and GHS 8 for bank transfer.
-                  </p>
-                </div>
-                <div className="rounded-xl border border-border/70 bg-background/80 p-4">
-                  <p className="text-sm font-medium">Pending Balance</p>
-                  <p className="mt-1 text-sm text-muted-foreground">
-                    Pending balance reflects seller shares not yet verified as paid; inspect the order ledger for setup, transfer, or audit reasons.
-                  </p>
-                </div>
-                <div className="rounded-xl border border-border/70 bg-background/80 p-4">
-                  <p className="text-sm font-medium">Why Totals Differ</p>
-                  <p className="mt-1 text-sm text-muted-foreground">
-                    Gross checkout money does not equal seller payout totals. Checkout also includes platform commission, customer-paid processing fees, delivery charges, discounts, and orders still awaiting verified payout completion.
-                  </p>
-                </div>
-              </div>
-            </CardContent>
-          </details>
-        </Card>
-
         <Card>
           <CardHeader>
             <div className="grid gap-4 2xl:grid-cols-[minmax(0,1fr)_auto] 2xl:items-end">
-              <div className="min-w-0 max-w-2xl">
+              <div className="min-w-0">
                 <CardTitle>Seller Settlement Queue</CardTitle>
-                <CardDescription className="max-w-2xl text-sm leading-7 md:leading-relaxed">
-                  Search sellers, review pending balances, and open each payout profile for detailed history.
-                </CardDescription>
               </div>
               <div className="flex w-full min-w-0 flex-col gap-3 2xl:w-auto 2xl:items-end">
                 <div className="relative w-full 2xl:max-w-[320px]">

@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useMobileDevice } from "@/hooks/useMobileDevice";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { ListRow, Muted } from "@/components/mobile/AdminPhone";
+import { Muted } from "@/components/mobile/AdminPhone";
 import { SectionLabel } from "@/components/mobile/MobileSellerShell";
 import { RefreshCw } from "lucide-react";
 import { formatPaystackSplitShare, getPaystackMainAccountShare } from "@shared/paystackSplitDisplay";
@@ -72,6 +72,13 @@ interface ReconciliationData {
     sellerIds: string[];
     sellerName: string | null;
     stores: Array<{ id: string; name: string; commissionEnabled: boolean }>;
+    sellerLedgers: Array<{
+      sellerId: string;
+      sellerName: string;
+      commissionRecords: number;
+      platformCommissionGhs: number;
+      sellerShareGhs: number;
+    }>;
   }> & {
     unmatchedInternalAccounts: Array<{
       sellerId: string | null;
@@ -163,6 +170,141 @@ export default function PaystackReconciliationPanel({
   const balanceGhs = data?.account.currencies.find((balance) => balance.currency === "GHS")?.balanceGhs;
   const errorText = error instanceof Error ? error.message : "Could not load Paystack reconciliation.";
   const totalHistoryPages = Math.max(1, Math.ceil(Math.max(data?.transactions.total ?? 0, data?.transfers.total ?? 0) / (data?.historyPerPage || 25)));
+  const allAccountCodes = new Set([
+    ...sellerAccounts.map((account) => account.code),
+    ...unmatchedAccounts.map((account) => account.subaccountCode),
+  ]);
+  const unlinkedSplits = relevantSplits.filter((split) =>
+    !split.subaccounts.some((entry) => allAccountCodes.has(entry.code)),
+  );
+  const renderAccountDetails = (account: ReconciliationData["subaccounts"]["items"][number]) => {
+    const accountSplits = relevantSplits.filter((split) => split.subaccounts.some((entry) => entry.code === account.code));
+    const accountSplitCodes = new Set(accountSplits.map((split) => split.code));
+    const accountTransactions = sellerTransactions.filter((transaction) =>
+      transaction.subaccountCode === account.code ||
+      Boolean(transaction.splitCode && accountSplitCodes.has(transaction.splitCode)) ||
+      Boolean(sellerId && account.sellerIds.includes(sellerId) && sellerTransactionReferences.has(transaction.reference)),
+    );
+    const accountTransfers = sellerTransfers.filter((transfer) =>
+      transfer.recipientCode === account.code ||
+      Boolean(sellerId && account.sellerIds.includes(sellerId) && sellerPayoutReferences.has(transfer.reference)),
+    );
+    const status = account.active === null ? "Status unavailable" : account.active ? "Active" : "Inactive";
+
+    return (
+      <details key={account.code} className="border-b last:border-b-0">
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-3 py-3 [&::-webkit-details-marker]:hidden">
+          <span className="min-w-0 truncate text-sm font-medium">{account.businessName}</span>
+          <span className={`shrink-0 text-xs ${account.active && account.verified ? "text-emerald-700 dark:text-emerald-300" : "text-amber-700 dark:text-amber-300"}`}>
+            {status} · {account.verified ? "Verified" : "Unverified"}
+          </span>
+        </summary>
+        <div className="space-y-4 px-3 pb-4">
+          <dl className="grid grid-cols-2 gap-x-5 gap-y-3 border-t pt-3 text-sm sm:grid-cols-3">
+            <div><dt className="text-xs text-muted-foreground">Seller</dt><dd className="mt-1 break-words">{account.sellerName || "Unlinked"}</dd></div>
+            <div><dt className="text-xs text-muted-foreground">Subaccount</dt><dd className="mt-1 break-all">{account.code}</dd></div>
+            <div><dt className="text-xs text-muted-foreground">Settlement</dt><dd className="mt-1">{account.settlementBank || "Unavailable"}{account.accountNumberLast4 ? ` ···· ${account.accountNumberLast4}` : ""}</dd></div>
+            <div><dt className="text-xs text-muted-foreground">Currency</dt><dd className="mt-1">{account.currency}</dd></div>
+            <div><dt className="text-xs text-muted-foreground">Fallback commission</dt><dd className="mt-1">{account.percentageCharge === null ? "Unavailable" : `${account.percentageCharge}%`}</dd></div>
+            <div><dt className="text-xs text-muted-foreground">Linked stores</dt><dd className="mt-1 break-words">{account.stores.map((store) => `${store.name}${store.commissionEnabled ? "" : " (commission off)"}`).join(", ") || "None"}</dd></div>
+          </dl>
+
+          {account.sellerLedgers.length > 0 && (
+            <div>
+              <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Platform ledger · lifetime</h4>
+              <div className="divide-y border-y">
+                {account.sellerLedgers.map((ledger) => (
+                  <div key={ledger.sellerId} className="grid grid-cols-2 gap-3 py-2 text-sm sm:grid-cols-4">
+                    <span className="col-span-2 font-medium sm:col-span-1">{ledger.sellerName}</span>
+                    <span>Seller share {money(ledger.sellerShareGhs)}</span>
+                    <span>Commission {money(ledger.platformCommissionGhs)}</span>
+                    <span>{ledger.commissionRecords.toLocaleString()} records</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div>
+            <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Split rules · {accountSplits.length}</h4>
+            {accountSplits.length === 0 ? <p className="text-sm text-muted-foreground">No saved rule uses this subaccount.</p> : (
+              <div className="divide-y border-y">
+                {accountSplits.map((split) => {
+                  const sellerShare = split.subaccounts.find((entry) => entry.code === account.code)?.share ?? null;
+                  return (
+                    <details key={split.code || split.id} className="py-2">
+                      <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-sm [&::-webkit-details-marker]:hidden">
+                        <span className="min-w-0 break-all font-medium">{split.name}</span>
+                        <span className="shrink-0 text-xs text-muted-foreground">
+                          {split.active ? "Active" : "Inactive"} · {formatPaystackSplitShare(split.type, sellerShare, split.currency)}
+                        </span>
+                      </summary>
+                      <p className="mt-1 text-[11px] text-muted-foreground">
+                        {split.name.startsWith("KiyuMart checkout km_momo_") ? "KiyuMart checkout format" : "Origin unverified"}
+                      </p>
+                      <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-2 text-xs text-muted-foreground sm:grid-cols-3">
+                        <div><dt>Split code</dt><dd className="break-all text-foreground">{split.code}</dd></div>
+                        <div><dt>Paystack ID</dt><dd className="break-all text-foreground">{split.id || "Unavailable"}</dd></div>
+                        <div><dt>Type / currency</dt><dd className="text-foreground">{split.type} · {split.currency}</dd></div>
+                        <div><dt>Seller share</dt><dd className="text-foreground">{formatPaystackSplitShare(split.type, sellerShare, split.currency)}</dd></div>
+                        <div><dt>Main account share</dt><dd className="text-foreground">{getPaystackMainAccountShare(split.type, split.subaccounts.map((entry) => entry.share))}</dd></div>
+                        <div><dt>Fee bearer</dt><dd className="text-foreground">{split.bearerType || "Unavailable"}</dd></div>
+                        <div><dt>Created</dt><dd className="text-foreground">{shortDate(split.createdAt)}</dd></div>
+                      </dl>
+                    </details>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          <div>
+            <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Transactions · {accountTransactions.length} on this page</h4>
+            {accountTransactions.length === 0 ? <p className="text-sm text-muted-foreground">No matching transaction on this page.</p> : (
+              <div className="divide-y border-y">
+                {accountTransactions.map((transaction) => {
+                  const transactionSplit = accountSplits.find((split) => split.code === transaction.splitCode);
+                  const share = transactionSplit?.subaccounts.find((entry) => entry.code === account.code)?.share;
+                  return (
+                    <div key={transaction.id || transaction.reference} className="grid grid-cols-[minmax(0,1fr)_auto] gap-3 py-2 text-sm">
+                      <div className="min-w-0">
+                        <p className="break-all font-medium">{transaction.reference || "Reference unavailable"}</p>
+                        <p className="text-xs text-muted-foreground">{transaction.channel || "Channel unavailable"} · {shortDate(transaction.paidAt || transaction.createdAt)}{transaction.splitCode ? ` · ${transaction.splitCode}` : ""}</p>
+                      </div>
+                      <div className="text-right">
+                        <p>{optionalMoney(transaction.amountGhs, transaction.currency)}</p>
+                        <p className="text-xs text-muted-foreground">{transaction.status}{share == null ? "" : ` · rule share ${formatPaystackSplitShare(transactionSplit?.type || "flat", share, transaction.currency)}`}</p>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          <div>
+            <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Transfers · {accountTransfers.length} on this page</h4>
+            {accountTransfers.length === 0 ? <p className="text-sm text-muted-foreground">No matching transfer on this page.</p> : (
+              <div className="divide-y border-y">
+                {accountTransfers.map((transfer) => (
+                  <div key={transfer.id || transfer.reference} className="grid grid-cols-[minmax(0,1fr)_auto] gap-3 py-2 text-sm">
+                    <div className="min-w-0">
+                      <p className="break-all font-medium">{transfer.reference || "Reference unavailable"}</p>
+                      <p className="text-xs text-muted-foreground">{transfer.transferCode || "Transfer code unavailable"} · {shortDate(transfer.createdAt)}{transfer.reason ? ` · ${transfer.reason}` : ""}</p>
+                    </div>
+                    <div className="text-right">
+                      <p>{optionalMoney(transfer.amountGhs, transfer.currency)}</p>
+                      <p className="text-xs text-muted-foreground">{transfer.status}</p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      </details>
+    );
+  };
 
   if (isMobile) {
     return (
@@ -184,8 +326,8 @@ export default function PaystackReconciliationPanel({
           </div>
           {isLoading ? <Muted>Loading Paystack account, split and transfer data…</Muted> : error ? <Muted>{errorText}</Muted> : data && (<>
             {!data.configured && <Muted>{data.message || "Paystack keys are not configured."}</Muted>}
-            {data.keyMode === "test" && <Muted>Test mode is active; these are not live settlements.</Muted>}
-            <div style={{ display: "grid", gap: 8, padding: "6px 24px 0" }}>
+            {data.keyMode === "test" && <Muted>TEST MODE</Muted>}
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-3 border-y px-3 py-4 sm:grid-cols-4">
               {(data.account.currencies.length
                 ? data.account.currencies.map((balance) => ({
                     label: `Paystack main account · ${balance.currency}`,
@@ -197,94 +339,94 @@ export default function PaystackReconciliationPanel({
                 { label: `${sellerId ? "This seller’s share ledger" : "Seller share ledger"} · lifetime`, value: money(data.internalLedger.sellerShareGhs) },
                 { label: "Internal commission records · lifetime", value: data.internalLedger.commissionRecords.toLocaleString() },
               ]).map((item) => (
-                <div key={item.label} style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: 8, border: "1px solid #E5E7EB", borderRadius: 12, padding: 12 }}>
-                  <span style={{ fontSize: 12, color: "#6B7280" }}>{item.label}</span>
-                  <span style={{ minWidth: 0, overflowWrap: "anywhere", textAlign: "right", fontSize: 14, fontWeight: 700 }}>{item.value}</span>
+                <div key={item.label} className="min-w-0">
+                  <dt className="text-xs text-muted-foreground">{item.label}</dt>
+                  <dd className="mt-1 break-words text-sm font-semibold">{item.value}</dd>
                 </div>
               ))}
-            </div>
+            </dl>
             {data.account.error && <Muted>Balance check failed: {data.account.error}</Muted>}
             {data.subaccounts.error && <Muted>Subaccount list failed: {data.subaccounts.error}</Muted>}
             {data.splits.error && <Muted>Split list failed: {data.splits.error}</Muted>}
             {data.transactions.error && <Muted>Transaction history failed: {data.transactions.error}</Muted>}
             {data.transfers.error && <Muted>Transfer history failed: {data.transfers.error}</Muted>}
 
-            <SectionLabel>{sellerId ? "This seller’s Paystack subaccounts" : "Seller subaccounts"}</SectionLabel>
+            <SectionLabel>Seller payout accounts</SectionLabel>
             {sellerAccounts.length === 0 && unmatchedAccounts.length === 0
-              ? <Muted>No Paystack subaccounts are linked to this seller.</Muted>
-              : <div>
-                {sellerAccounts.map((account, index) => (
-                  <ListRow key={account.code} last={index === sellerAccounts.length - 1 && unmatchedAccounts.length === 0}
-                    title={account.businessName}
-                    sub={`${account.sellerName || "Unlinked"} · ${account.code} · ${account.settlementBank || "Bank not reported"}${account.accountNumberLast4 ? ` · account ending ${account.accountNumberLast4}` : ""} · ${account.currency} · ${account.stores.map((store) => `${store.name}${store.commissionEnabled ? "" : " (commission off)"}`).join(", ") || "No active store linked"}`}
-                    right={<span style={{ fontSize: 12, color: account.active === null ? "#6B7280" : account.active ? "#1E7E34" : "#B3261E" }}>
-                      {account.active === null ? "Status unavailable" : account.active ? "Active" : "Inactive"} · {account.verified ? "verified" : "unverified"}
-                      {account.percentageCharge === null ? "" : ` · ${account.percentageCharge}% charge`}
-                    </span>} />
-                ))}
-                {unmatchedAccounts.map((account, index) => (
-                  <ListRow key={account.subaccountCode} last={index === unmatchedAccounts.length - 1}
-                    title={account.sellerName}
-                    sub={`App has ${account.subaccountCode}, but Paystack did not return it · ${account.stores.map((store) => store.name).join(", ") || "No active store linked"}`}
-                    right={<span style={{ fontSize: 12, color: "#B3261E" }}>Not matched</span>} />
+              ? <Muted>No payout accounts found.</Muted>
+              : <div className="divide-y border-y">
+                {sellerAccounts.map((account) => renderAccountDetails(account))}
+                {unmatchedAccounts.map((account) => (
+                  <details key={account.subaccountCode} className="border-b last:border-b-0">
+                    <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-3 py-3 [&::-webkit-details-marker]:hidden">
+                      <span className="min-w-0 truncate text-sm font-medium">{account.sellerName}</span>
+                      <span className="shrink-0 text-xs text-red-700 dark:text-red-300">Not matched</span>
+                    </summary>
+                    <dl className="grid grid-cols-2 gap-x-5 gap-y-3 border-t px-3 py-3 text-sm sm:grid-cols-3">
+                      <div><dt className="text-xs text-muted-foreground">App subaccount</dt><dd className="mt-1 break-all">{account.subaccountCode}</dd></div>
+                      <div><dt className="text-xs text-muted-foreground">Linked store</dt><dd className="mt-1">{account.stores.map((store) => store.name).join(", ") || "None"}</dd></div>
+                      <div><dt className="text-xs text-muted-foreground">Verification</dt><dd className="mt-1">Not returned by current Paystack account</dd></div>
+                    </dl>
+                  </details>
                 ))}
               </div>}
 
-            <SectionLabel>{sellerId ? `Seller-linked split rules (${relevantSplits.length})` : `Saved Paystack split rules (${data.splits.total})`}</SectionLabel>
-            <Muted>
-              {sellerId
-                ? "Only rules containing this seller’s subaccount are shown. Flat shares are fixed GHS amounts; the main account receives the remaining transaction amount."
-                : "Saved split configurations are not three sellers or three current payouts. For in-app mobile-money checkout, KiyuMart creates a flat split for that checkout because Paystack’s charge flow requires a saved split code. Those entries remain in Paystack; only a split code attached to a charge is used for that payment. A “Dynamic Split” name alone does not identify its creator or usage."}
-            </Muted>
-            {data.splits.items.length < data.splits.total && (
-              <Muted>Showing the first {data.splits.items.length} of {data.splits.total} Paystack split rules returned by the account list.</Muted>
-            )}
-            {relevantSplits.length === 0 ? <Muted>No Paystack split rules matched this seller.</Muted> : relevantSplits.map((split, index) => (
-              <div key={split.code || split.id} style={{ padding: "10px 24px", borderBottom: index === relevantSplits.length - 1 ? "none" : "1px solid #E5E7EB" }}>
-                <p style={{ fontSize: 14, fontWeight: 700, overflowWrap: "anywhere" }}>{split.name}</p>
-                <p style={{ marginTop: 3, fontSize: 12, color: "#6B7280", overflowWrap: "anywhere" }}>
-                  {split.code} · Paystack ID {split.id || "unavailable"} · {split.type} · {split.currency} · {split.active ? "active" : "inactive"} · Created {shortDate(split.createdAt)}
-                </p>
-                <div style={{ marginTop: 6, display: "grid", gap: 4 }}>
-                  {split.subaccounts.map((entry) => (
-                    <p key={`${split.code}-${entry.code}`} style={{ fontSize: 12, overflowWrap: "anywhere" }}>
-                      {entry.code}: {formatPaystackSplitShare(split.type, entry.share, split.currency)}
-                    </p>
-                  ))}
-                  {!split.subaccounts.length && <p style={{ fontSize: 12, color: "#6B7280" }}>No subaccount shares returned.</p>}
+            {!sellerId && (
+              <details className="mt-4 border-y">
+                <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-3 py-3 text-sm font-semibold [&::-webkit-details-marker]:hidden">
+                  <span>KiyuMart main account</span>
+                  <span className="text-xs text-emerald-700 dark:text-emerald-300">{data.configured ? "Connected" : "Unavailable"}</span>
+                </summary>
+                <div className="space-y-4 border-t px-3 py-3">
+                  <dl className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
+                    {data.account.currencies.map((balance) => (
+                      <div key={balance.currency}><dt className="text-xs text-muted-foreground">Balance · {balance.currency}</dt><dd className="mt-1 font-semibold">{optionalMoney(balance.balanceGhs, balance.currency)}</dd></div>
+                    ))}
+                    <div><dt className="text-xs text-muted-foreground">Platform commission · lifetime</dt><dd className="mt-1 font-semibold">{money(data.internalLedger.platformCommissionGhs)}</dd></div>
+                    <div><dt className="text-xs text-muted-foreground">Commission records</dt><dd className="mt-1 font-semibold">{data.internalLedger.commissionRecords.toLocaleString()}</dd></div>
+                  </dl>
+                  <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Transactions · {data.transactions.total} total</h4>
+                  <div className="divide-y border-y">
+                    {sellerTransactions.length ? sellerTransactions.map((transaction) => (
+                      <div key={transaction.id || transaction.reference} className="grid grid-cols-[minmax(0,1fr)_auto] gap-3 py-2 text-sm">
+                        <div className="min-w-0"><p className="break-all font-medium">{transaction.reference || "Reference unavailable"}</p><p className="text-xs text-muted-foreground">{transaction.channel || "Channel unavailable"} · {shortDate(transaction.paidAt || transaction.createdAt)}{transaction.splitCode ? ` · ${transaction.splitCode}` : ""}</p></div>
+                        <div className="text-right"><p>{optionalMoney(transaction.amountGhs, transaction.currency)}</p><p className="text-xs text-muted-foreground">{transaction.status}</p></div>
+                      </div>
+                    )) : <p className="py-2 text-sm text-muted-foreground">No transactions on this page.</p>}
+                  </div>
+                  <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Transfers · {data.transfers.total} total</h4>
+                  <div className="divide-y border-y">
+                    {sellerTransfers.length ? sellerTransfers.map((transfer) => (
+                      <div key={transfer.id || transfer.reference} className="grid grid-cols-[minmax(0,1fr)_auto] gap-3 py-2 text-sm">
+                        <div className="min-w-0"><p className="break-all font-medium">{transfer.reference || "Reference unavailable"}</p><p className="text-xs text-muted-foreground">{transfer.transferCode || "Transfer code unavailable"} · {shortDate(transfer.createdAt)}{transfer.reason ? ` · ${transfer.reason}` : ""}</p></div>
+                        <div className="text-right"><p>{optionalMoney(transfer.amountGhs, transfer.currency)}</p><p className="text-xs text-muted-foreground">{transfer.status}</p></div>
+                      </div>
+                    )) : <p className="py-2 text-sm text-muted-foreground">No transfers on this page.</p>}
+                  </div>
                 </div>
-                <p style={{ marginTop: 5, fontSize: 12, color: "#6B7280" }}>
-                  Main account: {getPaystackMainAccountShare(split.type, split.subaccounts.map((entry) => entry.share))} · Fees: {split.bearerType || "unavailable"}{split.bearerSubaccountCode ? ` (${split.bearerSubaccountCode})` : ""}
-                </p>
-              </div>
-            ))}
+              </details>
+            )}
 
-            <details style={{ marginTop: 10 }}>
-              <summary style={{ cursor: "pointer", fontSize: 13, fontWeight: 600, padding: "10px 0" }}>
-                {sellerId ? `Seller-linked Paystack transactions on this page (${sellerTransactions.length})` : `Account-wide Paystack transactions · ${data.transactions.total} total`} · page {data.historyPage} of {totalHistoryPages}
-              </summary>
-              {sellerTransactions.length ? sellerTransactions.map((transaction, index) => (
-                <ListRow key={transaction.id || transaction.reference} last={index === sellerTransactions.length - 1}
-                  title={`${optionalMoney(transaction.amountGhs, transaction.currency)} · ${transaction.status}`}
-                  sub={`${transaction.reference}${transaction.channel ? ` · ${transaction.channel}` : ""} · ${shortDate(transaction.paidAt || transaction.createdAt)}`}
-                  right={<span style={{ maxWidth: 140, overflowWrap: "anywhere", textAlign: "right", fontSize: 12, color: transaction.status === "success" ? "#1E7E34" : "#6B7280" }}>{transaction.splitCode || transaction.subaccountCode || "Main account"}</span>} />
-              )) : <Muted>{sellerId ? "No transactions linked by seller subaccount or split code on this account-history page." : "No transactions returned by Paystack."}</Muted>}
-            </details>
-
-            <details>
-              <summary style={{ cursor: "pointer", fontSize: 13, fontWeight: 600, padding: "10px 0" }}>
-                {sellerId ? `Seller payout transfers matched to app references (${sellerTransfers.length})` : `Account-wide Paystack transfers · ${data.transfers.total} total`} · page {data.historyPage} of {totalHistoryPages}
-              </summary>
-              {sellerTransfers.length ? sellerTransfers.map((transfer, index) => (
-                <ListRow key={transfer.id || transfer.reference} last={index === sellerTransfers.length - 1}
-                  title={`${optionalMoney(transfer.amountGhs, transfer.currency)} · ${transfer.status}`}
-                  sub={`${transfer.reference}${transfer.transferCode ? ` · ${transfer.transferCode}` : ""} · ${shortDate(transfer.createdAt)}${transfer.reason ? ` · ${transfer.reason}` : ""}`}
-                  right={<span style={{ fontSize: 12, color: transfer.status === "success" ? "#1E7E34" : "#6B7280" }}>{transfer.recipientCode || "Recipient not reported"}</span>} />
-              )) : <Muted>{sellerId ? "No transfer on this page matched this seller’s stored payout references." : "No transfers returned by Paystack."}</Muted>}
-            </details>
-            {sellerId && <Muted>
-              Seller transaction matches use Paystack’s subaccount or split code. Seller transfer matches use the seller’s stored payout references. Pagination is account-wide; unmatched activity is not presented as this seller’s payout.
-            </Muted>}
+            {unlinkedSplits.length > 0 && (
+              <>
+                <SectionLabel>Unlinked split rules</SectionLabel>
+                <div className="divide-y border-y">
+                  {unlinkedSplits.map((split) => (
+                    <details key={split.code || split.id} className="px-3 py-3">
+                      <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-sm [&::-webkit-details-marker]:hidden">
+                        <span className="min-w-0 break-all font-medium">{split.name}</span>
+                        <span className="shrink-0 text-xs text-muted-foreground">{split.active ? "Active" : "Inactive"} · {split.name.startsWith("KiyuMart checkout km_momo_") ? "KiyuMart format" : "Origin unverified"}</span>
+                      </summary>
+                      <div className="mt-2 space-y-1 text-xs text-muted-foreground">
+                        <p>{split.code} · {split.type} · {split.currency} · {shortDate(split.createdAt)}</p>
+                        {split.subaccounts.map((entry) => <p key={entry.code} className="break-all">{entry.code}: {formatPaystackSplitShare(split.type, entry.share, split.currency)}</p>)}
+                        <p>Main account: {getPaystackMainAccountShare(split.type, split.subaccounts.map((entry) => entry.share))} · Fee bearer: {split.bearerType || "Unavailable"}</p>
+                      </div>
+                    </details>
+                  ))}
+                </div>
+              </>
+            )}
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", paddingTop: 8 }}>
               <button type="button" disabled={historyPage <= 1 || isFetching} onClick={() => setHistoryPage((page) => page - 1)}
                 style={{ border: "1px solid #E5E7EB", background: "transparent", borderRadius: 18, padding: "7px 12px", color: "#00796B", fontWeight: 600 }}>
@@ -307,10 +449,7 @@ export default function PaystackReconciliationPanel({
       <CardHeader className="flex flex-row items-start justify-between gap-4 space-y-0">
         <div>
           <CardTitle>Paystack & platform reconciliation</CardTitle>
-          <CardDescription>
-            Live account balance, split setup, settlements, outgoing transfers and internal commission ledger.
-            {data ? ` Checked ${shortDate(data.checkedAt)} · ${data.keyMode} mode.` : ""}
-          </CardDescription>
+          {data && <p className="mt-1 text-xs text-muted-foreground">Paystack {data.keyMode} · {shortDate(data.checkedAt)}</p>}
         </div>
         <Button variant="outline" size="sm" onClick={() => void refetch()} disabled={isFetching}>
           <RefreshCw className={`mr-2 h-4 w-4 ${isFetching ? "animate-spin" : ""}`} />
@@ -323,15 +462,24 @@ export default function PaystackReconciliationPanel({
         ) : data && (<>
           {!data.configured && <p className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-sm">{data.message}</p>}
           {data.keyMode === "test" && <p className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-sm">Paystack is in test mode; no live funds are represented.</p>}
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            <div className="rounded-lg border p-4"><p className="text-xs text-muted-foreground">Paystack main account · GHS</p><p className="mt-1 break-all text-xl font-semibold">{balanceGhs == null ? "Unavailable" : money(balanceGhs)}</p></div>
-            {data.account.currencies.filter((balance) => balance.currency !== "GHS").map((balance) => (
-              <div key={balance.currency} className="rounded-lg border p-4"><p className="text-xs text-muted-foreground">Paystack main account · {balance.currency}</p><p className="mt-1 break-all text-xl font-semibold">{optionalMoney(balance.balanceGhs, balance.currency)}</p></div>
+          <dl className="grid grid-cols-2 gap-x-6 gap-y-4 border-y py-4 sm:grid-cols-3 xl:grid-cols-5">
+            {(data.account.currencies.length
+              ? data.account.currencies.map((balance) => ({
+                  label: `Main account · ${balance.currency}`,
+                  value: optionalMoney(balance.balanceGhs, balance.currency),
+                }))
+              : [{ label: "Main account · GHS", value: balanceGhs == null ? "Unavailable" : money(balanceGhs) }]
+            ).concat([
+              { label: sellerId ? "Seller commission ledger · lifetime" : "Platform commission · lifetime", value: money(data.internalLedger.platformCommissionGhs) },
+              { label: sellerId ? "Seller share ledger · lifetime" : "Seller share · lifetime", value: money(data.internalLedger.sellerShareGhs) },
+              { label: "Commission records · lifetime", value: data.internalLedger.commissionRecords.toLocaleString() },
+            ]).map((item) => (
+              <div key={item.label} className="min-w-0">
+                <dt className="text-xs text-muted-foreground">{item.label}</dt>
+                <dd className="mt-1 break-words text-sm font-semibold">{item.value}</dd>
+              </div>
             ))}
-            <div className="rounded-lg border p-4"><p className="text-xs text-muted-foreground">{sellerId ? "Commission on this seller’s orders · lifetime" : "Platform commission ledger · lifetime"}</p><p className="mt-1 break-all text-xl font-semibold">{money(data.internalLedger.platformCommissionGhs)}</p></div>
-            <div className="rounded-lg border p-4"><p className="text-xs text-muted-foreground">{sellerId ? "This seller’s share ledger · lifetime" : "Seller share ledger · lifetime"}</p><p className="mt-1 break-all text-xl font-semibold">{money(data.internalLedger.sellerShareGhs)}</p></div>
-            <div className="rounded-lg border p-4"><p className="text-xs text-muted-foreground">Internal commission records · lifetime</p><p className="mt-1 break-all text-xl font-semibold">{data.internalLedger.commissionRecords.toLocaleString()}</p></div>
-          </div>
+          </dl>
           {(data.account.error || data.transactions.error || data.transfers.error || data.splits.error || data.subaccounts.error) && (
             <div role="status" className="space-y-1 rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-sm">
               {data.account.error && <p>Balance: {data.account.error}</p>}
@@ -341,97 +489,85 @@ export default function PaystackReconciliationPanel({
               {data.subaccounts.error && <p>Subaccounts: {data.subaccounts.error}</p>}
             </div>
           )}
-          <div className="grid gap-4 xl:grid-cols-2">
-            <div className="space-y-2">
-              <h3 className="text-sm font-semibold">{sellerId ? "This seller’s Paystack subaccounts" : `Seller subaccounts (${sellerAccounts.length + unmatchedAccounts.length})`}</h3>
-              {sellerAccounts.length === 0 && unmatchedAccounts.length === 0 ? <p className="text-sm text-muted-foreground">No Paystack subaccounts match this seller.</p> : (
-                <div className="divide-y rounded-lg border">
-                  {sellerAccounts.map((account) => (
-                    <div key={account.code} className="flex flex-wrap items-center justify-between gap-2 p-3 text-sm">
-                      <div className="min-w-0">
-                        <p className="font-medium">{account.businessName} <span className="font-normal text-muted-foreground">· {account.sellerName || "Unlinked seller"}</span></p>
-                        <p className="break-all text-xs text-muted-foreground">{account.code} · {account.settlementBank || "Bank not reported"}{account.accountNumberLast4 ? ` · account ending ${account.accountNumberLast4}` : ""} · {account.currency} · {account.stores.map((store) => `${store.name}${store.commissionEnabled ? "" : " (commission off)"}`).join(", ") || "No active store linked"}</p>
-                      </div>
-                      <span className="text-xs text-muted-foreground">
-                        {account.active === null ? "Status unavailable" : account.active ? "Active" : "Inactive"} · {account.verified ? "verified" : "unverified"}
-                        {account.percentageCharge === null ? "" : ` · ${account.percentageCharge}% fallback commission`}
-                      </span>
-                    </div>
+          <section>
+            <h3 className="mb-2 text-sm font-semibold">Seller payout accounts</h3>
+            {sellerAccounts.length === 0 && unmatchedAccounts.length === 0 ? <p className="py-3 text-sm text-muted-foreground">No payout accounts found.</p> : (
+              <div className="divide-y border-y">
+                {sellerAccounts.map((account) => renderAccountDetails(account))}
+                {unmatchedAccounts.map((account) => (
+                  <details key={account.subaccountCode} className="border-b last:border-b-0">
+                    <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-3 py-3 [&::-webkit-details-marker]:hidden">
+                      <span className="min-w-0 truncate text-sm font-medium">{account.sellerName}</span>
+                      <span className="shrink-0 text-xs text-red-700 dark:text-red-300">Not matched</span>
+                    </summary>
+                    <dl className="grid grid-cols-2 gap-x-5 gap-y-3 border-t px-3 py-3 text-sm sm:grid-cols-3">
+                      <div><dt className="text-xs text-muted-foreground">App subaccount</dt><dd className="mt-1 break-all">{account.subaccountCode}</dd></div>
+                      <div><dt className="text-xs text-muted-foreground">Linked store</dt><dd className="mt-1">{account.stores.map((store) => store.name).join(", ") || "None"}</dd></div>
+                      <div><dt className="text-xs text-muted-foreground">Paystack status</dt><dd className="mt-1">Not returned</dd></div>
+                    </dl>
+                  </details>
+                ))}
+              </div>
+            )}
+          </section>
+          {!sellerId && (
+            <details className="border-y">
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-3 py-3 text-sm font-semibold [&::-webkit-details-marker]:hidden">
+                <span>KiyuMart main account</span>
+                <span className="text-xs text-emerald-700 dark:text-emerald-300">{data.configured ? "Connected" : "Unavailable"}</span>
+              </summary>
+              <div className="space-y-4 border-t py-3">
+                <dl className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
+                  {data.account.currencies.map((balance) => (
+                    <div key={balance.currency}><dt className="text-xs text-muted-foreground">Balance · {balance.currency}</dt><dd className="mt-1 font-semibold">{optionalMoney(balance.balanceGhs, balance.currency)}</dd></div>
                   ))}
-                  {unmatchedAccounts.map((account) => (
-                    <div key={account.subaccountCode} className="p-3 text-sm text-destructive">
-                      {account.sellerName}: app code {account.subaccountCode} was not returned by Paystack.
+                  <div><dt className="text-xs text-muted-foreground">Platform commission · lifetime</dt><dd className="mt-1 font-semibold">{money(data.internalLedger.platformCommissionGhs)}</dd></div>
+                  <div><dt className="text-xs text-muted-foreground">Commission records</dt><dd className="mt-1 font-semibold">{data.internalLedger.commissionRecords.toLocaleString()}</dd></div>
+                </dl>
+                <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Transactions · {data.transactions.total} total</h4>
+                <div className="divide-y border-y">
+                  {sellerTransactions.length ? sellerTransactions.map((transaction) => (
+                    <div key={transaction.id || transaction.reference} className="grid grid-cols-[minmax(0,1fr)_auto] gap-3 py-2 text-sm">
+                      <div className="min-w-0"><p className="break-all font-medium">{transaction.reference || "Reference unavailable"}</p><p className="text-xs text-muted-foreground">{transaction.channel || "Channel unavailable"} · {shortDate(transaction.paidAt || transaction.createdAt)}{transaction.splitCode ? ` · ${transaction.splitCode}` : ""}</p></div>
+                      <div className="text-right"><p>{optionalMoney(transaction.amountGhs, transaction.currency)}</p><p className="text-xs text-muted-foreground">{transaction.status}</p></div>
                     </div>
-                  ))}
+                  )) : <p className="py-2 text-sm text-muted-foreground">No transactions on this page.</p>}
                 </div>
-              )}
-            </div>
-            <div className="space-y-2">
-              <h3 className="text-sm font-semibold">{sellerId ? `Seller-linked Paystack split rules (${relevantSplits.length})` : `Saved Paystack split rules (${data.splits.total})`}</h3>
-              <p className="text-xs text-muted-foreground">
-                {sellerId
-                  ? "Only rules containing this seller’s subaccount are listed. A flat rule assigns fixed GHS shares; the main account receives the remaining transaction amount."
-                  : "Saved split configurations are not the number of sellers or current payouts. The app creates a flat rule per in-app mobile-money checkout because Paystack’s charge flow requires a saved split code; only a code attached to a charge is used for that payment. A “Dynamic Split” name alone cannot identify its creator or usage."}
-              </p>
-              {data.splits.items.length < data.splits.total && (
-                <p className="text-xs text-muted-foreground">Showing the first {data.splits.items.length} of {data.splits.total} Paystack split rules returned by the account list.</p>
-              )}
-              {relevantSplits.length === 0 ? <p className="text-sm text-muted-foreground">No Paystack split rules matched this seller.</p> : (
-                <div className="divide-y rounded-lg border">
-                  {relevantSplits.map((split) => (
-                    <div key={split.code || split.id} className="p-3 text-sm">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="break-all font-medium">{split.name}</span>
-                        <span className="text-xs text-muted-foreground">{split.type} · {split.currency} · {split.active ? "active" : "inactive"}</span>
-                      </div>
-                      <p className="mt-1 break-all text-xs text-muted-foreground">{split.code} · Paystack ID {split.id || "unavailable"} · Created {shortDate(split.createdAt)}</p>
-                      <p className="mt-1 break-all text-xs text-muted-foreground">
-                        {split.subaccounts.map((entry) => `${entry.code}: ${formatPaystackSplitShare(split.type, entry.share, split.currency)}`).join(" · ") || "No subaccount shares returned"}
-                      </p>
-                      <p className="mt-1 text-xs text-muted-foreground">
-                        Main account share: {getPaystackMainAccountShare(split.type, split.subaccounts.map((entry) => entry.share))} · Fees bearer: {split.bearerType || "unavailable"}{split.bearerSubaccountCode ? ` (${split.bearerSubaccountCode})` : ""}
-                      </p>
+                <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Transfers · {data.transfers.total} total</h4>
+                <div className="divide-y border-y">
+                  {sellerTransfers.length ? sellerTransfers.map((transfer) => (
+                    <div key={transfer.id || transfer.reference} className="grid grid-cols-[minmax(0,1fr)_auto] gap-3 py-2 text-sm">
+                      <div className="min-w-0"><p className="break-all font-medium">{transfer.reference || "Reference unavailable"}</p><p className="text-xs text-muted-foreground">{transfer.transferCode || "Transfer code unavailable"} · {shortDate(transfer.createdAt)}{transfer.reason ? ` · ${transfer.reason}` : ""}</p></div>
+                      <div className="text-right"><p>{optionalMoney(transfer.amountGhs, transfer.currency)}</p><p className="text-xs text-muted-foreground">{transfer.status}</p></div>
                     </div>
-                  ))}
+                  )) : <p className="py-2 text-sm text-muted-foreground">No transfers on this page.</p>}
                 </div>
-              )}
-            </div>
-          </div>
-          <div className="grid gap-4 xl:grid-cols-2">
-            <details className="rounded-lg border p-3">
-              <summary className="cursor-pointer text-sm font-semibold">{sellerId ? `Seller-linked Paystack transactions on this page (${sellerTransactions.length})` : `Account-wide Paystack transactions (${data.transactions.total} total)`}</summary>
-              <div className="mt-3 divide-y">
-                {sellerTransactions.length ? sellerTransactions.map((transaction) => (
-                  <div key={transaction.id || transaction.reference} className="flex flex-wrap justify-between gap-2 py-2 text-sm">
-                    <div className="min-w-0"><p className="break-all font-medium">{transaction.reference || "Reference unavailable"}</p><p className="text-xs text-muted-foreground">{transaction.channel || "Channel not reported"} · {shortDate(transaction.paidAt || transaction.createdAt)}{transaction.splitCode ? ` · ${transaction.splitCode}` : ""}</p></div>
-                    <span className="text-right">{optionalMoney(transaction.amountGhs, transaction.currency)}<span className="block text-xs text-muted-foreground">{transaction.status}</span></span>
-                  </div>
-                )) : <p className="py-2 text-sm text-muted-foreground">{sellerId ? "No transactions linked by this seller’s subaccount or split code on this page." : "No transactions returned."}</p>}
               </div>
             </details>
-            <details className="rounded-lg border p-3">
-              <summary className="cursor-pointer text-sm font-semibold">{sellerId ? `Seller payout transfers matched to app references (${sellerTransfers.length})` : `Account-wide Paystack transfers (${data.transfers.total} total)`}</summary>
-              <div className="mt-3 divide-y">
-                {sellerTransfers.length ? sellerTransfers.map((transfer) => (
-                  <div key={transfer.id || transfer.reference} className="flex flex-wrap justify-between gap-2 py-2 text-sm">
-                    <div className="min-w-0"><p className="break-all font-medium">{transfer.reference || "Reference unavailable"}</p><p className="text-xs text-muted-foreground">{transfer.transferCode || "Transfer code unavailable"} · {shortDate(transfer.createdAt)}{transfer.reason ? ` · ${transfer.reason}` : ""}</p></div>
-                    <span className="text-right">{optionalMoney(transfer.amountGhs, transfer.currency)}<span className="block text-xs text-muted-foreground">{transfer.status}</span></span>
-                  </div>
-                )) : <p className="py-2 text-sm text-muted-foreground">{sellerId ? "No transfer on this page matched this seller’s stored payout references." : "No transfers returned."}</p>}
+          )}
+          {unlinkedSplits.length > 0 && (
+            <details className="border-b">
+              <summary className="cursor-pointer py-3 text-sm font-semibold">Unlinked split rules · {unlinkedSplits.length}</summary>
+              <div className="divide-y border-t">
+                {unlinkedSplits.map((split) => (
+                  <details key={split.code || split.id} className="py-2">
+                    <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-sm [&::-webkit-details-marker]:hidden">
+                      <span className="min-w-0 break-all font-medium">{split.name}</span>
+                      <span className="shrink-0 text-xs text-muted-foreground">{split.active ? "Active" : "Inactive"}</span>
+                    </summary>
+                    <p className="mt-2 break-all text-xs text-muted-foreground">{split.code} · {split.type} · {split.currency} · {shortDate(split.createdAt)}</p>
+                    {split.subaccounts.map((entry) => <p key={entry.code} className="mt-1 break-all text-xs">{entry.code}: {formatPaystackSplitShare(split.type, entry.share, split.currency)}</p>)}
+                    <p className="mt-1 text-xs text-muted-foreground">Main account: {getPaystackMainAccountShare(split.type, split.subaccounts.map((entry) => entry.share))} · Fee bearer: {split.bearerType || "Unavailable"}</p>
+                  </details>
+                ))}
               </div>
             </details>
-          </div>
-          {sellerId && <p className="text-xs text-muted-foreground">
-            Seller transaction matches use Paystack’s subaccount or split code; transfers are matched against this seller’s stored payout references. Pagination is account-wide. Unmatched account activity is not presented as this seller’s payout.
-          </p>}
+          )}
           <div className="flex items-center justify-between">
             <Button variant="outline" size="sm" disabled={historyPage <= 1 || isFetching} onClick={() => setHistoryPage((page) => page - 1)}>Previous</Button>
             <span className="text-xs text-muted-foreground">Page {historyPage} of {totalHistoryPages}</span>
             <Button variant="outline" size="sm" disabled={historyPage >= totalHistoryPages || isFetching} onClick={() => setHistoryPage((page) => page + 1)}>Next</Button>
           </div>
-          <p className="text-xs text-muted-foreground">
-            Paystack values are read directly from its API. Platform ledger totals are internal, lifetime commission records; compare transaction references and split codes before treating them as settled cash.
-          </p>
         </>)}
       </CardContent>
     </Card>

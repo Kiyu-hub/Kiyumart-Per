@@ -28396,15 +28396,23 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const settings = await storage.getPlatformSettings();
       const pair = resolvePaystackKeyPair(settings as any);
       const keyMode = pair.secretKey.startsWith("sk_live") ? "live" : pair.secretKey.startsWith("sk_test") ? "test" : "missing";
-    const requestedSellerId = String(_req.query.sellerId || "").trim();
-      const [sellerUsers, allStores, commissionTotals] = await Promise.all([
+      const requestedSellerId = String(_req.query.sellerId || "").trim();
+      const [sellerUsers, allStores, commissionTotals, commissionLedgersBySeller] = await Promise.all([
         storage.getUsersByRole("seller"),
         storage.getStores({}),
-      db.select({
+        db.select({
           count: sql<number>`count(*)`,
           platformCommissionGhs: sql<number>`coalesce(sum(${commissions.commissionAmount}::numeric), 0)`,
           sellerShareGhs: sql<number>`coalesce(sum(${commissions.sellerAmount}::numeric), 0)`,
-      }).from(commissions).where(requestedSellerId ? eq(commissions.sellerId, requestedSellerId) : sql`true`),
+        }).from(commissions).where(requestedSellerId ? eq(commissions.sellerId, requestedSellerId) : sql`true`),
+        db.select({
+          sellerId: commissions.sellerId,
+          count: sql<number>`count(*)`,
+          platformCommissionGhs: sql<number>`coalesce(sum(${commissions.commissionAmount}::numeric), 0)`,
+          sellerShareGhs: sql<number>`coalesce(sum(${commissions.sellerAmount}::numeric), 0)`,
+        }).from(commissions)
+          .where(requestedSellerId ? eq(commissions.sellerId, requestedSellerId) : sql`true`)
+          .groupBy(commissions.sellerId),
       ]);
       const activeStores = allStores.filter((store) => !store.deletedAt);
       const sellersById = new Map(sellerUsers.map((seller) => [seller.id, seller]));
@@ -28431,6 +28439,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
         platformCommissionGhs: Number(ledger?.platformCommissionGhs ?? 0),
         sellerShareGhs: Number(ledger?.sellerShareGhs ?? 0),
       };
+      const sellerLedgerById = new Map(commissionLedgersBySeller.map((row) => [
+        row.sellerId,
+        {
+          commissionRecords: Number(row.count ?? 0),
+          platformCommissionGhs: Number(row.platformCommissionGhs ?? 0),
+          sellerShareGhs: Number(row.sellerShareGhs ?? 0),
+        },
+      ]));
       const requestedHistoryPage = Number.parseInt(String(_req.query.page || "1"), 10);
       const historyPage = Number.isFinite(requestedHistoryPage) && requestedHistoryPage > 0
         ? Math.min(requestedHistoryPage, 10000)
@@ -28469,9 +28485,39 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return body;
       };
       const getList = async (endpoint: string) => getPaystackResource(endpoint);
+      const getCompleteList = async (endpoint: string) => {
+        const firstPage = await getList(`${endpoint}?perPage=100&page=1`);
+        if (!Array.isArray(firstPage.data)) {
+          throw new Error(`Paystack returned an invalid ${endpoint} page 1.`);
+        }
+        const firstData = firstPage.data;
+        const meta = asRecord(firstPage.meta);
+        const total = asNumber(meta.total) ?? firstData.length;
+        const pageCount = Math.ceil(total / 100);
+        const pageLimit = Math.min(pageCount, 20);
+        const allData = [...firstData];
+        let partialError: string | null = null;
+        for (let page = 2; page <= pageLimit; page += 1) {
+          try {
+            const nextPage = await getList(`${endpoint}?perPage=100&page=${page}`);
+            if (!Array.isArray(nextPage.data)) {
+              partialError = `Paystack returned an invalid ${endpoint} page ${page}.`;
+              break;
+            }
+            allData.push(...nextPage.data);
+          } catch (error: any) {
+            partialError = `Could not load ${endpoint} page ${page}: ${String(error?.message || "Paystack request failed").slice(0, 160)}`;
+            break;
+          }
+        }
+        if (pageCount > pageLimit && !partialError) {
+          partialError = `Showing the first ${allData.length} of ${total} Paystack ${endpoint.slice(1)} records.`;
+        }
+        return { ...firstPage, data: allData, meta: { ...meta, total }, partialError };
+      };
       const getSellerSubaccounts = async () => {
         if (!requestedSellerId) {
-          return getList("/subaccount?perPage=100&page=1");
+          return getCompleteList("/subaccount");
         }
         if (requestedSellerAccounts.length === 0) {
           return { status: true, data: [], meta: { total: 0 } };
@@ -28493,7 +28539,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         getPaystackResource("/balance"),
         getList(`/transaction?perPage=${historyPerPage}&page=${historyPage}`),
         getList(`/transfer?perPage=${historyPerPage}&page=${historyPage}`),
-        getList("/split?perPage=100&page=1"),
+        getCompleteList("/split"),
         getSellerSubaccounts(),
       ]);
 
@@ -28512,6 +28558,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const subaccountsPage = settledList(subaccountsResult);
       if (subaccountsResult.status === "fulfilled" && asText(subaccountsResult.value.partialError)) {
         subaccountsPage.error = asText(subaccountsResult.value.partialError);
+      }
+      if (splitsResult.status === "fulfilled" && asText(splitsResult.value.partialError)) {
+        splitsPage.error = asText(splitsResult.value.partialError);
       }
       const accountsByCode = new Map<string, typeof internalAccounts>();
       for (const account of internalAccounts) {
@@ -28590,6 +28639,16 @@ export async function registerRoutes(app: Express): Promise<Server> {
           sellerIds: linkedAccounts.map((account) => account.sellerId).filter((id): id is string => Boolean(id)),
           sellerName: linkedAccounts.map((account) => account.sellerName).filter(Boolean).join(", ") || null,
           stores: linkedAccounts.flatMap((account) => account.stores),
+          sellerLedgers: Array.from(new Set(linkedAccounts.map((account) => account.sellerId).filter((id): id is string => Boolean(id))))
+            .map((sellerId) => ({
+              sellerId,
+              sellerName: sellersById.get(sellerId)?.name || sellersById.get(sellerId)?.email || "Seller",
+              ...(sellerLedgerById.get(sellerId) || {
+                commissionRecords: 0,
+                platformCommissionGhs: 0,
+                sellerShareGhs: 0,
+              }),
+            })),
         };
       });
       const matchedCodes = new Set(paystackSubaccounts.map((account) => account.code));

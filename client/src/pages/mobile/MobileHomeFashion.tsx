@@ -827,22 +827,22 @@ export function MobileHomeFashion({
         </section>
       )}
 
-      {/* Browse all products */}
       {!loading && generalProducts.length > 0 && (
-        <div style={{ padding: '26px 16px 0' }}>
-          <button
-            onClick={() => navigate('/products')}
-            className="kmf-press"
-            style={{
-              width: '100%', height: 48, borderRadius: 14, background: S, border: `1.5px solid ${MO}`,
-              color: MT, fontSize: 14, fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6,
-              cursor: 'pointer', WebkitTapHighlightColor: 'transparent',
-            }}
-          >
-            Browse all products
-            <Ico name="chevRight" size={16} color={TEAL} />
-          </button>
-        </div>
+        <section className="kmf-fade" data-testid="m-home-all-products">
+          <SectionHeader title={`All products (${generalProducts.length})`} />
+          <div style={{ padding: '0 16px', display: 'grid', gridTemplateColumns: 'minmax(0,1fr) minmax(0,1fr)', gap: '18px 12px' }}>
+            {generalProducts.map((product) => (
+              <FashionProductCard
+                key={product.id}
+                product={product}
+                storeName={storeNameFor(product)}
+                isWishlisted={isWishlisted(product.id)}
+                onToggleWishlist={onToggleWishlist}
+                onClick={() => openProduct(product.id)}
+              />
+            ))}
+          </div>
+        </section>
       )}
 
       {/* Empty state */}
