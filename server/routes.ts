@@ -26461,6 +26461,36 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  app.delete(
+    "/api/admin/my-stores/:storeId",
+    requireAuth,
+    requireRole("super_admin"),
+    requireStoreDataDeletionPermission(),
+    async (req: AuthRequest, res) => {
+      try {
+        const store = await storage.getStore(req.params.storeId);
+        if (!store || store.deletedAt || store.ownerSuperAdminId !== req.user!.id) {
+          return res.status(404).json({ error: "Managed store not found." });
+        }
+        if (String(req.body?.confirmStoreName || "").trim() !== store.name) {
+          return res.status(400).json({ error: "Type the exact store name to confirm this action." });
+        }
+        const success = await storage.deleteStore(store.id);
+        if (!success) {
+          return res.status(409).json({ error: "This store has already been removed." });
+        }
+        clearProductListCache();
+        res.json({
+          success: true,
+          archived: true,
+          preserved: ["orders", "payments", "payouts", "accounting history", "seller account"],
+        });
+      } catch (error: any) {
+        sendApiError(res, error);
+      }
+    },
+  );
+
   app.post("/api/admin/my-stores/:storeId/enter", requireAuth, requireRole("super_admin"), async (req: AuthRequest, res) => {
     try {
       const store = await storage.getStore(req.params.storeId);
@@ -26871,6 +26901,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (!success) {
         return res.status(409).json({ error: "Store has already been removed" });
       }
+      clearProductListCache();
       res.json({
         success: true,
         archived: true,

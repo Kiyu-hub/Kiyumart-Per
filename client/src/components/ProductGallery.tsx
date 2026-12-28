@@ -12,6 +12,7 @@ interface ProductGalleryProps {
   maxImages?: number;
   required?: boolean;
   description?: string;
+  idPrefix?: string;
 }
 
 export default function ProductGallery({
@@ -20,6 +21,7 @@ export default function ProductGallery({
   maxImages = 5,
   required = false,
   description = "Add clear images from different angles so customers can see this item well",
+  idPrefix = "gallery",
 }: ProductGalleryProps) {
   const handleAddImage = (url: string) => {
     if (url && images.length < maxImages) {
@@ -81,7 +83,7 @@ export default function ProductGallery({
               </p>
             </div>
             <MediaUploadInput
-              id="gallery-upload-primary"
+              id={`${idPrefix}-upload-primary`}
               label="Upload Image"
               value=""
               onChange={handleAddImage}
@@ -160,7 +162,7 @@ export default function ProductGallery({
                 Add More Images
               </p>
               <MediaUploadInput
-                id={`gallery-upload-${images.length}`}
+                id={`${idPrefix}-upload-${images.length}`}
                 label=""
                 value=""
                 onChange={handleAddImage}

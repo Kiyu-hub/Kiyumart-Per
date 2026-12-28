@@ -6,6 +6,7 @@ import { useAuth } from "@/lib/auth";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { PRODUCT_IMPORT_TEMPLATE, parseProductCsv, type ProductImportRow } from "@/lib/productCsv";
+import InAppBulkProductEntry from "@/components/admin/InAppBulkProductEntry";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -44,6 +45,7 @@ export default function AdminBulkProductUpload() {
   const [fileName, setFileName] = useState("");
   const [rows, setRows] = useState<ProductImportRow[]>([]);
   const [fileError, setFileError] = useState("");
+  const [mode, setMode] = useState<"in-app" | "csv">("in-app");
 
   useEffect(() => {
     if (!authLoading && (!isAuthenticated || user?.role !== "super_admin")) navigate("/auth");
@@ -57,6 +59,7 @@ export default function AdminBulkProductUpload() {
   useEffect(() => {
     if (!storeId && stores.length) setStoreId(stores[0].id);
   }, [storeId, stores]);
+  const selectedStore = stores.find((store) => store.id === storeId);
 
   const eligibleRows = useMemo(() => rows.filter((row) => row.errors.length === 0 && !row.result), [rows]);
   const invalidCount = rows.filter((row) => row.errors.length > 0 || row.result === "failed").length;
@@ -85,6 +88,7 @@ export default function AdminBulkProductUpload() {
       });
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["/api/products"] }),
+        queryClient.invalidateQueries({ queryKey: ["/api/stores"] }),
         queryClient.invalidateQueries({ queryKey: ["/api/homepage/featured-products"] }),
         queryClient.invalidateQueries({ queryKey: ["/api/admin/my-stores"] }),
       ]);
@@ -130,21 +134,18 @@ export default function AdminBulkProductUpload() {
           </Button>
           <div className="min-w-0 flex-1">
             <h1 className="text-2xl font-bold tracking-tight">Bulk product upload</h1>
-            <p className="mt-1 text-sm text-muted-foreground">Preview and validate a CSV before creating products in one of your stores.</p>
+            <p className="mt-1 text-sm text-muted-foreground">Create several products together using the in-app form or an existing CSV import.</p>
           </div>
-          <Button type="button" variant="outline" onClick={downloadTemplate}>
-            <Download className="mr-2 h-4 w-4" />Download template
-          </Button>
         </div>
 
         <Card>
           <CardHeader>
-            <CardTitle className="flex items-center gap-2"><FileSpreadsheet className="h-5 w-5" />Prepare an import</CardTitle>
-            <CardDescription>Use image URLs in the CSV. A row needs at least three HTTP/HTTPS image URLs and a delivery duration.</CardDescription>
+            <CardTitle>Choose a destination store</CardTitle>
+            <CardDescription>Every product in this batch will be created in the selected store.</CardDescription>
           </CardHeader>
-          <CardContent className="grid gap-5 lg:grid-cols-[minmax(240px,0.8fr)_minmax(0,1.2fr)]">
-            <label className="space-y-2 text-sm font-medium">
-              Destination store
+          <CardContent>
+            <label className="block max-w-xl space-y-2 text-sm font-medium">
+              Store
               <select
                 value={storeId}
                 onChange={(event) => setStoreId(event.target.value)}
@@ -157,85 +158,129 @@ export default function AdminBulkProductUpload() {
               </select>
               {stores.length === 0 && <span className="block font-normal text-muted-foreground">Create a store in My stores before importing products.</span>}
             </label>
-            <div className="space-y-2">
-              <label className="text-sm font-medium" htmlFor="product-import-csv">CSV file</label>
-              <div className="flex flex-wrap items-center gap-3">
-                <Input id="product-import-csv" type="file" accept=".csv,text/csv" onChange={(event) => void handleFile(event.target.files?.[0])} />
-                {fileName && <span className="max-w-full truncate text-sm text-muted-foreground">{fileName}</span>}
-              </div>
-              <p className="text-xs text-muted-foreground">Maximum 100 products per import; 1 MB file size. Product rows that fail validation will be skipped.</p>
-            </div>
           </CardContent>
         </Card>
 
-        {fileError && (
-          <Alert variant="destructive">
-            <AlertTitle>CSV could not be prepared</AlertTitle>
-            <AlertDescription>{fileError}</AlertDescription>
-          </Alert>
-        )}
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Bulk product entry method">
+          <Button
+            type="button"
+            aria-pressed={mode === "in-app"}
+            variant={mode === "in-app" ? "default" : "outline"}
+            onClick={() => setMode("in-app")}
+          >
+            <Upload className="mr-2 h-4 w-4" /> In-app product entry
+          </Button>
+          <Button
+            type="button"
+            aria-pressed={mode === "csv"}
+            variant={mode === "csv" ? "default" : "outline"}
+            onClick={() => setMode("csv")}
+          >
+            <FileSpreadsheet className="mr-2 h-4 w-4" /> CSV import
+          </Button>
+        </div>
 
-        {rows.length > 0 && (
-          <Card>
-            <CardHeader>
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <CardTitle>Preview and validation</CardTitle>
-                  <CardDescription className="mt-1">{rows.length} rows · {remainingRows} ready · {invalidCount} need attention</CardDescription>
+        {mode === "in-app" ? (
+          storesLoading ? (
+            <Card><CardContent className="flex justify-center py-10"><Loader2 className="h-7 w-7 animate-spin text-primary" /></CardContent></Card>
+          ) : selectedStore ? (
+            <InAppBulkProductEntry key={selectedStore.id} store={selectedStore} />
+          ) : (
+            <Alert>
+              <AlertTitle>No managed stores yet</AlertTitle>
+              <AlertDescription>Create a managed store before adding products.</AlertDescription>
+            </Alert>
+          )
+        ) : (
+          <>
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2"><FileSpreadsheet className="h-5 w-5" />Prepare a CSV import</CardTitle>
+                <CardDescription>Rows require at least three HTTP/HTTPS image URLs and a delivery duration.</CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                <div className="flex flex-wrap items-center gap-3">
+                  <label className="text-sm font-medium" htmlFor="product-import-csv">CSV file</label>
+                  <Input id="product-import-csv" type="file" accept=".csv,text/csv" onChange={(event) => void handleFile(event.target.files?.[0])} />
+                  {fileName && <span className="max-w-full truncate text-sm text-muted-foreground">{fileName}</span>}
+                  <Button type="button" variant="outline" onClick={downloadTemplate}>
+                    <Download className="mr-2 h-4 w-4" />Download template
+                  </Button>
                 </div>
-                <Button
-                  onClick={() => importMutation.mutate()}
-                  disabled={!storeId || eligibleRows.length === 0 || eligibleRows.length > 100 || importMutation.isPending}
-                >
-                  {importMutation.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Upload className="mr-2 h-4 w-4" />}
-                  Import {eligibleRows.length} products
-                </Button>
-              </div>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              {eligibleRows.length > 100 && <Alert variant="destructive"><AlertDescription>Split this file into batches of 100 valid products or fewer.</AlertDescription></Alert>}
-              <div className="overflow-x-auto rounded-lg border">
-                <table className="w-full min-w-[760px] text-left text-sm">
-                  <thead className="bg-muted/50 text-xs uppercase text-muted-foreground">
-                    <tr>
-                      <th className="px-3 py-3">CSV row</th>
-                      <th className="px-3 py-3">Product</th>
-                      <th className="px-3 py-3">Price</th>
-                      <th className="px-3 py-3">Stock</th>
-                      <th className="px-3 py-3">Images</th>
-                      <th className="px-3 py-3">Validation</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y">
-                    {rows.map((row) => {
-                      const rowState = row.result === "imported" ? "Imported" : row.result === "failed" ? "Failed" : row.errors.length ? "Needs attention" : "Ready";
-                      return (
-                        <tr key={row.rowNumber} className="align-top">
-                          <td className="px-3 py-3">{row.rowNumber}</td>
-                          <td className="max-w-xs px-3 py-3">
-                            <div className="font-medium">{row.name || "Unnamed product"}</div>
-                            <div className="mt-1 line-clamp-2 text-xs text-muted-foreground">{row.description}</div>
-                          </td>
-                          <td className="px-3 py-3">GH₵ {row.price || "—"}</td>
-                          <td className="px-3 py-3">{row.stock}</td>
-                          <td className="px-3 py-3">{row.images.length}/8</td>
-                          <td className="px-3 py-3">
-                            <Badge variant={row.result === "imported" ? "default" : row.errors.length || row.result === "failed" ? "destructive" : "secondary"}>{rowState}</Badge>
-                            {(row.errors.length > 0 || row.resultMessage) && (
-                              <p className="mt-1 max-w-sm text-xs text-destructive">{row.errors.join(" ") || row.resultMessage}</p>
-                            )}
-                          </td>
+                <p className="text-xs text-muted-foreground">Maximum 100 products per import; 1 MB file size. Product rows that fail validation will be skipped.</p>
+              </CardContent>
+            </Card>
+
+            {fileError && (
+              <Alert variant="destructive">
+                <AlertTitle>CSV could not be prepared</AlertTitle>
+                <AlertDescription>{fileError}</AlertDescription>
+              </Alert>
+            )}
+
+            {rows.length > 0 && (
+              <Card>
+                <CardHeader>
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <CardTitle>Preview and validation</CardTitle>
+                      <CardDescription className="mt-1">{rows.length} rows · {remainingRows} ready · {invalidCount} need attention</CardDescription>
+                    </div>
+                    <Button
+                      onClick={() => importMutation.mutate()}
+                      disabled={!storeId || eligibleRows.length === 0 || eligibleRows.length > 100 || importMutation.isPending}
+                    >
+                      {importMutation.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Upload className="mr-2 h-4 w-4" />}
+                      Import {eligibleRows.length} products
+                    </Button>
+                  </div>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  {eligibleRows.length > 100 && <Alert variant="destructive"><AlertDescription>Split this file into batches of 100 valid products or fewer.</AlertDescription></Alert>}
+                  <div className="overflow-x-auto rounded-lg border">
+                    <table className="w-full min-w-[760px] text-left text-sm">
+                      <thead className="bg-muted/50 text-xs uppercase text-muted-foreground">
+                        <tr>
+                          <th className="px-3 py-3">CSV row</th>
+                          <th className="px-3 py-3">Product</th>
+                          <th className="px-3 py-3">Price</th>
+                          <th className="px-3 py-3">Stock</th>
+                          <th className="px-3 py-3">Images</th>
+                          <th className="px-3 py-3">Validation</th>
                         </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-              <p className="text-xs text-muted-foreground">
-                Optional columns: categoryId (from the store category settings), costPrice, discount (0–100), tags separated by |, and dynamicFields as a JSON object.
-              </p>
-            </CardContent>
-          </Card>
+                      </thead>
+                      <tbody className="divide-y">
+                        {rows.map((row) => {
+                          const rowState = row.result === "imported" ? "Imported" : row.result === "failed" ? "Failed" : row.errors.length ? "Needs attention" : "Ready";
+                          return (
+                            <tr key={row.rowNumber} className="align-top">
+                              <td className="px-3 py-3">{row.rowNumber}</td>
+                              <td className="max-w-xs px-3 py-3">
+                                <div className="font-medium">{row.name || "Unnamed product"}</div>
+                                <div className="mt-1 line-clamp-2 text-xs text-muted-foreground">{row.description}</div>
+                              </td>
+                              <td className="px-3 py-3">GH₵ {row.price || "—"}</td>
+                              <td className="px-3 py-3">{row.stock}</td>
+                              <td className="px-3 py-3">{row.images.length}/8</td>
+                              <td className="px-3 py-3">
+                                <Badge variant={row.result === "imported" ? "default" : row.errors.length || row.result === "failed" ? "destructive" : "secondary"}>{rowState}</Badge>
+                                {(row.errors.length > 0 || row.resultMessage) && (
+                                  <p className="mt-1 max-w-sm text-xs text-destructive">{row.errors.join(" ") || row.resultMessage}</p>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    Optional columns: categoryId (from the store category settings), costPrice, discount (0–100), tags separated by |, and dynamicFields as a JSON object.
+                  </p>
+                </CardContent>
+              </Card>
+            )}
+          </>
         )}
       </div>
     </DashboardLayout>

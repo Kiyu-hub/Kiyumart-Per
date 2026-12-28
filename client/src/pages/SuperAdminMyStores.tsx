@@ -12,7 +12,17 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
-import { Loader2, Plus, Store } from "lucide-react";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Loader2, Plus, Store, Trash2 } from "lucide-react";
 
 type ManagedStore = {
   id: string;
@@ -38,6 +48,8 @@ export default function SuperAdminMyStores() {
   const [description, setDescription] = useState("");
   const [storeType, setStoreType] = useState<string>("clothing");
   const [commissionEnabled, setCommissionEnabled] = useState(true);
+  const [storeToRemove, setStoreToRemove] = useState<ManagedStore | null>(null);
+  const [removeConfirmation, setRemoveConfirmation] = useState("");
 
   useEffect(() => {
     if (!authLoading && (!isAuthenticated || user?.role !== "super_admin")) {
@@ -98,6 +110,30 @@ export default function SuperAdminMyStores() {
     onError: (error: any) => toast({
       title: "Could not open store",
       description: error?.message || "Could not enter store management mode.",
+      variant: "destructive",
+    }),
+  });
+
+  const removeMutation = useMutation({
+    mutationFn: async ({ storeId, confirmStoreName }: { storeId: string; confirmStoreName: string }) => {
+      const response = await apiRequest("DELETE", `/api/admin/my-stores/${storeId}`, { confirmStoreName });
+      return response.json();
+    },
+    onSuccess: async () => {
+      setStoreToRemove(null);
+      setRemoveConfirmation("");
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["/api/admin/my-stores"] }),
+        queryClient.invalidateQueries({ queryKey: ["/api/stores"] }),
+      ]);
+      toast({
+        title: "Store removed from the marketplace",
+        description: "Its products are inactive. Order, payment, payout, accounting, and seller-account history is preserved.",
+      });
+    },
+    onError: (error: any) => toast({
+      title: "Could not remove store",
+      description: error?.message || "The store was not changed.",
       variant: "destructive",
     }),
   });
@@ -163,6 +199,9 @@ export default function SuperAdminMyStores() {
             <h2 className="text-lg font-semibold">Stores you own</h2>
             <Badge variant="secondary">{stores.length}</Badge>
           </div>
+          <p className="text-sm text-muted-foreground">
+            Remove a store from the marketplace when needed. This requires the separate Store Data Deletion permission; financial and seller history is retained.
+          </p>
           {isLoading ? (
             <div className="flex justify-center py-10"><Loader2 className="h-7 w-7 animate-spin text-primary" /></div>
           ) : stores.length === 0 ? (
@@ -210,6 +249,16 @@ export default function SuperAdminMyStores() {
                         : <Store className="mr-2 h-4 w-4" />}
                       Manage store
                     </Button>
+                    <Button
+                      className="mt-2 w-full"
+                      variant="outline"
+                      onClick={() => { setStoreToRemove(store); setRemoveConfirmation(""); }}
+                      disabled={removeMutation.isPending}
+                      aria-label={`Remove ${store.name} from the marketplace`}
+                    >
+                      <Trash2 className="mr-2 h-4 w-4" />
+                      Remove store
+                    </Button>
                   </CardContent>
                 </Card>
               ))}
@@ -217,6 +266,50 @@ export default function SuperAdminMyStores() {
           )}
         </section>
       </div>
+      <AlertDialog
+        open={storeToRemove !== null}
+        onOpenChange={(open) => {
+          if (!open && !removeMutation.isPending) {
+            setStoreToRemove(null);
+            setRemoveConfirmation("");
+          }
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Remove {storeToRemove?.name}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This takes the store off the marketplace, deactivates its products, and removes its cart links. Existing orders, payments, payouts, accounting history, and the seller account are retained. Type the exact store name to confirm.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <Input
+            value={removeConfirmation}
+            onChange={(event) => setRemoveConfirmation(event.target.value)}
+            placeholder={storeToRemove?.name || "Store name"}
+            aria-label="Type the exact store name to confirm removal"
+            autoComplete="off"
+          />
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={removeMutation.isPending}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              disabled={
+                !storeToRemove ||
+                removeConfirmation.trim() !== storeToRemove.name ||
+                removeMutation.isPending
+              }
+              onClick={(event) => {
+                event.preventDefault();
+                if (!storeToRemove || removeConfirmation.trim() !== storeToRemove.name) return;
+                removeMutation.mutate({ storeId: storeToRemove.id, confirmStoreName: removeConfirmation });
+              }}
+            >
+              {removeMutation.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Trash2 className="mr-2 h-4 w-4" />}
+              Remove store
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </DashboardLayout>
   );
 }
