@@ -87,6 +87,7 @@ export default function AdminBulkProductUpload() {
         description: `${result.createdCount} imported, ${result.failedCount} failed. Review each row below.`,
       });
       await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["/api/admin/products"] }),
         queryClient.invalidateQueries({ queryKey: ["/api/products"] }),
         queryClient.invalidateQueries({ queryKey: ["/api/stores"] }),
         queryClient.invalidateQueries({ queryKey: ["/api/homepage/featured-products"] }),

@@ -10,6 +10,7 @@ import fs from "fs/promises";
 import { randomUUID, randomInt } from "crypto";
 import { storage } from "./storage";
 import { db } from "../db";
+import { toAdminProductCatalog } from "./adminProductCatalog";
 import { deleteCloudinaryAssetIfUnreferenced } from "./imageDeletion";
 import { getStorePatchAccessError } from "./storePatchAccess";
 import { toPublicProduct, toPublicProductVariant } from "./publicProducts";
@@ -6770,6 +6771,23 @@ export async function registerRoutes(app: Express): Promise<Server> {
   const clearProductListCache = () => {
     productListCache.clear();
   };
+
+  app.get(
+    "/api/admin/products",
+    requireAuth,
+    requireRole("admin", "super_admin"),
+    requirePermissionIfAdmin("manage_products"),
+    async (_req: AuthRequest, res) => {
+      try {
+        res.setHeader("Cache-Control", "private, no-store");
+        const products = await storage.getProducts();
+        const hydratedProducts = await hydrateProductsWithCategories(products);
+        res.json(toAdminProductCatalog(hydratedProducts));
+      } catch (error: any) {
+        sendApiError(res, error);
+      }
+    },
+  );
 
   app.get("/api/seller/products", requireAuth, requireRole("seller"), async (req: AuthRequest, res) => {
     try {

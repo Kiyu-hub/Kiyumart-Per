@@ -199,6 +199,7 @@ export default function InAppBulkProductEntry({
         description: `${result.createdCount} created, ${result.failedCount} failed. Failed entries remain for correction.`,
       });
       await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["/api/admin/products"] }),
         queryClient.invalidateQueries({ queryKey: ["/api/products"] }),
         queryClient.invalidateQueries({ queryKey: ["/api/stores"] }),
         queryClient.invalidateQueries({ queryKey: ["/api/homepage/featured-products"] }),

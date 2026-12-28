@@ -46,9 +46,16 @@ interface StoreRecord {
 function HideProductDialog({ product }: { product: Product }) {
   const { toast } = useToast();
   const hideProductMutation = useMutation({
-    mutationFn: async () => apiRequest("PATCH", `/api/products/${product.id}/status`, { isActive: !product.isActive }),
-    onSuccess: () => {
+    mutationFn: async () => {
+      const response = await apiRequest("PATCH", `/api/products/${product.id}/status`, { isActive: !product.isActive });
+      return await response.json() as Product;
+    },
+    onSuccess: (updatedProduct) => {
       toast({ title: "Success", description: product.isActive ? "Product hidden" : "Product restored" });
+      queryClient.setQueryData<Product[]>(["/api/admin/products"], (current) =>
+        current?.map((item) => item.id === updatedProduct.id ? { ...item, ...updatedProduct } : item),
+      );
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/products"] });
       queryClient.invalidateQueries({ queryKey: ["/api/products"] });
     },
     onError: (e: any) => toast({ title: "Error", description: e.message || "Failed", variant: "destructive" }),
@@ -97,8 +104,8 @@ export default function AdminFoodProducts() {
   }, [isAuthenticated, authLoading, user, navigate]);
 
   const { data: products = [], isLoading } = useQuery<Product[]>({
-    queryKey: ["/api/products", "admin-food-products"],
-    queryFn: () => fetchApiJson<Product[]>("/api/products"),
+    queryKey: ["/api/admin/products"],
+    queryFn: () => fetchApiJson<Product[]>("/api/admin/products"),
     enabled: isAuthenticated && (user?.role === "admin" || user?.role === "super_admin"),
     refetchOnMount: "always",
   });

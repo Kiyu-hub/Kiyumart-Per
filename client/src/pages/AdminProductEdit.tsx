@@ -177,6 +177,7 @@ export default function AdminProductEdit() {
       if (updatedProduct?.id) {
         queryClient.setQueryData(["/api/admin/products", updatedProduct.id], updatedProduct);
       }
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/products"] });
       queryClient.invalidateQueries({ queryKey: ["/api/products"] });
       queryClient.invalidateQueries({ queryKey: ["/api/admin/products", productId] });
       queryClient.invalidateQueries({ queryKey: ["/api/homepage/featured-products"] });

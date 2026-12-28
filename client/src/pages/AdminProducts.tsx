@@ -58,15 +58,19 @@ function HideProductDialog({ product, onUpdated }: { product: Product; onUpdated
 
   const hideProductMutation = useMutation({
     mutationFn: async () => {
-      return apiRequest("PATCH", `/api/products/${product.id}/status`, { isActive: !product.isActive });
+      const response = await apiRequest("PATCH", `/api/products/${product.id}/status`, { isActive: !product.isActive });
+      return await response.json() as Product;
     },
-    onSuccess: () => {
+    onSuccess: (updatedProduct) => {
       toast({
         title: "Success",
         description: product.isActive ? "Product hidden successfully" : "Product restored successfully",
       });
+      queryClient.setQueryData<Product[]>(["/api/admin/products"], (current) =>
+        current?.map((item) => item.id === updatedProduct.id ? { ...item, ...updatedProduct } : item),
+      );
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/products"] });
       queryClient.invalidateQueries({ queryKey: ["/api/products"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/products", "admin-products"] });
       queryClient.invalidateQueries({ queryKey: ["/api/homepage/featured-products"] });
       onUpdated?.();
     },
@@ -191,11 +195,17 @@ export default function AdminProducts() {
   const [previewProduct, setPreviewProduct] = useState<Product | null>(null);
   // Phone "shown in shop" switch: same call as the desktop Hide / Restore button.
   const visibilityMutation = useMutation({
-    mutationFn: async (product: Product) => apiRequest("PATCH", `/api/products/${product.id}/status`, { isActive: !product.isActive }),
-    onSuccess: (_d, product) => {
+    mutationFn: async (product: Product) => {
+      const response = await apiRequest("PATCH", `/api/products/${product.id}/status`, { isActive: !product.isActive });
+      return await response.json() as Product;
+    },
+    onSuccess: (updatedProduct, product) => {
       toast({ title: product.isActive ? "Hidden from the shop" : "Shown in the shop" });
+      queryClient.setQueryData<Product[]>(["/api/admin/products"], (current) =>
+        current?.map((item) => item.id === updatedProduct.id ? { ...item, ...updatedProduct } : item),
+      );
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/products"] });
       queryClient.invalidateQueries({ queryKey: ["/api/products"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/products", "admin-products"] });
       queryClient.invalidateQueries({ queryKey: ["/api/homepage/featured-products"] });
     },
     onError: (error: any) => toast({ title: "Couldn't change this product", description: error.message || "Please try again.", variant: "destructive" }),
@@ -214,8 +224,8 @@ export default function AdminProducts() {
   }, [isAuthenticated, authLoading, user, navigate]);
 
   const { data: products = [], isLoading } = useQuery<Product[]>({
-    queryKey: ["/api/products", "admin-products"],
-    queryFn: () => fetchApiJson<Product[]>("/api/products"),
+    queryKey: ["/api/admin/products"],
+    queryFn: () => fetchApiJson<Product[]>("/api/admin/products"),
     enabled: isAuthenticated && (user?.role === "admin" || user?.role === "super_admin"),
     refetchOnMount: "always",
   });

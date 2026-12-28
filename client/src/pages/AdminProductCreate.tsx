@@ -116,6 +116,7 @@ export default function AdminProductCreate() {
         title: "Success",
         description: "Product created successfully",
       });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/products"] });
       queryClient.invalidateQueries({ queryKey: ["/api/products"] });
       queryClient.invalidateQueries({ queryKey: ["/api/homepage/featured-products"] });
       navigate("/admin/products");
