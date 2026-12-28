@@ -28228,6 +28228,258 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  app.get("/api/admin/paystack/reconciliation", requireAuth, requireRole("super_admin", "admin"), requirePermission("view_analytics"), async (_req: AuthRequest, res) => {
+    const asRecord = (value: unknown): Record<string, unknown> =>
+      value && typeof value === "object" ? value as Record<string, unknown> : {};
+    const asText = (value: unknown): string | null =>
+      typeof value === "string" && value.trim() ? value.trim() : null;
+    const asNumber = (value: unknown): number | null => {
+      if (value === null || value === undefined || value === "") return null;
+      const number = Number(value);
+      return Number.isFinite(number) ? number : null;
+    };
+    const toGhs = (value: unknown) => {
+      const amount = asNumber(value);
+      return amount === null ? null : amount / 100;
+    };
+
+    try {
+      const settings = await storage.getPlatformSettings();
+      const pair = resolvePaystackKeyPair(settings as any);
+      const keyMode = pair.secretKey.startsWith("sk_live") ? "live" : pair.secretKey.startsWith("sk_test") ? "test" : "missing";
+      const [sellerUsers, allStores, commissionTotals] = await Promise.all([
+        storage.getUsersByRole("seller"),
+        storage.getStores({}),
+        db.select({
+          count: sql<number>`count(*)`,
+          platformCommissionGhs: sql<number>`coalesce(sum(${commissions.commissionAmount}::numeric), 0)`,
+          sellerShareGhs: sql<number>`coalesce(sum(${commissions.sellerAmount}::numeric), 0)`,
+        }).from(commissions),
+      ]);
+      const activeStores = allStores.filter((store) => !store.deletedAt);
+      const sellersById = new Map(sellerUsers.map((seller) => [seller.id, seller]));
+      const internalAccounts = activeStores
+        .filter((store) => Boolean(store.paystackSubaccountId))
+        .map((store) => {
+          const sellerId = store.primarySellerId || store.ownerSuperAdminId || null;
+          const seller = store.primarySellerId ? sellersById.get(store.primarySellerId) : undefined;
+          return {
+            sellerId,
+            sellerName: seller?.name || seller?.email || (store.ownerSuperAdminId ? "Super-admin-owned store" : "Unlinked store"),
+            subaccountCode: store.paystackSubaccountId!,
+            verified: store.isPayoutVerified === true,
+            stores: [{
+              id: store.id,
+              name: store.name,
+              commissionEnabled: store.commissionEnabled !== false,
+            }],
+          };
+        });
+      const [ledger] = commissionTotals;
+      const internalLedger = {
+        commissionRecords: Number(ledger?.count ?? 0),
+        platformCommissionGhs: Number(ledger?.platformCommissionGhs ?? 0),
+        sellerShareGhs: Number(ledger?.sellerShareGhs ?? 0),
+      };
+      const requestedHistoryPage = Number.parseInt(String(_req.query.page || "1"), 10);
+      const historyPage = Number.isFinite(requestedHistoryPage) && requestedHistoryPage > 0
+        ? Math.min(requestedHistoryPage, 10000)
+        : 1;
+      const historyPerPage = 25;
+      const requestedSellerId = String(_req.query.sellerId || "").trim();
+      const requestedSellerAccounts = internalAccounts.filter((account) => account.sellerId === requestedSellerId);
+
+      const emptyResource = { items: [] as unknown[], total: 0, error: null as string | null };
+      if (!pair.secretKey) {
+        return res.json({
+          configured: false,
+          keyMode,
+          keySource: pair.secretSource,
+          checkedAt: new Date().toISOString(),
+          historyPage,
+          historyPerPage,
+          message: "Paystack secret key is not configured. Platform commission totals are still available from the internal ledger.",
+          account: { currencies: [] },
+          transactions: emptyResource,
+          transfers: emptyResource,
+          splits: emptyResource,
+          subaccounts: { ...emptyResource, unmatchedInternalAccounts: internalAccounts },
+          internalLedger,
+        });
+      }
+
+      const getPaystackResource = async (endpoint: string): Promise<Record<string, unknown>> => {
+        const response = await fetch(`https://api.paystack.co${endpoint}`, {
+          headers: { Authorization: `Bearer ${pair.secretKey}`, Accept: "application/json" },
+          signal: AbortSignal.timeout(12000),
+        });
+        const body = asRecord(await response.json().catch(() => ({})));
+        if (!response.ok || body.status !== true) {
+          throw new Error(asText(body.message) || `Paystack returned HTTP ${response.status}`);
+        }
+        return body;
+      };
+      const getList = async (endpoint: string) => getPaystackResource(endpoint);
+      const getSellerSubaccounts = async () => {
+        if (!requestedSellerId || requestedSellerAccounts.length === 0) {
+          return getList("/subaccount?perPage=100&page=1");
+        }
+        const results = await Promise.allSettled(requestedSellerAccounts.map((account) =>
+          getPaystackResource(`/subaccount/${encodeURIComponent(account.subaccountCode)}`),
+        ));
+        const successful = results.filter((result): result is PromiseFulfilledResult<Record<string, unknown>> => result.status === "fulfilled");
+        const failed = results.filter((result): result is PromiseRejectedResult => result.status === "rejected");
+        if (successful.length === 0 && failed.length > 0) throw failed[0].reason;
+        return {
+          status: true,
+          data: successful.map((result) => result.value.data).filter(Boolean),
+          meta: { total: requestedSellerAccounts.length },
+          partialError: failed.length > 0 ? `${failed.length} seller subaccount request(s) failed` : null,
+        };
+      };
+      const [balanceResult, transactionsResult, transfersResult, splitsResult, subaccountsResult] = await Promise.allSettled([
+        getPaystackResource("/balance"),
+        getList(`/transaction?perPage=${historyPerPage}&page=${historyPage}`),
+        getList(`/transfer?perPage=${historyPerPage}&page=${historyPage}`),
+        getList("/split?perPage=100&page=1"),
+        getSellerSubaccounts(),
+      ]);
+
+      const settledList = (result: PromiseSettledResult<Record<string, unknown>>) => {
+        if (result.status === "rejected") {
+          return { items: [] as unknown[], total: 0, error: String(result.reason?.message || "Paystack request failed").slice(0, 200) };
+        }
+        const body = result.value;
+        const items = Array.isArray(body.data) ? body.data : [];
+        const meta = asRecord(body.meta);
+        return { items, total: asNumber(meta.total) ?? items.length, error: null };
+      };
+      const transactionsPage = settledList(transactionsResult);
+      const transfersPage = settledList(transfersResult);
+      const splitsPage = settledList(splitsResult);
+      const subaccountsPage = settledList(subaccountsResult);
+      if (subaccountsResult.status === "fulfilled" && asText(subaccountsResult.value.partialError)) {
+        subaccountsPage.error = asText(subaccountsResult.value.partialError);
+      }
+      const accountsByCode = new Map<string, typeof internalAccounts>();
+      for (const account of internalAccounts) {
+        const existing = accountsByCode.get(account.subaccountCode) || [];
+        existing.push(account);
+        accountsByCode.set(account.subaccountCode, existing);
+      }
+
+      const transactionsData = transactionsPage.items.map((item) => {
+        const row = asRecord(item);
+        return {
+          id: asText(row.id) || "",
+          reference: asText(row.reference) || "",
+          status: asText(row.status) || "unknown",
+          amountGhs: toGhs(row.amount),
+          currency: asText(row.currency) || "GHS",
+          channel: asText(row.channel),
+          createdAt: asText(row.created_at),
+          paidAt: asText(row.paid_at),
+          gatewayResponse: asText(row.gateway_response),
+          subaccountCode: asText(row.subaccount_code) || asText(asRecord(row.subaccount).subaccount_code),
+          splitCode: asText(row.split_code) || asText(asRecord(row.split).split_code),
+        };
+      });
+      const transfersData = transfersPage.items.map((item) => {
+        const row = asRecord(item);
+        return {
+          id: asText(row.id) || "",
+          transferCode: asText(row.transfer_code),
+          reference: asText(row.reference) || "",
+          status: asText(row.status) || "unknown",
+          amountGhs: toGhs(row.amount),
+          currency: asText(row.currency) || "GHS",
+          reason: asText(row.reason),
+          createdAt: asText(row.createdAt) || asText(row.created_at),
+          recipientCode: asText(asRecord(row.recipient).recipient_code),
+        };
+      });
+      const splitsData = splitsPage.items.map((item) => {
+        const row = asRecord(item);
+        const splitSubaccounts = Array.isArray(row.subaccounts) ? row.subaccounts : [];
+        return {
+          id: asText(row.id) || "",
+          code: asText(row.split_code) || "",
+          name: asText(row.name) || "Unnamed split",
+          type: asText(row.type) || "unknown",
+          currency: asText(row.currency) || "GHS",
+          bearerType: asText(row.bearer_type),
+          bearerSubaccountCode: asText(row.bearer_subaccount) || asText(asRecord(row.bearer_subaccount).subaccount_code),
+          active: row.active === true,
+          createdAt: asText(row.createdAt) || asText(row.created_at),
+          subaccounts: splitSubaccounts.map((item) => {
+            const entry = asRecord(item);
+            const subaccount = asRecord(entry.subaccount);
+            return {
+              code: asText(subaccount.subaccount_code) || asText(entry.subaccount_code) || "",
+              share: asNumber(entry.share),
+            };
+          }),
+        };
+      });
+      const paystackSubaccounts = subaccountsPage.items.map((item) => {
+        const row = asRecord(item);
+        const code = asText(row.subaccount_code) || "";
+        const linkedAccounts = accountsByCode.get(code) || [];
+        return {
+          code,
+          businessName: asText(row.business_name) || "Unnamed seller account",
+          percentageCharge: asNumber(row.percentage_charge),
+          settlementBank: asText(row.settlement_bank),
+          currency: asText(row.currency) || "GHS",
+          active: typeof row.active === "boolean" ? row.active : null,
+          verified: row.is_verified === true,
+          sellerId: linkedAccounts.length === 1 ? linkedAccounts[0].sellerId : null,
+          sellerIds: linkedAccounts.map((account) => account.sellerId).filter((id): id is string => Boolean(id)),
+          sellerName: linkedAccounts.map((account) => account.sellerName).filter(Boolean).join(", ") || null,
+          stores: linkedAccounts.flatMap((account) => account.stores),
+        };
+      });
+      const matchedCodes = new Set(paystackSubaccounts.map((account) => account.code));
+      const unmatchedInternalAccounts = internalAccounts.filter((account) => !matchedCodes.has(account.subaccountCode));
+
+      let account: { currencies: Array<{ currency: string; balanceGhs: number | null }>; error: string | null } = {
+        currencies: [],
+        error: null,
+      };
+      if (balanceResult.status === "fulfilled") {
+        const balanceRows = Array.isArray(balanceResult.value.data) ? balanceResult.value.data : [];
+        account.currencies = balanceRows.map((item) => {
+          const row = asRecord(item);
+          return {
+            currency: asText(row.currency) || "GHS",
+            balanceGhs: toGhs(row.balance),
+          };
+        });
+      } else {
+        account.error = String(balanceResult.reason?.message || "Paystack balance request failed").slice(0, 200);
+      }
+
+      res.json({
+        configured: true,
+        keyMode,
+        keySource: pair.secretSource,
+        checkedAt: new Date().toISOString(),
+        historyPage,
+        historyPerPage,
+        account,
+        transactions: { ...transactionsPage, items: transactionsData },
+        transfers: { ...transfersPage, items: transfersData },
+        splits: { ...splitsPage, items: splitsData },
+        subaccounts: { ...subaccountsPage, items: paystackSubaccounts, unmatchedInternalAccounts },
+        internalLedger,
+        defaultCommissionRatePercent: Number(settings?.defaultCommissionRate ?? 0),
+      });
+    } catch (error: any) {
+      console.error("[ADMIN-PAYSTACK-RECONCILIATION] Failed to build Paystack reconciliation:", error);
+      res.status(500).json({ error: error?.message || "Failed to load Paystack reconciliation" });
+    }
+  });
+
   app.get("/api/paystack/banks", requireAuth, async (req: AuthRequest, res) => {
     try {
       const settings = await storage.getPlatformSettings();
@@ -28463,7 +28715,6 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const socketCount = io.sockets.sockets.size;
 
       const dayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
-      const thirtyMinAgo = new Date(Date.now() - 30 * 60 * 1000);
 
       const [recentOrderRows, criticalErrorRows, activeUserRows, uptimeRow] = await Promise.allSettled([
         db.select({
@@ -28509,12 +28760,127 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const uptimeHours = Math.floor((uptimeSeconds % 86400) / 3600);
       const uptimeMinutes = Math.floor((uptimeSeconds % 3600) / 60);
 
+      const renderExternalUrl = String(process.env.RENDER_EXTERNAL_URL || "").trim().replace(/\/$/, "");
+      const renderServiceId = String(process.env.RENDER_SERVICE_ID || "").trim();
+      const renderApiKey = String(process.env.RENDER_API_KEY || "").trim();
+      const publicEndpointCheckStartedAt = Date.now();
+      const renderChecks = await Promise.allSettled([
+        renderExternalUrl
+          ? fetch(`${renderExternalUrl}/api/health`, { signal: AbortSignal.timeout(5000) })
+              .then((response) => ({ response, latencyMs: Date.now() - publicEndpointCheckStartedAt }))
+          : Promise.resolve(null),
+        renderApiKey && renderServiceId
+          ? fetch(`https://api.render.com/v1/services/${encodeURIComponent(renderServiceId)}`, {
+              headers: { Authorization: `Bearer ${renderApiKey}`, Accept: "application/json" },
+              signal: AbortSignal.timeout(5000),
+            })
+          : Promise.resolve(null),
+        renderApiKey && renderServiceId
+          ? fetch(`https://api.render.com/v1/services/${encodeURIComponent(renderServiceId)}/deploys?limit=1`, {
+              headers: { Authorization: `Bearer ${renderApiKey}`, Accept: "application/json" },
+              signal: AbortSignal.timeout(5000),
+            })
+          : Promise.resolve(null),
+      ]);
+
+      const publicEndpointCheck = renderChecks[0].status === "fulfilled" ? renderChecks[0].value : null;
+      const publicEndpointResponse = publicEndpointCheck?.response || null;
+      let publicEndpoint: Record<string, unknown> = {
+        configured: Boolean(renderExternalUrl),
+        status: renderExternalUrl ? "error" : "not_configured",
+        latencyMs: null,
+        checkedAt: new Date().toISOString(),
+      };
+      if (publicEndpointResponse) {
+        try {
+          const endpointBody: any = await publicEndpointResponse.json().catch(() => ({}));
+          publicEndpoint = {
+            configured: true,
+            status: publicEndpointResponse.ok && endpointBody?.status === "ok" ? "healthy" : "degraded",
+            httpStatus: publicEndpointResponse.status,
+            latencyMs: publicEndpointCheck?.latencyMs ?? null,
+            checkedAt: new Date().toISOString(),
+            database: endpointBody?.database || null,
+            databaseLatency: endpointBody?.latency || null,
+          };
+        } catch (error: any) {
+          publicEndpoint = {
+            configured: true,
+            status: "error",
+            httpStatus: publicEndpointResponse.status,
+            latencyMs: null,
+            checkedAt: new Date().toISOString(),
+            error: String(error?.message || "Render health endpoint returned invalid data").slice(0, 200),
+          };
+        }
+      } else if (renderChecks[0].status === "rejected") {
+        publicEndpoint = {
+          configured: true,
+          status: "error",
+          latencyMs: null,
+          checkedAt: new Date().toISOString(),
+          error: String(renderChecks[0].reason?.message || "Render health check failed").slice(0, 200),
+        };
+      }
+
+      const renderServiceResponse = renderChecks[1].status === "fulfilled" ? renderChecks[1].value : null;
+      const renderDeployResponse = renderChecks[2].status === "fulfilled" ? renderChecks[2].value : null;
+      let renderManagement: Record<string, unknown> = {
+        configured: Boolean(renderApiKey && renderServiceId),
+        status: renderApiKey && renderServiceId ? "error" : "not_configured",
+        serviceId: renderServiceId || null,
+        service: null,
+        latestDeploy: null,
+      };
+      if (renderApiKey && renderServiceId) {
+        const [serviceBody, deployBody] = await Promise.all([
+          renderServiceResponse?.json().catch(() => ({})),
+          renderDeployResponse?.json().catch(() => ({})),
+        ]) as [any, any];
+        const service = serviceBody?.service || serviceBody;
+        const deployList = Array.isArray(deployBody) ? deployBody : Array.isArray(deployBody?.data) ? deployBody.data : [];
+        const deploy = deployList[0]?.deploy || deployList[0] || null;
+        const serviceOk = Boolean(renderServiceResponse?.ok);
+        const deployOk = Boolean(renderDeployResponse?.ok);
+        const serviceRawStatus = String(service?.status || "").toLowerCase();
+        const serviceSuspended = service?.suspended === true || serviceRawStatus.includes("suspend");
+        const deployStatus = String(deploy?.status || "");
+        const deployFailed = /fail|error/i.test(deployStatus);
+        renderManagement = {
+          configured: true,
+          status: !serviceOk || !deployOk || deployFailed ? "error" : serviceSuspended ? "suspended" : "healthy",
+          serviceId: renderServiceId,
+          service: serviceOk ? {
+            name: service?.name || null,
+            type: service?.type || null,
+            status: serviceSuspended ? "suspended" : service?.status || "available",
+            region: service?.serviceDetails?.region || service?.region || process.env.RENDER_REGION || null,
+            url: service?.serviceDetails?.url || service?.url || renderExternalUrl || null,
+          } : null,
+          latestDeploy: deployOk && deploy ? {
+            id: deploy?.id || null,
+            status: deploy?.status || null,
+            createdAt: deploy?.createdAt || null,
+            finishedAt: deploy?.finishedAt || null,
+            commit: deploy?.commit?.id || null,
+            message: deploy?.commit?.message || null,
+          } : null,
+          error: !serviceOk
+            ? `Render service API ${renderServiceResponse ? `returned ${renderServiceResponse.status}` : `failed: ${renderChecks[1].status === "rejected" ? String(renderChecks[1].reason?.message || "request error") : "no response"}`}`
+            : !deployOk
+              ? `Render deploy API ${renderDeployResponse ? `returned ${renderDeployResponse.status}` : `failed: ${renderChecks[2].status === "rejected" ? String(renderChecks[2].reason?.message || "request error") : "no response"}`}`
+              : deployFailed ? `Latest Render deploy status is ${deployStatus}` : null,
+        };
+      }
+
+      const os = await import("node:os");
+      const memory = process.memoryUsage();
       res.json({
         timestamp: new Date().toISOString(),
         uptime: { seconds: uptimeSeconds, days: uptimeDays, hours: uptimeHours, minutes: uptimeMinutes, label: `${uptimeDays}d ${uptimeHours}h ${uptimeMinutes}m` },
         database: { status: dbStatus, latencyMs: dbLatency },
         sockets: { activeConnections: socketCount },
-        sessions: { active30Min: activeSessions },
+        sessions: { activeAccounts: activeSessions },
         payments: {
           last24hTotal: recentOrders.length,
           successful: successfulPayments.length,
@@ -28527,7 +28893,20 @@ export async function registerRoutes(app: Express): Promise<Server> {
           return { providers: await configuredEmailProviders(), ...emailStatus };
         })(),
         nodeVersion: process.version,
-        memoryMb: Math.round(process.memoryUsage().rss / 1024 / 1024),
+        memoryMb: Math.round(memory.rss / 1024 / 1024),
+        server: {
+          environment: process.env.NODE_ENV || "unknown",
+          platform: process.platform,
+          instanceId: process.env.RENDER_INSTANCE_ID || null,
+          region: process.env.RENDER_REGION || null,
+          gitBranch: process.env.RENDER_GIT_BRANCH || null,
+          gitCommit: process.env.RENDER_GIT_COMMIT || null,
+          heapUsedMb: Math.round(memory.heapUsed / 1024 / 1024),
+          heapTotalMb: Math.round(memory.heapTotal / 1024 / 1024),
+          systemMemoryMb: Math.round(os.totalmem() / 1024 / 1024),
+          systemFreeMemoryMb: Math.round(os.freemem() / 1024 / 1024),
+        },
+        render: { publicEndpoint, management: renderManagement },
       });
     } catch (err: any) {
       res.status(500).json({ error: err.message });
@@ -28563,7 +28942,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     return tokenData.access_token;
   }
 
-  app.get("/api/admin/ga4-report", requireAuth, requireRole("super_admin"), async (req: AuthRequest, res) => {
+  app.get("/api/admin/ga4-report", requireAuth, requireRole("super_admin", "admin"), requirePermission("view_analytics"), async (req: AuthRequest, res) => {
     const settings = await storage.getPlatformSettings();
     const propertyId = (settings as any).ga4PropertyId || process.env.GA4_PROPERTY_ID;
     const credJson = (settings as any).googleCredentialsJson || process.env.GOOGLE_CREDENTIALS_JSON;
@@ -28651,33 +29030,108 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // ─────────────────────────────────────────────────────────────────────────────
   // SENTRY ISSUES  (Task 8.2)
   // ─────────────────────────────────────────────────────────────────────────────
-  app.get("/api/admin/sentry-issues", requireAuth, requireRole("super_admin"), async (req: AuthRequest, res) => {
-    const settings = await storage.getPlatformSettings();
-    const authToken = (settings as any).sentryAuthToken || process.env.SENTRY_AUTH_TOKEN;
-    const org = (settings as any).sentryOrg || process.env.SENTRY_ORG;
-    const project = (settings as any).sentryProject || process.env.SENTRY_PROJECT;
-    if (!authToken || !org || !project) {
-      return res.json({ configured: false, message: "Configure Sentry Auth Token, Org, and Project in Admin Settings → Analytics Integrations to enable Sentry monitoring." });
-    }
+  app.get("/api/admin/sentry-issues", requireAuth, requireRole("super_admin", "admin"), requirePermission("view_analytics"), async (_req: AuthRequest, res) => {
     try {
-      const query = (req.query.q as string) || "is:unresolved";
-      const limit = Math.min(Number(req.query.limit) || 25, 100);
-      const [issuesRes, projectRes] = await Promise.all([
-        fetch(`https://sentry.io/api/0/projects/${org}/${project}/issues/?query=${encodeURIComponent(query)}&limit=${limit}&expand=owners&collapse=stats`, {
-          headers: { "Authorization": `Bearer ${authToken}` },
+      const settings = await storage.getPlatformSettings();
+      const authToken = (settings as any)?.sentryAuthToken || process.env.SENTRY_AUTH_TOKEN;
+      const org = (settings as any)?.sentryOrg || process.env.SENTRY_ORG;
+      const project = (settings as any)?.sentryProject || process.env.SENTRY_PROJECT;
+      const localRows = await db
+        .select({
+          id: systemActivityLogs.id,
+          title: systemActivityLogs.title,
+          message: systemActivityLogs.message,
+          category: systemActivityLogs.category,
+          severity: systemActivityLogs.severity,
+          source: systemActivityLogs.source,
+          occurrenceCount: systemActivityLogs.occurrenceCount,
+          isResolved: systemActivityLogs.isResolved,
+          firstSeenAt: systemActivityLogs.firstSeenAt,
+          lastSeenAt: systemActivityLogs.lastSeenAt,
+          metadata: systemActivityLogs.metadata,
+        })
+        .from(systemActivityLogs)
+        .where(and(
+          inArray(systemActivityLogs.severity, ["warning", "error", "critical"]),
+          gte(systemActivityLogs.lastSeenAt, new Date(Date.now() - 30 * 24 * 60 * 60 * 1000)),
+        ))
+        .orderBy(desc(systemActivityLogs.lastSeenAt))
+        .limit(50);
+      const localIssues = localRows.map((row) => ({
+        id: `platform-${row.id}`,
+        title: row.title,
+        culprit: row.source || row.category,
+        type: row.category,
+        status: row.isResolved ? "resolved" : "unresolved",
+        level: row.severity === "critical" ? "fatal" : row.severity,
+        count: String(row.occurrenceCount),
+        userCount: 0,
+        firstSeen: (row.firstSeenAt || row.lastSeenAt || new Date()).toISOString(),
+        lastSeen: (row.lastSeenAt || row.firstSeenAt || new Date()).toISOString(),
+        metadata: { value: [row.message, typeof row.metadata?.stack === "string" ? row.metadata.stack : null].filter(Boolean).join("\n\n") },
+        shortId: `KM-${row.id.slice(0, 8)}`,
+        permalink: "",
+        platform: "KiyuMart platform logs",
+        source: "platform",
+      }));
+      const monitoring = {
+        configured: true,
+        monitoringAvailable: true,
+        sentryConfigured: Boolean(authToken && org && project),
+        issues: localIssues,
+        source: "platform",
+        project: null as unknown,
+        message: "",
+        error: null as string | null,
+      };
+      if (!authToken || !org || !project) {
+        monitoring.message = "Sentry is not configured. Showing local platform and browser errors from the system activity log.";
+        return res.json(monitoring);
+      }
+
+      const query = "is:unresolved";
+      const requestedLimit = Number.parseInt(String(_req.query.limit || "25"), 10);
+      const limit = Number.isFinite(requestedLimit) && requestedLimit > 0 ? Math.min(requestedLimit, 100) : 25;
+      const [issuesResult, projectResult] = await Promise.allSettled([
+        fetch(`https://sentry.io/api/0/projects/${encodeURIComponent(String(org))}/${encodeURIComponent(String(project))}/issues/?query=${encodeURIComponent(query)}&limit=${limit}&expand=owners&collapse=stats`, {
+          headers: { Authorization: `Bearer ${authToken}` },
+          signal: AbortSignal.timeout(10000),
         }),
-        fetch(`https://sentry.io/api/0/projects/${org}/${project}/`, {
-          headers: { "Authorization": `Bearer ${authToken}` },
+        fetch(`https://sentry.io/api/0/projects/${encodeURIComponent(String(org))}/${encodeURIComponent(String(project))}/`, {
+          headers: { Authorization: `Bearer ${authToken}` },
+          signal: AbortSignal.timeout(10000),
         }),
       ]);
-      if (!issuesRes.ok) {
-        const err = await issuesRes.json() as any;
-        return res.status(issuesRes.status).json({ configured: true, error: err.detail || "Sentry API error" });
+      if (issuesResult.status === "rejected") {
+        monitoring.error = String(issuesResult.reason?.message || "Could not reach Sentry").slice(0, 200);
+        monitoring.message = "Sentry could not be reached. Showing local platform errors instead.";
+        return res.json(monitoring);
       }
-      const [issues, project_info] = await Promise.all([issuesRes.json(), projectRes.json()]) as any[];
-      res.json({ configured: true, issues: Array.isArray(issues) ? issues : [], project: project_info });
+      if (!issuesResult.value.ok) {
+        const sentryError: any = await issuesResult.value.json().catch(() => ({}));
+        monitoring.error = String(sentryError.detail || `Sentry API returned ${issuesResult.value.status}`).slice(0, 200);
+        monitoring.message = "Sentry returned an error. Showing local platform errors instead.";
+        return res.json(monitoring);
+      }
+      const sentryIssues: any = await issuesResult.value.json();
+      const projectResponse = projectResult.status === "fulfilled" && projectResult.value.ok
+        ? await projectResult.value.json().catch(() => null)
+        : null;
+      monitoring.issues = [
+        ...(Array.isArray(sentryIssues) ? sentryIssues.map((issue: any) => ({ ...issue, source: "sentry" })) : []),
+        ...localIssues,
+      ];
+      monitoring.project = projectResponse;
+      monitoring.source = "sentry+platform";
+      if (projectResult.status === "rejected") {
+        monitoring.error = String(projectResult.reason?.message || "Could not load Sentry project details").slice(0, 200);
+      } else if (!projectResult.value.ok) {
+        monitoring.error = `Sentry project details returned ${projectResult.value.status}`;
+      }
+      return res.json(monitoring);
     } catch (err: any) {
-      res.status(500).json({ configured: true, error: err.message });
+      console.error("[ERROR-MONITORING] Failed to load local and Sentry errors:", err);
+      res.status(500).json({ error: err.message || "Error monitoring could not be loaded" });
     }
   });
 

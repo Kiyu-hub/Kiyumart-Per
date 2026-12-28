@@ -90,7 +90,7 @@ export function MobileAdminDrawer({ open, onClose, role }: { open: boolean; onCl
       <div onClick={onClose} aria-hidden="true"
         style={{ position: "fixed", inset: 0, zIndex: 10000, background: "rgba(0,0,0,.42)", opacity: open ? 1 : 0, pointerEvents: open ? "auto" : "none", transition: "opacity .22s ease" }} />
       <nav aria-label="Menu" aria-hidden={!open} data-testid="mobile-admin-drawer"
-        style={{ position: "fixed", top: 0, bottom: 0, left: 0, zIndex: 10001, width: "min(320px, 86vw)", background: p.bg, color: p.ink, fontFamily: F,
+        style={{ position: "fixed", top: 0, bottom: 0, left: 0, zIndex: 10001, width: "min(360px, 90vw)", background: p.bg, color: p.ink, fontFamily: F,
           transform: open ? "translateX(0)" : "translateX(-102%)", transition: "transform .26s cubic-bezier(.25,.46,.45,.94)",
           boxShadow: open ? "0 0 40px rgba(0,0,0,.18)" : "none", display: "flex", flexDirection: "column", visibility: open ? "visible" : "hidden" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "max(16px, env(safe-area-inset-top, 0px)) 14px 16px 18px", borderBottom: `1px solid ${p.line}` }}>

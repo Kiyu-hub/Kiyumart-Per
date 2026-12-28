@@ -8,6 +8,7 @@ import UserAvatar from "@/components/UserAvatar";
 import { useAuth } from "@/lib/auth";
 import { apiRequest } from "@/lib/queryClient";
 import { DataExportButtons } from "@/components/DataExportButtons";
+import PaystackReconciliationPanel from "@/components/admin/PaystackReconciliationPanel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -385,6 +386,12 @@ export default function AdminSellersPayouts() {
   });
 
   useEffect(() => {
+    if (!selectedSeller || sellersError) return;
+    const latest = sellers.find((seller) => seller.id === selectedSeller.id);
+    if (latest && latest !== selectedSeller) setSelectedSeller(latest);
+  }, [sellers, sellersError, selectedSeller]);
+
+  useEffect(() => {
     if (Array.isArray(sellers) && !sellersError) {
       setLastGoodSellers(sellers);
     }
@@ -634,6 +641,7 @@ export default function AdminSellersPayouts() {
         refetchSellers(),
         refetchPendingPayouts(),
         selectedSeller ? refetchSellerPayouts() : Promise.resolve(),
+        selectedSeller ? refetchPayoutLedger() : Promise.resolve(),
       ]);
     } finally {
       setIsRefreshing(false);
@@ -663,6 +671,7 @@ export default function AdminSellersPayouts() {
         <MobileSellerShell title={selectedSeller.name} testId="m-admin-seller-payout">
           <StatRow items={[{ value: ghs(selectedSeller.pendingAmount), label: "Pending" }, { value: ghs(selectedSeller.totalPaid), label: "Paid" }, { value: selectedSeller.payoutCount, label: "Payouts" }]} />
           <Muted>{methodOf(selectedSeller)}{selectedSeller.lastPayoutAt ? ` · last paid ${shortDate(selectedSeller.lastPayoutAt)}` : ""}</Muted>
+          <PaystackReconciliationPanel sellerId={selectedSeller.id} />
           <div style={{ padding: "12px 24px 0" }}>
             <SmallButton onClick={() => void triggerEligiblePayouts()} disabled={triggeringPayouts}>
               {triggeringPayouts ? "Queueing…" : "Trigger eligible payouts"}
@@ -687,7 +696,12 @@ export default function AdminSellersPayouts() {
             />
           </div>
           <div style={{ padding: "4px 24px 0" }}>
-            {filteredPayouts.length === 0 ? <EmptyState icon={MI.wallet} title="No payouts here" /> : filteredPayouts.map((po, i) => {
+            {payoutsLoading && sellerPayoutRows.length === 0 ? <Spinner /> : sellerPayoutsError && sellerPayoutRows.length === 0 ? (
+              <div style={{ padding: "12px 0" }}>
+                <Muted>Could not load this seller’s payout history.</Muted>
+                <SmallButton onClick={() => void refetchSellerPayouts()}>Retry</SmallButton>
+              </div>
+            ) : filteredPayouts.length === 0 ? <EmptyState icon={MI.wallet} title="No payouts here" /> : filteredPayouts.map((po, i) => {
               const st = getPayoutDisplayStatus(po);
               return (
                 <ListRow key={po.id} last={i === filteredPayouts.length - 1} title={ghs(po.amount)}
@@ -735,6 +749,13 @@ export default function AdminSellersPayouts() {
     return (
       <MobileSellerShell title="Seller Payouts" testId="m-admin-payouts">
         <StatRow items={[{ value: ghs(stats.totalPending).replace(/\.00$/, ""), label: "Pending" }, { value: ghs(stats.totalPaid).replace(/\.00$/, ""), label: "Paid" }, { value: stats.awaitingSetupCount, label: "Need setup" }]} />
+        <PaystackReconciliationPanel />
+        {(sellersError || pendingPayoutsError) && (
+          <div style={{ padding: "12px 24px 0" }}>
+            <Muted>{sellersError ? "Seller payout totals could not be refreshed." : "Pending payout records could not be refreshed."}</Muted>
+            <SmallButton onClick={() => void refreshAll()}>Retry</SmallButton>
+          </div>
+        )}
         <PhoneSearch value={searchQuery} onChange={setSearchQuery} placeholder="Search shops" />
         <Pills items={[
           { value: "all", label: "All", count: tabCounts.all },
@@ -853,6 +874,7 @@ export default function AdminSellersPayouts() {
                 )}
             </CardContent>
           </Card>
+          <PaystackReconciliationPanel sellerId={selectedSeller.id} />
 
           <Card>
             <CardHeader>
@@ -1145,6 +1167,8 @@ export default function AdminSellersPayouts() {
             </div>
           </CardContent>
         </Card>
+
+        <PaystackReconciliationPanel />
 
         <Card className="border-border/70 bg-card shadow-sm">
           <details>

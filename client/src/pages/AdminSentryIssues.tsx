@@ -31,6 +31,7 @@ interface SentryIssue {
   shortId: string;
   permalink: string;
   platform: string;
+  source?: "sentry" | "platform";
 }
 
 interface AiFix {
@@ -50,7 +51,7 @@ const levelColor: Record<string, string> = {
   info: "bg-sky-500/10 text-sky-600 border-sky-500/30",
 };
 
-function IssueRow({ issue }: { issue: SentryIssue }) {
+function IssueRow({ issue, canSuggestFix }: { issue: SentryIssue; canSuggestFix: boolean }) {
   const { toast } = useToast();
   const [expanded, setExpanded] = useState(false);
   const [aiFix, setAiFix] = useState<AiFix | null>(null);
@@ -117,8 +118,12 @@ function IssueRow({ issue }: { issue: SentryIssue }) {
         </div>
         <div className="flex-1 min-w-0">
           <div className="flex flex-wrap items-center gap-1.5 mb-1">
+            {issue.source === "platform" && <Badge variant="outline" className="text-[10px] px-1.5 py-0 h-4">PLATFORM</Badge>}
             <Badge className={cn("border text-[10px] px-1.5 py-0 h-4", levelColor[issue.level] ?? levelColor.error)}>
               {issue.level.toUpperCase()}
+            </Badge>
+            <Badge variant="outline" className="text-[10px] px-1.5 py-0 h-4">
+              {issue.status === "resolved" ? "RESOLVED" : "OPEN"}
             </Badge>
             <span className="text-xs text-muted-foreground font-mono">{issue.type}</span>
           </div>
@@ -182,8 +187,7 @@ function IssueRow({ issue }: { issue: SentryIssue }) {
             </a>
           )}
 
-          {/* AI Fix section */}
-          <div className="rounded-xl border border-primary/20 bg-primary/5 p-4 space-y-3">
+          {canSuggestFix && issue.source !== "platform" && <div className="rounded-xl border border-primary/20 bg-primary/5 p-4 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Sparkles className="h-4 w-4 text-primary" />
@@ -271,6 +275,7 @@ function IssueRow({ issue }: { issue: SentryIssue }) {
               </div>
             )}
           </div>
+          }
         </CardContent>
       )}
     </Card>
@@ -283,8 +288,10 @@ export default function AdminSentryIssues() {
   const [phoneOpen, setPhoneOpen] = useState<string | null>(null);
   const { isMobile } = useMobileDevice();
 
-  const { data, isLoading, isFetching, refetch } = useQuery<{
+  const { data, isLoading, isFetching, isError, error, refetch } = useQuery<{
     configured: boolean;
+    sentryConfigured?: boolean;
+    monitoringAvailable?: boolean;
     message?: string;
     issues?: SentryIssue[];
     project?: any;
@@ -293,7 +300,9 @@ export default function AdminSentryIssues() {
     queryKey: ["/api/admin/sentry-issues"],
     queryFn: async () => {
       const r = await fetch("/api/admin/sentry-issues", { credentials: "include" });
-      return r.json();
+      const payload = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(payload?.error || `Error monitoring failed (${r.status})`);
+      return payload;
     },
     refetchInterval: 120_000,
     refetchIntervalInBackground: false,
@@ -311,6 +320,7 @@ export default function AdminSentryIssues() {
     acc[i.level] = (acc[i.level] || 0) + 1;
     return acc;
   }, {} as Record<string, number>);
+  const unresolvedIssues = issues.filter((issue) => issue.status !== "resolved").length;
 
   // Phone (approved design, 6 Dec 2026): error list; tap one for details. Fixing code stays on desktop.
   if (isMobile) {
@@ -320,16 +330,23 @@ export default function AdminSentryIssues() {
     const unresolved = (data?.issues ?? []).filter((i) => i.status !== "resolved").length;
     return (
       <MobileSellerShell title="Error monitoring" testId="m-admin-errors">
-        {isLoading ? <Spinner /> : !data?.configured ? (
+        {isLoading ? <Spinner /> : isError ? (
+          <EmptyState icon={MI.settings} title="Error monitoring couldn't load" text={error instanceof Error ? error.message : "Try refreshing the page."} />
+        ) : !data?.configured ? (
           <EmptyState icon={MI.settings} title="Error monitoring isn't connected" text="Ask the developer to connect Sentry. Errors will show here once it's set up." />
         ) : (<>
+          {(!data.sentryConfigured || data.error) && (
+            <div style={{ margin: "8px 24px 0", padding: 12, border: `1px solid ${P.line}`, borderRadius: 12, fontSize: 13, color: P.soft }}>
+              {data.message || data.error || "Sentry is not connected. Showing local platform errors."}
+            </div>
+          )}
           <StatRow items={[{ value: unresolved, label: "Open errors" }, { value: (data?.issues ?? []).length, label: "All errors" }]} />
           <PhoneSearch value={search} onChange={setSearch} placeholder="Search errors" />
           {issues.length === 0 ? <EmptyState icon={MI.circlecheck} title="No errors" text="Nothing has gone wrong recently." /> : (
             <div style={{ padding: "4px 24px 0" }}>
               {issues.map((i, n) => (
                 <ListRow key={i.id} last={n === issues.length - 1} onClick={() => setPhoneOpen(i.id)} testId={`m-error-${i.id}`}
-                  title={i.title} sub={`Seen ${Number(i.count).toLocaleString()} times · last ${ago(i.lastSeen)}`}
+                  title={i.title}                   sub={`${i.source === "platform" ? "Platform · " : ""}Seen ${Number(i.count).toLocaleString()} times · last ${ago(i.lastSeen)}`}
                   right={<StatusBadge tone={i.status === "resolved" ? "ok" : i.level === "warning" ? "act" : "no"}>{i.status === "resolved" ? "Fixed" : "Open"}</StatusBadge>} />
               ))}
             </div>
@@ -362,7 +379,7 @@ export default function AdminSentryIssues() {
               Error Monitoring
             </h1>
             <p className="text-sm text-muted-foreground mt-0.5">
-              Live Sentry issues with AI-powered fix suggestions
+              Sentry issues and local platform errors, refreshed every two minutes
             </p>
           </div>
           <button
@@ -377,6 +394,14 @@ export default function AdminSentryIssues() {
 
         {isLoading ? (
           <div className="flex justify-center py-20"><Loader2 className="h-8 w-8 animate-spin text-primary" /></div>
+        ) : isError ? (
+          <Card className="border-destructive/30 bg-destructive/5">
+            <CardContent className="p-6 flex items-center gap-3">
+              <AlertTriangle className="h-5 w-5 text-destructive" />
+              <p className="text-sm">{error instanceof Error ? error.message : "Error monitoring could not be loaded."}</p>
+              <Button variant="outline" size="sm" onClick={() => void refetch()}>Retry</Button>
+            </CardContent>
+          </Card>
         ) : !data?.configured ? (
           <Card className="border-amber-500/30 bg-amber-500/5">
             <CardContent className="p-6 flex items-start gap-4">
@@ -393,22 +418,29 @@ export default function AdminSentryIssues() {
               </div>
             </CardContent>
           </Card>
-        ) : data?.error ? (
-          <Card className="border-destructive/30 bg-destructive/5">
-            <CardContent className="p-6 flex items-center gap-3">
-              <AlertTriangle className="h-5 w-5 text-destructive" />
-              <p className="text-sm">{data.error}</p>
-            </CardContent>
-          </Card>
         ) : (
           <>
+            {(!data.sentryConfigured || data.error) && (
+              <Card className="border-amber-500/30 bg-amber-500/5">
+                <CardContent className="flex items-start gap-3 p-4">
+                  <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-500" />
+                  <div>
+                    <p className="text-sm font-semibold">{data.sentryConfigured ? "Sentry is temporarily unavailable" : "Using local error monitoring"}</p>
+                    <p className="mt-1 text-sm text-muted-foreground">
+                      {data.message || data.error || "Sentry is not configured. Local browser, API and payment errors are still collected in the platform activity log."}
+                      {!data.sentryConfigured ? " Configure Sentry in Admin Settings → Analytics Integrations to add external stack traces." : ""}
+                    </p>
+                  </div>
+                </CardContent>
+              </Card>
+            )}
             {/* Stats */}
             <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
               <Card className="border-border/70">
                 <CardContent className="p-5">
-                  <p className="text-xs uppercase tracking-wide text-muted-foreground">Total Issues</p>
-                  <p className="text-2xl font-bold mt-1">{data?.issues?.length ?? 0}</p>
-                  <p className="text-xs text-muted-foreground">Unresolved</p>
+                  <p className="text-xs uppercase tracking-wide text-muted-foreground">Open Issues</p>
+                  <p className="text-2xl font-bold mt-1">{unresolvedIssues}</p>
+                  <p className="text-xs text-muted-foreground">{data?.issues?.length ?? 0} in current feed</p>
                 </CardContent>
               </Card>
               {["fatal", "error", "warning"].map((level) => (
@@ -443,7 +475,7 @@ export default function AdminSentryIssues() {
               </Card>
             ) : (
               <div className="space-y-3">
-                {issues.map((issue) => <IssueRow key={issue.id} issue={issue} />)}
+                {issues.map((issue) => <IssueRow key={issue.id} issue={issue} canSuggestFix={user?.role === "super_admin"} />)}
               </div>
             )}
           </>

@@ -615,19 +615,28 @@ const NOTIFICATION_PRESETS: RingtonePreset[] = [
   { id: "swoosh", label: "Swoosh", description: "Quick swoosh notification", icon: "💨" },
 ];
 
-function playPreviewSound(type: "caller" | "receiver" | "notification", preset: string) {
+function playPreviewSound(type: "caller" | "receiver" | "notification", preset: string, onError?: (error: unknown) => void) {
   if (preset.startsWith("http")) {
     try {
       const audio = new Audio(preset);
       audio.volume = 0.7;
-      audio.play().catch(() => {});
+      void audio.play().catch((error) => {
+        console.warn("[SETTINGS] Uploaded audio preview could not play.", error);
+        onError?.(error);
+      });
       setTimeout(() => { try { audio.pause(); audio.currentTime = 0; } catch { /* ignore */ } }, 3000);
-    } catch { /* ignore */ }
+    } catch (error) {
+      console.warn("[SETTINGS] Uploaded audio preview could not start.", error);
+      onError?.(error);
+    }
     return;
   }
   try {
     const Ctor = (window as any).AudioContext || (window as any).webkitAudioContext;
-    if (!Ctor) return;
+    if (!Ctor) {
+      onError?.(new Error("This browser does not support audio previews."));
+      return;
+    }
     const ctx = new Ctor() as AudioContext;
     const now = ctx.currentTime;
 
@@ -681,7 +690,10 @@ function playPreviewSound(type: "caller" | "receiver" | "notification", preset: 
     }
 
     setTimeout(() => { try { ctx.close(); } catch { /* ignore */ } }, 2500);
-  } catch { /* ignore */ }
+  } catch (error) {
+    console.warn("[SETTINGS] Audio preview could not start.", error);
+    onError?.(error);
+  }
 }
 
 function SoundSettingsSection({
@@ -692,8 +704,9 @@ function SoundSettingsSection({
   onCallerChange: (v: string) => void; onReceiverChange: (v: string) => void; onNotificationChange: (v: string) => void;
 }) {
   const { user } = useAuth();
+  const { toast } = useToast();
   const isSuperAdmin = user?.role === "super_admin";
-  const [uploadingFor, setUploadingFor] = useState<"caller" | "receiver" | "notification" | null>(null);
+  const [uploadingFor, setUploadingFor] = useState<"caller" | "receiver" | "notification" | "call" | null>(null);
 
   const isCustomUrl = (value: string) => value.startsWith("http");
 
@@ -708,7 +721,36 @@ function SoundSettingsSection({
       if (soundType === "caller") onCallerChange(payload.url);
       else if (soundType === "receiver") onReceiverChange(payload.url);
       else onNotificationChange(payload.url);
-    } catch { /* ignore */ } finally {
+      toast({ title: "Audio uploaded", description: "Save settings to apply the new sound." });
+    } catch (error) {
+      toast({
+        title: "Audio upload failed",
+        description: error instanceof Error ? error.message : "Please try again.",
+        variant: "destructive",
+      });
+    } finally {
+      setUploadingFor(null);
+    }
+  };
+
+  const handleDefaultCallUpload = async (file: File) => {
+    setUploadingFor("call");
+    try {
+      const formData = new FormData();
+      formData.append("file", file);
+      const res = await fetch("/api/upload/audio", { method: "POST", credentials: "include", body: formData });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok || !payload?.url) throw new Error(payload?.error || "Upload failed");
+      onCallerChange(payload.url);
+      onReceiverChange(payload.url);
+      toast({ title: "Call ringtone uploaded", description: "It is selected for both incoming and outgoing calls. Save settings to apply it." });
+    } catch (error) {
+      toast({
+        title: "Call ringtone upload failed",
+        description: error instanceof Error ? error.message : "Please try again.",
+        variant: "destructive",
+      });
+    } finally {
       setUploadingFor(null);
     }
   };
@@ -743,7 +785,14 @@ function SoundSettingsSection({
             </div>
             <button
               type="button"
-              onClick={(e) => { e.stopPropagation(); playPreviewSound(soundType, preset.id); }}
+              onClick={(e) => {
+                e.stopPropagation();
+                playPreviewSound(soundType, preset.id, (error) => toast({
+                  title: "Audio preview failed",
+                  description: error instanceof Error ? error.message : "This sound could not be played.",
+                  variant: "destructive",
+                }));
+              }}
               className="mt-3 flex items-center gap-1.5 rounded-lg bg-muted/60 hover:bg-muted px-3 py-1.5 text-xs font-medium transition-colors w-full justify-center"
             >
               <Music className="h-3 w-3" />
@@ -803,6 +852,48 @@ function SoundSettingsSection({
 
   return (
     <div className="space-y-6">
+      {isSuperAdmin && (
+        <div className="rounded-xl border border-border p-4">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0">
+              <p className="font-medium text-sm">Default call ringtone <span className="ml-1 rounded bg-primary/10 px-1.5 py-0.5 text-xs text-primary">Incoming + outgoing</span></p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                {isCustomUrl(callerRingtone) && callerRingtone === receiverRingtone
+                  ? `Current shared ringtone: ${callerRingtone.split("/").pop()}`
+                  : "Upload one MP3, WAV, OGG, or other supported audio file and use it for both call directions."}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="cursor-pointer">
+                <input
+                  type="file"
+                  accept="audio/*"
+                  className="hidden"
+                  disabled={uploadingFor !== null}
+                  onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    if (file) void handleDefaultCallUpload(file);
+                    event.target.value = "";
+                  }}
+                />
+                <span className={`inline-flex h-9 items-center gap-1.5 rounded-md px-3 text-sm font-medium ${uploadingFor === "call" ? "bg-muted text-muted-foreground" : "bg-primary text-primary-foreground hover:bg-primary/90"}`}>
+                  {uploadingFor === "call" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
+                  {uploadingFor === "call" ? "Uploading…" : "Upload shared ringtone"}
+                </span>
+              </label>
+              {isCustomUrl(callerRingtone) && callerRingtone === receiverRingtone && (
+                <Button type="button" variant="outline" size="sm" onClick={() => playPreviewSound("receiver", receiverRingtone, (error) => toast({
+                  title: "Ringtone preview failed",
+                  description: error instanceof Error ? error.message : "The uploaded ringtone could not be played.",
+                  variant: "destructive",
+                }))}>
+                  <Music className="mr-1.5 h-4 w-4" /> Preview
+                </Button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
       <Card>
         <CardHeader className="pb-3">
           <CardTitle className="flex items-center gap-2 text-lg">

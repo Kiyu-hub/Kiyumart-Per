@@ -17,11 +17,42 @@ interface HealthData {
   uptime: { seconds: number; days: number; hours: number; minutes: number; label: string };
   database: { status: string; latencyMs: number };
   sockets: { activeConnections: number };
-  sessions: { active30Min: number };
+  sessions: { activeAccounts: number };
   payments: { last24hTotal: number; successful: number; failed: number; totalRevenue24h: number };
   errors: { criticalLast24h: number; monitoringAvailable: boolean };
   nodeVersion: string;
   memoryMb: number;
+  server?: {
+    environment: string;
+    platform: string;
+    instanceId: string | null;
+    region: string | null;
+    gitBranch: string | null;
+    gitCommit: string | null;
+    heapUsedMb: number;
+    heapTotalMb: number;
+    systemMemoryMb: number;
+    systemFreeMemoryMb: number;
+  };
+  render?: {
+    publicEndpoint: {
+      configured: boolean;
+      status: string;
+      latencyMs: number | null;
+      httpStatus?: number;
+      error?: string;
+      database?: string | null;
+      databaseLatency?: string | null;
+    };
+    management: {
+      configured: boolean;
+      status: string;
+      serviceId: string | null;
+      service: { name: string | null; type: string | null; status: string; region: string | null; url: string | null } | null;
+      latestDeploy: { id: string | null; status: string | null; createdAt: string | null; finishedAt: string | null; commit: string | null; message: string | null } | null;
+      error?: string | null;
+    };
+  };
 }
 
 function StatusDot({ ok }: { ok: boolean }) {
@@ -117,6 +148,16 @@ export default function AdminPlatformHealth() {
       : 100
     : 0;
   const criticalErrors = data?.errors?.criticalLast24h ?? 0;
+  const renderStatus = [
+    data?.render?.publicEndpoint?.status,
+    data?.render?.management?.status,
+  ];
+  const renderProblem = renderStatus.some((status) => status && ["error", "degraded", "suspended"].includes(status));
+  const renderSummary = data?.render?.management?.configured
+    ? data.render.management.service?.status || data.render.management.status
+    : data?.render?.publicEndpoint?.configured
+      ? data.render.publicEndpoint.status
+      : "not configured";
 
   // Email sending: shown on phone and desktop with a test button.
   const [testState, setTestState] = useState<string | null>(null);
@@ -139,10 +180,10 @@ export default function AdminPlatformHealth() {
   // Phone (approved design, 6 Dec 2026): one status line, systems, today's payments.
   if (isMobile) {
     const P = sellerPalette();
-    const allOk = !!data && dbOk && criticalErrors === 0;
+    const allOk = !!data && dbOk && criticalErrors === 0 && !renderProblem;
     const row = (k: string, v: ReactNode, last = false) => (
       <div key={k} style={{ display: "flex", justifyContent: "space-between", gap: 12, padding: "12px 0", borderBottom: last ? "none" : `1px solid ${P.line}`, fontSize: 15 }}>
-        <span style={{ color: P.soft }}>{k}</span><span style={{ textAlign: "right" }}>{v}</span>
+        <span style={{ color: P.soft, flexShrink: 0 }}>{k}</span><span style={{ minWidth: 0, textAlign: "right", overflowWrap: "anywhere" }}>{v}</span>
       </div>
     );
     const txt = (t: string, c: string) => <span style={{ fontWeight: 700, color: c }}>{t}</span>;
@@ -158,9 +199,28 @@ export default function AdminPlatformHealth() {
           <div style={{ padding: "0 24px" }}>
             {row("Database", dbOk ? txt(`Working · ${dbLatency} ms`, latencyStatus === "error" ? "#B3261E" : latencyStatus === "warn" ? "#B25E00" : "#1E7E34") : txt("Not working", "#B3261E"))}
             {row("Live updates", `${data.sockets?.activeConnections ?? 0} connected`)}
-            {row("People online", `${data.sessions?.active30Min ?? 0} in the last 30 min`)}
+            {row("Active accounts", (data.sessions?.activeAccounts ?? 0).toLocaleString())}
             {row("Server running for", data.uptime?.label || "")}
-            {row("Memory", `${data.memoryMb ?? 0} MB`)}
+            {row("App memory (RSS)", `${data.memoryMb ?? 0} MB`)}
+            {row("Node heap", `${data.server?.heapUsedMb ?? 0} / ${data.server?.heapTotalMb ?? 0} MB`)}
+            {row("Host memory", data.server?.systemMemoryMb ? `${data.server.systemFreeMemoryMb} MB free of ${data.server.systemMemoryMb} MB` : "Not reported")}
+            {row("Runtime", `Node ${data.nodeVersion} · ${data.server?.environment || "unknown"}`)}
+            {row("Server platform", data.server?.platform || "Not reported")}
+            {row("Render public endpoint", data.render?.publicEndpoint?.configured
+              ? txt(`${data.render.publicEndpoint.status}${data.render.publicEndpoint.latencyMs === null ? "" : ` · ${data.render.publicEndpoint.latencyMs} ms`}`, data.render.publicEndpoint.status === "healthy" ? "#1E7E34" : "#B3261E")
+              : "Not configured")}
+            {row("Render endpoint database", [data.render?.publicEndpoint?.database, data.render?.publicEndpoint?.databaseLatency].filter(Boolean).join(" · ") || "Not reported")}
+            {row("Render service", txt(renderSummary, renderProblem ? "#B3261E" : "#1E7E34"))}
+            {row("Render service name", data.render?.management?.service?.name || "Not reported")}
+            {row("Render service ID", data.render?.management?.serviceId || "Not configured")}
+            {row("Render service URL", data.render?.management?.service?.url || "Not reported")}
+            {row("Latest deploy", [data.render?.management?.latestDeploy?.status, data.render?.management?.latestDeploy?.createdAt ? new Date(data.render.management.latestDeploy.createdAt).toLocaleString() : null, data.render?.management?.latestDeploy?.id].filter(Boolean).join(" · ") || "Not available")}
+            {row("Deploy commit", data.render?.management?.latestDeploy?.commit?.slice(0, 8) || "Not reported")}
+            {data.render?.management?.latestDeploy?.message && row("Deploy message", data.render.management.latestDeploy.message)}
+            {row("Region / instance", [data.server?.region, data.server?.instanceId].filter(Boolean).join(" · ") || "Not reported")}
+            {row("Build", [data.server?.gitBranch, data.server?.gitCommit?.slice(0, 8)].filter(Boolean).join(" · ") || "Not reported")}
+            {data.render?.management?.error && row("Render API detail", data.render.management.error)}
+            {data.render?.publicEndpoint?.error && row("Public endpoint detail", data.render.publicEndpoint.error)}
             {row("Serious errors today", criticalErrors > 0 ? txt(String(criticalErrors), "#B3261E") : "0")}
             {row("Emails (sign-up codes)", emailText(data.email, txt))}
             <div style={{ padding: "4px 0 6px" }}>{testEmailButton}</div>
@@ -217,23 +277,24 @@ export default function AdminPlatformHealth() {
             {/* Overall status banner */}
             <Card className={cn(
               "border-2",
-              !dbOk || criticalErrors > 0
+              !dbOk || criticalErrors > 0 || renderProblem
                 ? "border-destructive/40 bg-destructive/5"
                 : "border-emerald-500/40 bg-emerald-500/5"
             )}>
               <CardContent className="p-4 flex items-center gap-3">
-                {(!dbOk || criticalErrors > 0) ? (
+                {(!dbOk || criticalErrors > 0 || renderProblem) ? (
                   <AlertTriangle className="h-5 w-5 text-destructive shrink-0" />
                 ) : (
                   <CheckCircle2 className="h-5 w-5 text-emerald-500 shrink-0" />
                 )}
                 <div>
                   <p className="font-semibold text-sm">
-                    {(!dbOk || criticalErrors > 0) ? "Platform Issues Detected" : "All Systems Operational"}
+                    {(!dbOk || criticalErrors > 0 || renderProblem) ? "Platform Issues Detected" : "All Systems Operational"}
                   </p>
                   <p className="text-xs text-muted-foreground">
                     {data?.uptime?.label ? `Uptime: ${data.uptime.label}` : ""}
                     {data?.timestamp ? ` · Last checked: ${new Date(data.timestamp).toLocaleTimeString()}` : ""}
+                    {` · Render: ${renderSummary}`}
                   </p>
                 </div>
               </CardContent>
@@ -257,9 +318,9 @@ export default function AdminPlatformHealth() {
               />
               <MetricCard
                 icon={Users}
-                label="Active Sessions (30m)"
-                value={data?.sessions?.active30Min ?? 0}
-                sub="Users active in last 30 minutes"
+                label="Active Accounts"
+                value={data?.sessions?.activeAccounts ?? 0}
+                sub="Enabled user accounts"
                 status={data ? "ok" : "ok"}
               />
               <MetricCard
@@ -307,6 +368,50 @@ export default function AdminPlatformHealth() {
                 }
               />
             </div>
+
+            <Card className="border-border/70">
+              <CardHeader>
+                <CardTitle className="text-base flex items-center gap-2"><Server className="h-4 w-4" /> Render & Server Runtime</CardTitle>
+                <CardDescription>Live Render public health check and server build/runtime details</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                  {[
+                    { label: "Render public endpoint", value: data?.render?.publicEndpoint?.configured
+                      ? `${data.render.publicEndpoint.status}${data.render.publicEndpoint.latencyMs === null ? "" : ` · ${data.render.publicEndpoint.latencyMs} ms`}`
+                      : "Not configured", ok: !data?.render?.publicEndpoint?.configured || data.render.publicEndpoint.status === "healthy" },
+                    { label: "Render endpoint database", value: [data?.render?.publicEndpoint?.database, data?.render?.publicEndpoint?.databaseLatency].filter(Boolean).join(" · ") || "Not reported", ok: data?.render?.publicEndpoint?.database !== "disconnected" },
+                    { label: "Render service", value: renderSummary, ok: !data?.render?.management?.configured || !renderProblem },
+                    { label: "Render service name / type", value: [data?.render?.management?.service?.name, data?.render?.management?.service?.type].filter(Boolean).join(" · ") || "Not reported", ok: true },
+                    { label: "Render service ID", value: data?.render?.management?.serviceId || "Not configured", ok: true },
+                    { label: "Render service URL", value: data?.render?.management?.service?.url || "Not reported", ok: true },
+                    { label: "Latest Render deploy", value: [data?.render?.management?.latestDeploy?.status, data?.render?.management?.latestDeploy?.createdAt ? new Date(data.render.management.latestDeploy.createdAt).toLocaleString() : null, data?.render?.management?.latestDeploy?.id].filter(Boolean).join(" · ") || "Not reported", ok: !data?.render?.management?.configured || Boolean(data.render.management.latestDeploy) },
+                    { label: "Render deploy commit / message", value: [data?.render?.management?.latestDeploy?.commit?.slice(0, 8), data?.render?.management?.latestDeploy?.message].filter(Boolean).join(" · ") || "Not reported", ok: true },
+                    { label: "Server region / instance", value: [data?.server?.region, data?.server?.instanceId].filter(Boolean).join(" · ") || "Not reported", ok: true },
+                    { label: "Runtime / platform / branch", value: [`Node ${data?.nodeVersion || "—"}`, data?.server?.platform, data?.server?.gitBranch].filter(Boolean).join(" · "), ok: true },
+                    { label: "Heap / host memory", value: `${data?.server?.heapUsedMb ?? 0} / ${data?.server?.heapTotalMb ?? 0} MB heap · ${data?.server?.systemFreeMemoryMb ?? 0} MB free host`, ok: (data?.server?.systemFreeMemoryMb ?? 0) > 128 },
+                  ].map(({ label, value, ok }) => (
+                    <div key={label} className="rounded-lg border border-border/60 px-4 py-3">
+                      <div className="flex items-center gap-2">
+                        <StatusDot ok={ok} />
+                        <span className="text-xs text-muted-foreground">{label}</span>
+                      </div>
+                      <p className="mt-2 break-words text-sm font-medium">{value}</p>
+                    </div>
+                  ))}
+                </div>
+                {(data?.render?.management?.error || data?.render?.publicEndpoint?.error) && (
+                  <p className="mt-3 break-words text-xs text-muted-foreground">
+                    {data.render.management.error || data.render.publicEndpoint.error}
+                  </p>
+                )}
+                {!data?.render?.management?.configured && (
+                  <p className="mt-3 text-xs text-muted-foreground">
+                    Render service/deploy details require RENDER_API_KEY and RENDER_SERVICE_ID on the backend. The public health check remains available when RENDER_EXTERNAL_URL is set.
+                  </p>
+                )}
+              </CardContent>
+            </Card>
 
             <div className="rounded-xl border border-border p-4" data-testid="card-email-health">
               <div className="flex flex-wrap items-center justify-between gap-3">

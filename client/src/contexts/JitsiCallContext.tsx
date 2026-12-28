@@ -185,7 +185,9 @@ export function JitsiCallProvider({ children }: { children: ReactNode }) {
     audioContext: AudioContext | null;
     intervalId: number | null;
     outgoingIntervalId: number | null;
-  }>({ audioContext: null, intervalId: null, outgoingIntervalId: null });
+    incomingAudio: HTMLAudioElement | null;
+    outgoingAudio: HTMLAudioElement | null;
+  }>({ audioContext: null, intervalId: null, outgoingIntervalId: null, incomingAudio: null, outgoingAudio: null });
 
   const getOrCreateAudioContext = useCallback(() => {
     if (ringtoneRef.current.audioContext) return ringtoneRef.current.audioContext;
@@ -199,6 +201,7 @@ export function JitsiCallProvider({ children }: { children: ReactNode }) {
   const closeAudioIfIdle = useCallback(() => {
     if (ringtoneRef.current.intervalId !== null) return;
     if (ringtoneRef.current.outgoingIntervalId !== null) return;
+    if (ringtoneRef.current.incomingAudio || ringtoneRef.current.outgoingAudio) return;
     if (ringtoneRef.current.audioContext) {
       void ringtoneRef.current.audioContext.close();
       ringtoneRef.current.audioContext = null;
@@ -209,6 +212,11 @@ export function JitsiCallProvider({ children }: { children: ReactNode }) {
     if (ringtoneRef.current.intervalId !== null) {
       window.clearInterval(ringtoneRef.current.intervalId);
       ringtoneRef.current.intervalId = null;
+    }
+    if (ringtoneRef.current.incomingAudio) {
+      ringtoneRef.current.incomingAudio.pause();
+      ringtoneRef.current.incomingAudio.currentTime = 0;
+      ringtoneRef.current.incomingAudio = null;
     }
     closeAudioIfIdle();
   }, [closeAudioIfIdle]);
@@ -248,20 +256,46 @@ export function JitsiCallProvider({ children }: { children: ReactNode }) {
   }, [receiverRingtone]);
 
   const startRingtone = useCallback(async () => {
-    if (ringtoneRef.current.intervalId !== null) return;
+    if (ringtoneRef.current.intervalId !== null || ringtoneRef.current.incomingAudio) return;
+    if (/^https?:\/\//i.test(receiverRingtone)) {
+      const audio = new Audio(receiverRingtone);
+      audio.loop = true;
+      audio.preload = "auto";
+      audio.volume = 0.75;
+      ringtoneRef.current.incomingAudio = audio;
+      try {
+        await audio.play();
+        return;
+      } catch (error) {
+        if (ringtoneRef.current.incomingAudio !== audio) return;
+        audio.pause();
+        ringtoneRef.current.incomingAudio = null;
+        console.warn("[CALL] Uploaded incoming ringtone could not play; using the built-in tone.", error);
+      }
+    }
     const ctx = getOrCreateAudioContext();
-    if (!ctx) return;
+    if (!ctx) {
+      console.warn("[CALL] This browser does not support ringtone playback.");
+      return;
+    }
     try {
       if (ctx.state === "suspended") await ctx.resume();
       playRingBurst(ctx);
       ringtoneRef.current.intervalId = window.setInterval(() => playRingBurst(ctx), 1400);
-    } catch { /* ignore */ }
+    } catch (error) {
+      console.warn("[CALL] Could not start incoming ringtone playback.", error);
+    }
   }, [getOrCreateAudioContext, playRingBurst]);
 
   const stopOutgoingRingback = useCallback(() => {
     if (ringtoneRef.current.outgoingIntervalId !== null) {
       window.clearInterval(ringtoneRef.current.outgoingIntervalId);
       ringtoneRef.current.outgoingIntervalId = null;
+    }
+    if (ringtoneRef.current.outgoingAudio) {
+      ringtoneRef.current.outgoingAudio.pause();
+      ringtoneRef.current.outgoingAudio.currentTime = 0;
+      ringtoneRef.current.outgoingAudio = null;
     }
     closeAudioIfIdle();
   }, [closeAudioIfIdle]);
@@ -300,14 +334,35 @@ export function JitsiCallProvider({ children }: { children: ReactNode }) {
   }, [callerRingtone]);
 
   const startOutgoingRingback = useCallback(async () => {
-    if (ringtoneRef.current.outgoingIntervalId !== null) return;
+    if (ringtoneRef.current.outgoingIntervalId !== null || ringtoneRef.current.outgoingAudio) return;
+    if (/^https?:\/\//i.test(callerRingtone)) {
+      const audio = new Audio(callerRingtone);
+      audio.loop = true;
+      audio.preload = "auto";
+      audio.volume = 0.75;
+      ringtoneRef.current.outgoingAudio = audio;
+      try {
+        await audio.play();
+        return;
+      } catch (error) {
+        if (ringtoneRef.current.outgoingAudio !== audio) return;
+        audio.pause();
+        ringtoneRef.current.outgoingAudio = null;
+        console.warn("[CALL] Uploaded outgoing ringtone could not play; using the built-in tone.", error);
+      }
+    }
     const ctx = getOrCreateAudioContext();
-    if (!ctx) return;
+    if (!ctx) {
+      console.warn("[CALL] This browser does not support ringback playback.");
+      return;
+    }
     try {
       if (ctx.state === "suspended") await ctx.resume();
       playOutgoingBurst(ctx);
       ringtoneRef.current.outgoingIntervalId = window.setInterval(() => playOutgoingBurst(ctx), 1600);
-    } catch { /* ignore */ }
+    } catch (error) {
+      console.warn("[CALL] Could not start outgoing ringback playback.", error);
+    }
   }, [getOrCreateAudioContext, playOutgoingBurst]);
 
   // ── Missed-call tracking ─────────────────────────────────────────────────────
@@ -1101,8 +1156,10 @@ export function JitsiCallProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const unlock = async () => {
       const ctx = getOrCreateAudioContext();
-      if (!ctx || ctx.state !== "suspended") return;
-      try { await ctx.resume(); } catch { /* no-op */ }
+      if (ctx?.state === "suspended") {
+        try { await ctx.resume(); } catch (error) { console.warn("[CALL] Could not unlock audio playback.", error); }
+      }
+      if (incomingCall) void startRingtone();
     };
     window.addEventListener("pointerdown", unlock, { once: true });
     window.addEventListener("keydown", unlock, { once: true });
@@ -1110,7 +1167,7 @@ export function JitsiCallProvider({ children }: { children: ReactNode }) {
       window.removeEventListener("pointerdown", unlock);
       window.removeEventListener("keydown", unlock);
     };
-  }, [getOrCreateAudioContext]);
+  }, [getOrCreateAudioContext, incomingCall, startRingtone]);
 
   // Full cleanup on unmount
   useEffect(() => {

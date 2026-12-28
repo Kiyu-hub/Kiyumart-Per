@@ -75,11 +75,13 @@ export default function AdminPlatformAnalytics() {
     refetchOnWindowFocus: false,
   });
 
-  const { data, isLoading, isFetching, refetch } = useQuery<GA4Report>({
+  const { data, isLoading, isFetching, isError, error, refetch } = useQuery<GA4Report>({
     queryKey: ["/api/admin/ga4-report", range],
     queryFn: async () => {
       const r = await fetch(`/api/admin/ga4-report?range=${range}`, { credentials: "include" });
-      return r.json();
+      const payload = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(payload?.error || `Analytics request failed (${r.status})`);
+      return payload;
     },
     staleTime: 5 * 60_000,
     refetchOnWindowFocus: false,
@@ -110,8 +112,10 @@ export default function AdminPlatformAnalytics() {
     return (
       <MobileSellerShell title="Tracking & analytics" testId="m-admin-tracking">
         <Pills items={(Object.keys(RANGE_LABELS) as Range[]).map((r) => ({ value: r, label: RANGE_LABELS[r].replace("Last ", "") }))} value={range} onChange={(v) => setRange(v as Range)} />
-        {isLoading ? <Spinner /> : notSet ? (
-          <EmptyState icon={MI.chart} title="Google Analytics isn't connected" text="Ask the developer to connect it. Your data will show here once it's set up." />
+        {isLoading ? <Spinner /> : isError ? (
+          <EmptyState icon={MI.chart} title="Analytics couldn't load" text={error instanceof Error ? error.message : "Try refreshing in a moment."} />
+        ) : notSet ? (
+          <EmptyState icon={MI.chart} title="Google Analytics isn't connected" text="Connect GA4 in Admin Settings → Analytics Integrations to see visitor and sales data here." />
         ) : data?.error ? (
           <EmptyState icon={MI.chart} title="Analytics couldn't load" text={data.error} />
         ) : (<>
@@ -182,6 +186,13 @@ export default function AdminPlatformAnalytics() {
 
         {isLoading ? (
           <div className="flex justify-center py-20"><Loader2 className="h-8 w-8 animate-spin text-primary" /></div>
+        ) : isError ? (
+          <Card className="border-destructive/30 bg-destructive/5">
+            <CardContent className="flex items-center gap-3 p-6">
+              <AlertTriangle className="h-5 w-5 text-destructive" />
+              <p className="text-sm">{error instanceof Error ? error.message : "Analytics could not be loaded."}</p>
+            </CardContent>
+          </Card>
         ) : !data?.configured ? (
           <Card className="border-amber-500/30 bg-amber-500/5">
             <CardContent className="p-6 flex items-start gap-4">
