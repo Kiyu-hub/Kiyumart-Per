@@ -387,7 +387,7 @@ export default function MobileAddProductWizard({ open, onClose, store, userId, e
     ? colours.reduce((sum, c) => sum + stockKeys.reduce((s, sz) => s + qty(c.id, sz), 0), 0)
     : Math.max(0, parseInt(singleQty || "0", 10) || 0);
   const allPhotos = hasOptions
-    ? Array.from(new Set(colours.flatMap((c) => c.images)))
+    ? Array.from(new Set([...singlePhotos, ...colours.flatMap((c) => c.images)]))
     : singlePhotos;
 
   if (!open) return null;
@@ -403,7 +403,17 @@ export default function MobileAddProductWizard({ open, onClose, store, userId, e
     const v = newColour.trim();
     if (!v) return;
     if (colours.some((c) => c.name.toLowerCase() === v.toLowerCase())) { setNewColour(""); return; }
-    setColours((p) => [...p, { id: uid(), name: v, images: [] }]);
+    const id = uid();
+    const migratingSingleProduct = !hasOptions && colours.length === 0 && existingVariants.length === 0;
+    setColours((p) => [...p, { id, name: v, images: migratingSingleProduct ? singlePhotos : [] }]);
+    if (migratingSingleProduct) {
+      const sizeKeys = sizes.length > 0 ? sizes : [""];
+      setStock((current) => ({
+        ...current,
+        ...Object.fromEntries(sizeKeys.map((size, index) => [`${id}|${size}`, index === 0 ? singleQty : "0"])),
+      }));
+    }
+    setHasOptions(true);
     setNewColour("");
   };
   const requestCategory = async () => {
@@ -785,16 +795,24 @@ export default function MobileAddProductWizard({ open, onClose, store, userId, e
               <Field label="Selling price (GH₵) *" htmlFor="wiz-price">
                 <input id="wiz-price" inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value.replace(/[^0-9.]/g, ""))} placeholder="450.00" className={inputCls} />
               </Field>
-              <Field label="Discount (%)" htmlFor="wiz-discount">
-                <input id="wiz-discount" inputMode="numeric" value={discount} onChange={(e) => setDiscount(e.target.value.replace(/\D/g, "").slice(0, 3))} placeholder="0" className={inputCls} />
-              </Field>
+              {isEdit ? (
+                <Field label="Was price / seller cost (GH₵)" htmlFor="wiz-was" hint="Buyers see this crossed out when it is higher than the sale price.">
+                  <input id="wiz-was" inputMode="decimal" value={wasPrice} onChange={(e) => setWasPrice(e.target.value.replace(/[^0-9.]/g, ""))} placeholder="Optional" className={inputCls} />
+                </Field>
+              ) : (
+                <Field label="Discount (%)" htmlFor="wiz-discount">
+                  <input id="wiz-discount" inputMode="numeric" value={discount} onChange={(e) => setDiscount(e.target.value.replace(/\D/g, "").slice(0, 3))} placeholder="0" className={inputCls} />
+                </Field>
+              )}
             </div>
             <p className="-mt-2.5 text-xs leading-relaxed text-muted-foreground">
               {pct != null ? <>Buyers see GH₵{previewPrice.toFixed(2)}, <s>GH₵{previewWasPrice?.toFixed(2)}</s>, and a {pct}% badge.</> : "Set a discount or a higher was price to show a sale badge and crossed-out price."}
             </p>
-            <Field label="Was price / seller cost (GH₵)" htmlFor="wiz-was" hint="Buyers see this crossed out when it is higher than the sale price.">
-              <input id="wiz-was" inputMode="decimal" value={wasPrice} onChange={(e) => setWasPrice(e.target.value.replace(/[^0-9.]/g, ""))} placeholder="Optional" className={inputCls} />
-            </Field>
+            {!isEdit && (
+              <Field label="Was price / seller cost (GH₵)" htmlFor="wiz-was" hint="Buyers see this crossed out when it is higher than the sale price.">
+                <input id="wiz-was" inputMode="decimal" value={wasPrice} onChange={(e) => setWasPrice(e.target.value.replace(/[^0-9.]/g, ""))} placeholder="Optional" className={inputCls} />
+              </Field>
+            )}
             {availabilityType === "pre_order" && (
               <p className="-mt-3 rounded-xl border border-primary/20 bg-primary/5 px-3 py-2.5 text-xs leading-relaxed text-muted-foreground">
                 The stock quantity below is your preorder limit. Buyers can only reserve the number of items you can fulfil.
@@ -808,6 +826,19 @@ export default function MobileAddProductWizard({ open, onClose, store, userId, e
               </div>
               <Toggle on={hasOptions} onChange={setHasOptions} label={`Different ${colourWord}s or sizes`} />
             </div>
+            {!hasOptions && (
+              <div className="flex gap-2">
+                <input
+                  aria-label={`New ${colourWord} name`}
+                  value={newColour}
+                  onChange={(e) => setNewColour(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addColour(); } }}
+                  placeholder={isBeauty ? "Shade name, e.g. Nude 02" : "Colour, e.g. Black"}
+                  className={`${inputCls} h-11`}
+                />
+                <button type="button" onClick={addColour} className="h-11 shrink-0 rounded-xl bg-primary px-4 text-sm font-bold text-primary-foreground">+ Add {colourWord}</button>
+              </div>
+            )}
 
             {hasOptions ? (
               <>
