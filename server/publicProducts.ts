@@ -10,6 +10,8 @@ const PUBLIC_PRODUCT_FIELDS = [
   "price",
   "costPrice",
   "discount",
+  "wholesaleEnabled",
+  "wholesaleMinQuantity",
   "stock",
   "images",
   "video",

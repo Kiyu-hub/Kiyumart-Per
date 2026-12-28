@@ -58,6 +58,8 @@ interface Product {
   sellerId: string;
   storeId: string | null;
   stock: number;
+  wholesaleEnabled?: boolean;
+  wholesaleMinQuantity?: number;
   tags: string[] | null;
   deliveryDuration: string | null;
   isActive: boolean;
@@ -362,6 +364,8 @@ const baseProductSchema = z.object({
   compareAtPrice: z.string().regex(/^\d+(\.\d{1,2})?$/, "Invalid price format").optional().or(z.literal("")),
   categoryId: z.string().optional(),
   stockQuantity: z.string().optional().default("0"),
+  wholesaleEnabled: z.boolean().default(false),
+  wholesaleMinQuantity: z.string().regex(/^\d+$/, "Enter a whole number").default("10"),
   availabilityType: z.enum(["", "instant", "pre_order"]),
   preOrderDeliveryTime: z.string().optional().default(""),
   tags: z.string().optional(),
@@ -378,6 +382,9 @@ const baseProductSchema = z.object({
   }
   if (data.availabilityType === "pre_order" && (data.preOrderDeliveryTime || "").trim().length < 10) {
     context.addIssue({ code: z.ZodIssueCode.custom, path: ["preOrderDeliveryTime"], message: "Add a clear estimate of at least 10 characters." });
+  }
+  if (!Number.isSafeInteger(Number(data.wholesaleMinQuantity)) || Number(data.wholesaleMinQuantity) < 2 || Number(data.wholesaleMinQuantity) > 10000) {
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ["wholesaleMinQuantity"], message: "Choose a minimum quantity from 2 to 10,000." });
   }
 });
 
@@ -551,6 +558,8 @@ function ProductFormDialog({ product, mode, controlledOpen, onControlledOpenChan
       compareAtPrice: sourceProduct.costPrice || "",
       categoryId: sourceProduct.categoryId || undefined,
       stockQuantity: sourceProduct.stock.toString(),
+      wholesaleEnabled: Boolean(sourceProduct.wholesaleEnabled),
+      wholesaleMinQuantity: String(sourceProduct.wholesaleMinQuantity || 10),
       tags: sourceProduct.tags?.join(", ") || "",
       images: sourceProduct.images || [],
       videoUrl: sourceProduct.video || "",
@@ -574,6 +583,8 @@ function ProductFormDialog({ product, mode, controlledOpen, onControlledOpenChan
       compareAtPrice: "",
       categoryId: undefined,
       stockQuantity: "0",
+      wholesaleEnabled: false,
+      wholesaleMinQuantity: "10",
       tags: "",
       images: [],
       videoUrl: "",
@@ -875,6 +886,8 @@ function ProductFormDialog({ product, mode, controlledOpen, onControlledOpenChan
         description: data.description,
         price: data.price,
         discount: Number(data.discount),
+        wholesaleEnabled: data.wholesaleEnabled,
+        wholesaleMinQuantity: Number(data.wholesaleMinQuantity),
         costPrice: data.compareAtPrice || null,
         categoryId: normalizedCategoryId,
         stock: productVariants.length > 0
@@ -970,6 +983,8 @@ function ProductFormDialog({ product, mode, controlledOpen, onControlledOpenChan
             description: variables.description,
             price: variables.price || "0",
             discount: Number(variables.discount),
+            wholesaleEnabled: variables.wholesaleEnabled,
+            wholesaleMinQuantity: Number(variables.wholesaleMinQuantity),
             costPrice: variables.compareAtPrice || null,
             stock: productVariants.length > 0 ? resolveProductStockFromVariants(productVariants, directStock) : directStock,
             images: resolveProductImagesFromVariants(productVariants, variables.images || []),
@@ -1009,6 +1024,8 @@ function ProductFormDialog({ product, mode, controlledOpen, onControlledOpenChan
         description: data.description,
         price: data.price,
         discount: Number(data.discount),
+        wholesaleEnabled: data.wholesaleEnabled,
+        wholesaleMinQuantity: Number(data.wholesaleMinQuantity),
         costPrice: data.compareAtPrice || null,
         categoryId: normalizedCategoryId,
         stock: productVariants.length > 0
@@ -1567,6 +1584,39 @@ function ProductFormDialog({ product, mode, controlledOpen, onControlledOpenChan
                   </FormItem>
                 )}
               />
+            </div>
+
+            <div className="rounded-xl border border-border p-4">
+              <FormField
+                control={form.control}
+                name="wholesaleEnabled"
+                render={({ field }) => (
+                  <FormItem className="flex items-center justify-between gap-4 space-y-0">
+                    <div className="space-y-1">
+                      <FormLabel>Offer wholesale quotes</FormLabel>
+                      <FormDescription>Let buyers request a custom total price for larger quantities.</FormDescription>
+                    </div>
+                    <FormControl>
+                      <Switch checked={field.value} onCheckedChange={field.onChange} data-testid="switch-product-wholesale" />
+                    </FormControl>
+                  </FormItem>
+                )}
+              />
+              {form.watch("wholesaleEnabled") && (
+                <FormField
+                  control={form.control}
+                  name="wholesaleMinQuantity"
+                  render={({ field }) => (
+                    <FormItem className="mt-4 max-w-xs">
+                      <FormLabel>Minimum wholesale quantity</FormLabel>
+                      <FormControl>
+                        <Input type="number" min="2" max="10000" step="1" inputMode="numeric" {...field} data-testid="input-wholesale-min-quantity" />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              )}
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

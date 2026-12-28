@@ -35,6 +35,7 @@ const ResetPassword = lazyWithRetry(() => import("@/pages/ResetPassword"));
 const AdminDashboardConnected = lazyWithRetry(() => import("@/pages/AdminDashboardConnected"));
 const SellerDashboard = lazyWithRetry(() => import("@/pages/SellerDashboardConnected"));
 const SellerCustomOrders = lazyWithRetry(() => import("@/pages/SellerCustomOrders"));
+const WholesaleQuotes = lazyWithRetry(() => import("@/pages/WholesaleQuotes"));
 const CustomOrderNew = lazyWithRetry(() => import("@/pages/CustomOrderNew"));
 const CustomOrders = lazyWithRetry(() => import("@/pages/CustomOrders"));
 const RiderDashboard = lazyWithRetry(() => import("@/pages/RiderDashboard"));
@@ -622,6 +623,8 @@ function Router() {
       <Route path="/custom-order/:storeId" component={CustomOrderNew} />
       <Route path="/custom-orders/:id" component={CustomOrders} />
       <Route path="/custom-orders" component={CustomOrders} />
+      <Route path="/wholesale-quotes/:id" component={WholesaleQuotes} />
+      <Route path="/wholesale-quotes" component={WholesaleQuotes} />
       <Route path="/settings" component={Settings} />
       <Route path="/change-password" component={ChangePassword} />
       <Route path="/wishlist" component={Wishlist} />
@@ -691,6 +694,8 @@ function Router() {
       <Route path="/seller/coupons" component={SellerDashboard} />
       <Route path="/seller/custom-orders/:id" component={SellerCustomOrders} />
       <Route path="/seller/custom-orders" component={SellerCustomOrders} />
+      <Route path="/seller/wholesale-quotes/:id" component={WholesaleQuotes} />
+      <Route path="/seller/wholesale-quotes" component={WholesaleQuotes} />
       <Route path="/seller/promotions" component={GuardedSellerPromotions} />
       <Route path="/seller/deliveries" component={GuardedSellerDeliveries} />
       <Route path="/seller/verify-pickup" component={SellerVerifyPickup} />

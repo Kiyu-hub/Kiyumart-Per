@@ -27,10 +27,13 @@ const PHONE_TITLES: [RegExp, string][] = [
   [/^\/admin\/platform-health/, "Platform health"], [/^\/admin\/platform-analytics/, "Tracking & analytics"],
   [/^\/admin\/applications/, "Applications"], [/^\/admin\/sellers\/[^/]+/, "Seller"],
   [/^\/seller\/custom-orders\/settings/, "Custom order settings"], [/^\/seller\/custom-orders\/[^/]+/, "Custom order"], [/^\/seller\/custom-orders$/, "Custom orders"],
+  [/^\/seller\/wholesale-quotes\/[^/]+/, "Wholesale quote"], [/^\/seller\/wholesale-quotes$/, "Wholesale quotes"],
+  [/^\/wholesale-quotes\/[^/]+/, "Wholesale quote"], [/^\/wholesale-quotes$/, "My wholesale quotes"],
 ];
 // Sub-pages that get a back arrow (to the given page) instead of the menu on phones.
 const PHONE_BACK: [RegExp, string][] = [
   [/^\/seller\/custom-orders\/.+/, "/seller/custom-orders"],
+  [/^\/seller\/wholesale-quotes\/.+/, "/seller/wholesale-quotes"],
 ];
 
 interface User {
@@ -94,6 +97,10 @@ export function dashboardPathFor(role: string, id: string): string {
       return ("/orders");
     } else if (id === "my-custom-orders") {
       return ("/custom-orders");
+    } else if (id === "my-wholesale-quotes") {
+      return ("/wholesale-quotes");
+    } else if (id === "wholesale-quotes") {
+      return ("/seller/wholesale-quotes");
     } else if (id === "my-wishlist") {
       // All non-buyer roles access their wishlist at /wishlist
       return ("/wishlist");
@@ -168,6 +175,8 @@ const routeToMenuId: Record<string, string> = {
   "/seller/verify-pickup": "verify-pickup",
   "/seller/coupons": "coupons",
   "/seller/custom-orders": "custom-orders",
+  "/seller/wholesale-quotes": "wholesale-quotes",
+  "/wholesale-quotes": "my-wholesale-quotes",
   "/seller/promotions": "promotions",
   "/seller/deliveries": "deliveries",
   "/seller/payment-setup": "payment-setup",

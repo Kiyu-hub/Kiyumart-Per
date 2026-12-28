@@ -1025,6 +1025,36 @@ app.use(cookieParser());
         CREATE INDEX IF NOT EXISTS custom_order_requests_buyer_idx ON custom_order_requests(buyer_id);
         CREATE INDEX IF NOT EXISTS custom_order_requests_seller_idx ON custom_order_requests(seller_id);
       EXCEPTION WHEN OTHERS THEN NULL; END $$`);
+    await db.execute(sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS wholesale_enabled boolean NOT NULL DEFAULT false`);
+    await db.execute(sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS wholesale_min_quantity integer NOT NULL DEFAULT 10`);
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS wholesale_quote_requests (
+        id VARCHAR PRIMARY KEY DEFAULT gen_random_uuid(),
+        reference_code TEXT NOT NULL UNIQUE,
+        product_id VARCHAR NOT NULL REFERENCES products(id),
+        variant_id VARCHAR REFERENCES product_variants(id),
+        selected_color VARCHAR,
+        selected_size VARCHAR,
+        store_id VARCHAR REFERENCES stores(id),
+        seller_id VARCHAR NOT NULL REFERENCES users(id),
+        buyer_id VARCHAR NOT NULL REFERENCES users(id),
+        quantity INTEGER NOT NULL,
+        buyer_note TEXT,
+        status TEXT NOT NULL DEFAULT 'sent',
+        quote_price DECIMAL(10,2),
+        quote_delivery_fee DECIMAL(10,2) DEFAULT 0,
+        quote_note TEXT,
+        quoted_at TIMESTAMP,
+        quote_expires_at TIMESTAMP,
+        decline_reason TEXT,
+        order_id VARCHAR,
+        created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+      )
+    `);
+    await db.execute(sql`CREATE INDEX IF NOT EXISTS wholesale_quote_requests_buyer_idx ON wholesale_quote_requests(buyer_id)`);
+    await db.execute(sql`CREATE INDEX IF NOT EXISTS wholesale_quote_requests_seller_idx ON wholesale_quote_requests(seller_id)`);
+    await db.execute(sql`CREATE INDEX IF NOT EXISTS wholesale_quote_requests_product_idx ON wholesale_quote_requests(product_id)`);
     // Variant curation: displayOrder lets sellers re-order chips; isDefault
     // controls which variant a buyer sees first on the product page.
     await db.execute(sql`ALTER TABLE product_variants ADD COLUMN IF NOT EXISTS display_order integer DEFAULT 0`);

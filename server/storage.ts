@@ -7,7 +7,7 @@ import {
   productVariants, heroBanners, promotionalAds, promotionPricing, promotionApplications, coupons, bannerCollections, marketplaceBanners,
   stores, categoryFields, categories, notifications, mediaLibrary, footerPages,
   idempotencyKeys,
-  commissions, platformEarnings, sellerPayouts, riderPayouts, roleFeatures, cartLinks, customOrderRequests, emailOtpVerifications,
+  commissions, platformEarnings, sellerPayouts, riderPayouts, roleFeatures, cartLinks, customOrderRequests, wholesaleQuoteRequests, emailOtpVerifications,
   type User, type InsertUser, type Product, type InsertProduct,
   type Order, type InsertOrder, type DeliveryZone, type InsertDeliveryZone,
   type ChatMessage, type InsertChatMessage, type Transaction, type PlatformSettings,
@@ -535,9 +535,13 @@ export interface IStorage {
   getProducts(filters?: { sellerId?: string; storeId?: string; category?: string; categoryId?: string; isActive?: boolean; search?: string; limit?: number }): Promise<Product[]>;
   updateProduct(id: string, data: Partial<Product>): Promise<Product | undefined>;
   deleteProduct(id: string): Promise<boolean>;
+  createWholesaleQuoteRequest(data: typeof wholesaleQuoteRequests.$inferInsert): Promise<typeof wholesaleQuoteRequests.$inferSelect>;
+  getWholesaleQuoteRequest(id: string): Promise<typeof wholesaleQuoteRequests.$inferSelect | null>;
+  listWholesaleQuoteRequests(filter: { buyerId?: string; sellerId?: string }, limit?: number): Promise<Array<typeof wholesaleQuoteRequests.$inferSelect>>;
+  updateWholesaleQuoteRequest(id: string, data: Partial<typeof wholesaleQuoteRequests.$inferInsert>): Promise<typeof wholesaleQuoteRequests.$inferSelect | null>;
   
   // Order operations
-  createOrder(order: InsertOrder, items: Array<{ productId: string; quantity: number; price: string; total: string }>): Promise<Order>;
+  createOrder(order: InsertOrder, items: Array<{ productId: string; quantity: number; price: string; total: string; variantId?: string | null; selectedColor?: string | null; selectedSize?: string | null; selectedImageIndex?: number | null }>): Promise<Order>;
   getOrder(id: string): Promise<Order | undefined>;
   getOrdersByPaymentReference(reference: string): Promise<Order[]>;
   getAllOrders(): Promise<Order[]>;
@@ -1388,6 +1392,34 @@ export class DbStorage implements IStorage {
     this.invalidateCache(`getProductVariants:${id}`);
     this.invalidateCache(`getProductReviews:${id}`);
     return true;
+  }
+
+  async createWholesaleQuoteRequest(data: typeof wholesaleQuoteRequests.$inferInsert) {
+    const [row] = await db.insert(wholesaleQuoteRequests).values(data).returning();
+    return row;
+  }
+
+  async getWholesaleQuoteRequest(id: string) {
+    const [row] = await db.select().from(wholesaleQuoteRequests).where(eq(wholesaleQuoteRequests.id, id)).limit(1);
+    return row || null;
+  }
+
+  async listWholesaleQuoteRequests(filter: { buyerId?: string; sellerId?: string }, limit = 100) {
+    const where = filter.buyerId
+      ? eq(wholesaleQuoteRequests.buyerId, filter.buyerId)
+      : filter.sellerId
+        ? eq(wholesaleQuoteRequests.sellerId, filter.sellerId)
+        : undefined;
+    if (!where) return [];
+    return db.select().from(wholesaleQuoteRequests).where(where).orderBy(desc(wholesaleQuoteRequests.updatedAt)).limit(limit);
+  }
+
+  async updateWholesaleQuoteRequest(id: string, data: Partial<typeof wholesaleQuoteRequests.$inferInsert>) {
+    const [row] = await db.update(wholesaleQuoteRequests)
+      .set({ ...data, updatedAt: new Date() })
+      .where(eq(wholesaleQuoteRequests.id, id))
+      .returning();
+    return row || null;
   }
 
   // Order operations

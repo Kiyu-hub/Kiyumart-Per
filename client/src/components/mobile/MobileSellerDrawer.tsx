@@ -89,6 +89,7 @@ export function useSellerMenu(opts?: { pendingOrders?: number; needsPayoutSetup?
     { id: "media-library", label: "Media Library", icon: i.image, to: "/seller/media-library" },
     { id: "coupons", label: "Coupons", icon: i.tag, to: "/seller/coupons" },
     { id: "custom-orders", label: "Custom orders", icon: Scissors, to: "/seller/custom-orders" },
+    { id: "wholesale-quotes", label: "Wholesale quotes", icon: PackageCheck, to: "/seller/wholesale-quotes" },
     { id: "promotions", label: "Promotions", icon: i.megaphone, to: "/seller/promotions" },
     { id: "deliveries", label: "Deliveries", icon: i.truck, to: "/seller/deliveries" },
     { id: "reviews", label: "Ratings & Reviews", icon: i.star, to: "/seller/reviews" },
@@ -126,6 +127,7 @@ export function useSellerMenu(opts?: { pendingOrders?: number; needsPayoutSetup?
     { id: "my-cart", label: "Shopping Cart", icon: i.cart, to: "/cart" },
     { id: "my-purchases", label: "My Purchases", icon: i.bag, to: "/orders" },
     { id: "my-custom-orders", label: "My Custom Orders", icon: Scissors, to: "/custom-orders" },
+    { id: "my-wholesale-quotes", label: "My Wholesale Quotes", icon: PackageCheck, to: "/wholesale-quotes" },
     { id: "my-wishlist", label: "My Wishlist", icon: i.heart, to: "/wishlist" },
   ];
 
@@ -161,11 +163,11 @@ export function sellerMenuIdForPath(path: string): string {
   if (p.startsWith("/sellers/")) return "shop";
   const map: [string, string][] = [
     ["/seller/orders", "orders"], ["/seller/verify-pickup", "verify-pickup"], ["/seller/products", "products"], ["/seller/categories", "categories"],
-    ["/seller/media-library", "media-library"], ["/seller/coupons", "coupons"], ["/seller/custom-orders", "custom-orders"], ["/seller/promotions", "promotions"],
+    ["/seller/media-library", "media-library"], ["/seller/coupons", "coupons"], ["/seller/custom-orders", "custom-orders"], ["/seller/wholesale-quotes", "wholesale-quotes"], ["/seller/promotions", "promotions"],
     ["/seller/deliveries", "deliveries"], ["/seller/reviews", "reviews"], ["/seller/payment-setup", "payment-setup"],
     ["/seller/analytics", "analytics"], ["/seller/settings", "settings"], ["/seller/notifications", "notifications"],
     ["/seller/messages", "messages"], ["/support", "support"], ["/seller-chat", "seller-chat"], ["/suggestions", "suggestions"],
-    ["/referral", "referral"], ["/cart", "my-cart"], ["/orders", "my-purchases"], ["/custom-orders", "my-custom-orders"], ["/wishlist", "my-wishlist"],
+    ["/referral", "referral"], ["/cart", "my-cart"], ["/orders", "my-purchases"], ["/custom-orders", "my-custom-orders"], ["/wholesale-quotes", "my-wholesale-quotes"], ["/wishlist", "my-wishlist"],
   ];
   return map.find(([prefix]) => p === prefix || p.startsWith(prefix + "/"))?.[1] || "";
 }

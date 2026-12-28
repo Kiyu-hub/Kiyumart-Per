@@ -226,6 +226,8 @@ export default function MobileAddProductWizard({ open, onClose, store, userId, e
   const [price, setPrice] = useState("");
   const [wasPrice, setWasPrice] = useState("");
   const [discount, setDiscount] = useState("0");
+  const [wholesaleEnabled, setWholesaleEnabled] = useState(false);
+  const [wholesaleMinQuantity, setWholesaleMinQuantity] = useState("10");
   const [hasOptions, setHasOptions] = useState(true);
   const [sizes, setSizes] = useState<string[]>([]);
   const [customSize, setCustomSize] = useState("");
@@ -257,7 +259,7 @@ export default function MobileAddProductWizard({ open, onClose, store, userId, e
     if (!open) return;
     setStep(1); setSaving(false); setError(null);
     setName(""); setCategoryId(""); setDescription(""); setSpecific({}); setAvailabilityType(""); setPreOrderDeliveryTime(""); setDelivery(""); setCustomDelivery("");
-    setPrice(""); setWasPrice(""); setDiscount("0"); setHasOptions(!isBeauty); setSizes([]); setCustomSize(""); setColours([]); setNewColour("");
+    setPrice(""); setWasPrice(""); setDiscount("0"); setWholesaleEnabled(false); setWholesaleMinQuantity("10"); setHasOptions(!isBeauty); setSizes([]); setCustomSize(""); setColours([]); setNewColour("");
     setStock({}); setSinglePhotos([]); setSingleQty("1"); setVideo("");
     setGuideOverride(null); setUnit("cm"); setActiveSize(""); setMeasures({}); setWithBody(false); setBodyMeasures({});
     setShoeChart({}); setShoeFit("true");
@@ -287,6 +289,8 @@ export default function MobileAddProductWizard({ open, onClose, store, userId, e
     setPrice(ep.price != null ? String(Number(ep.price)) : "");
     setWasPrice(ep.costPrice != null && Number(ep.costPrice) > 0 ? String(Number(ep.costPrice)) : "");
     setDiscount(String(Math.min(99, Math.max(0, Number(ep.discount) || 0))));
+    setWholesaleEnabled(Boolean(ep.wholesaleEnabled));
+    setWholesaleMinQuantity(String(ep.wholesaleMinQuantity || 10));
     setVideo(String(ep.video || ""));
     const mg = df.measurementGuide as MeasurementGuideData | undefined;
     if (mg?.type) {
@@ -352,7 +356,7 @@ export default function MobileAddProductWizard({ open, onClose, store, userId, e
 
   useEffect(() => { scrollRef.current?.scrollTo({ top: 0 }); setError(null); }, [step]);
   // Hide the error as soon as the seller changes something.
-  useEffect(() => { setError(null); }, [name, categoryId, description, specific, price, wasPrice, discount, hasOptions, sizes, colours, stock, singlePhotos, singleQty, measures, shoeChart]);
+  useEffect(() => { setError(null); }, [name, categoryId, description, specific, price, wasPrice, discount, wholesaleEnabled, wholesaleMinQuantity, hasOptions, sizes, colours, stock, singlePhotos, singleQty, measures, shoeChart]);
 
   const category = categories.find((c: any) => c.id === categoryId);
   const measureMode = useMemo(
@@ -532,6 +536,7 @@ export default function MobileAddProductWizard({ open, onClose, store, userId, e
       if (!isPrice(price)) return "Enter the selling price, e.g. 450 or 450.00.";
       if (wasPrice.trim() && !isPrice(wasPrice)) return "The cost price must be a number, e.g. 250.";
       if (!/^[1-9]?\d$/.test(discount)) return "Enter a discount from 0 to 99%.";
+      if (!/^\d+$/.test(wholesaleMinQuantity) || Number(wholesaleMinQuantity) < 2 || Number(wholesaleMinQuantity) > 10000) return "Set a wholesale minimum from 2 to 10,000.";
       if (hasOptions) {
         if (colours.length === 0) return isBeauty ? "Add at least one shade." : "Add at least one colour.";
       }
@@ -593,6 +598,8 @@ export default function MobileAddProductWizard({ open, onClose, store, userId, e
         price: Number(price).toFixed(2),
         costPrice: wasPrice.trim() ? Number(wasPrice).toFixed(2) : null,
         discount: Number(discount),
+        wholesaleEnabled,
+        wholesaleMinQuantity: Number(wholesaleMinQuantity),
         categoryId,
         stock: totalStock,
         images: allPhotos.slice(0, 8),
@@ -808,6 +815,21 @@ export default function MobileAddProductWizard({ open, onClose, store, userId, e
             <p className="-mt-2.5 text-xs leading-relaxed text-muted-foreground">
               {pct != null ? <>Buyers see GH₵{previewPrice.toFixed(2)}, <s>GH₵{previewWasPrice?.toFixed(2)}</s>, and a {pct}% badge.</> : "Set a discount or a higher was price to show a sale badge and crossed-out price."}
             </p>
+            <div className="space-y-3 rounded-xl border border-border p-3.5">
+             <div className="flex items-center justify-between gap-3">
+               <div>
+                 <p className="text-sm font-bold">Offer wholesale quotes</p>
+                 <p className="mt-0.5 text-xs text-muted-foreground">Buyers can request a total price for a bulk quantity.</p>
+               </div>
+               <Toggle on={wholesaleEnabled} onChange={setWholesaleEnabled} label="Offer wholesale quotes" />
+             </div>
+             {wholesaleEnabled && (
+               <Field label="Minimum wholesale quantity" htmlFor="wiz-wholesale-min" hint="Buyers must request at least this many items.">
+                 <input id="wiz-wholesale-min" type="number" min="2" max="10000" inputMode="numeric" value={wholesaleMinQuantity}
+                   onChange={(e) => setWholesaleMinQuantity(e.target.value.replace(/\D/g, "").slice(0, 5))} className={inputCls} />
+               </Field>
+             )}
+            </div>
             {!isEdit && (
               <Field label="Was price / seller cost (GH₵)" htmlFor="wiz-was" hint="Buyers see this crossed out when it is higher than the sale price.">
                 <input id="wiz-was" inputMode="decimal" value={wasPrice} onChange={(e) => setWasPrice(e.target.value.replace(/[^0-9.]/g, ""))} placeholder="Optional" className={inputCls} />

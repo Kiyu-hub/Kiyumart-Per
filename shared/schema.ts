@@ -495,6 +495,8 @@ export const products = pgTable("products", {
   costPrice: decimal("cost_price", { precision: 10, scale: 2 }),
   price: decimal("price", { precision: 10, scale: 2 }).notNull(),
   discount: integer("discount").default(0),
+  wholesaleEnabled: boolean("wholesale_enabled").notNull().default(false),
+  wholesaleMinQuantity: integer("wholesale_min_quantity").notNull().default(10),
   stock: integer("stock").default(0),
   images: text("images").array().notNull(),
   video: text("video"), // Max 30 seconds, MP4 or WEBM
@@ -1269,6 +1271,8 @@ export const insertProductSchema = createInsertSchema(products).pick({
   costPrice: true,
   price: true,
   discount: true,
+  wholesaleEnabled: true,
+  wholesaleMinQuantity: true,
   stock: true,
   images: true,
   video: true,
@@ -1281,6 +1285,8 @@ export const insertProductSchema = createInsertSchema(products).pick({
   // Full web addresses or site paths ("/uploads/..." when a photo is stored on the server itself).
   images: z.array(z.string().refine((v) => /^https?:\/\//i.test(v) || /^\/[^/]/.test(v), "Invalid image address")).min(3, "Minimum 3 product images are required").max(8, "Maximum 8 images allowed"),
   video: z.string().url("Invalid video URL").optional().or(z.literal("")).nullable(),
+  wholesaleEnabled: z.boolean().default(false),
+  wholesaleMinQuantity: z.number().int().min(2).max(10000).default(10),
 });
 
 export const insertDeliveryZoneSchema = createInsertSchema(deliveryZones).pick({
@@ -1789,4 +1795,36 @@ export const customOrderRequests = pgTable("custom_order_requests", {
 
 export type CustomOrderRequest = typeof customOrderRequests.$inferSelect;
 export type InsertCustomOrderRequest = typeof customOrderRequests.$inferInsert;
+
+export const wholesaleQuoteRequests = pgTable("wholesale_quote_requests", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  referenceCode: text("reference_code").notNull().unique(),
+  productId: varchar("product_id").notNull().references(() => products.id),
+  variantId: varchar("variant_id").references(() => productVariants.id),
+  selectedColor: varchar("selected_color"),
+  selectedSize: varchar("selected_size"),
+  storeId: varchar("store_id").references(() => stores.id),
+  sellerId: varchar("seller_id").notNull().references(() => users.id),
+  buyerId: varchar("buyer_id").notNull().references(() => users.id),
+  quantity: integer("quantity").notNull(),
+  buyerNote: text("buyer_note"),
+  // sent | quoted | paid | declined | cancelled
+  status: text("status").notNull().default("sent"),
+  quotePrice: decimal("quote_price", { precision: 10, scale: 2 }),
+  quoteDeliveryFee: decimal("quote_delivery_fee", { precision: 10, scale: 2 }).default("0"),
+  quoteNote: text("quote_note"),
+  quotedAt: timestamp("quoted_at"),
+  quoteExpiresAt: timestamp("quote_expires_at"),
+  declineReason: text("decline_reason"),
+  orderId: varchar("order_id"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => ({
+  buyerIdx: index("wholesale_quote_requests_buyer_idx").on(table.buyerId),
+  sellerIdx: index("wholesale_quote_requests_seller_idx").on(table.sellerId),
+  productIdx: index("wholesale_quote_requests_product_idx").on(table.productId),
+}));
+
+export type WholesaleQuoteRequest = typeof wholesaleQuoteRequests.$inferSelect;
+export type InsertWholesaleQuoteRequest = typeof wholesaleQuoteRequests.$inferInsert;
 export type InsertCartLink = typeof cartLinks.$inferInsert;

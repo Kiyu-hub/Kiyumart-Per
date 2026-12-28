@@ -63,6 +63,7 @@ import {
   productModifiers,
   cartLinks,
   customOrderRequests,
+  wholesaleQuoteRequests,
   roleFeatures,
 } from "@shared/schema";
 import { eq, or, isNotNull, isNull, and, desc, sql, inArray, asc, lte, gte, ne } from "drizzle-orm";
@@ -76,6 +77,7 @@ import {
 import { canAccessGroupRole, GROUP_ACCESS } from "./services/groupChatAccess";
 import { getIceServers } from "./iceServers";
 import { registerCustomOrderRoutes } from "./customOrderRoutes";
+import { registerWholesaleQuoteRoutes } from "./wholesaleQuoteRoutes";
 import { cleanVideoUrl, expandVideoLink, isShortVideoLink, parseVideoLink } from "./videoLinks";
 import { 
   hashPassword, 
@@ -2848,6 +2850,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
   registerCustomOrderRoutes(app, async (userId, type, title, message, metadata) => {
     await notifyUserDirect(userId, type, title, message, metadata);
   });
+  registerWholesaleQuoteRoutes(app, async (userId, type, title, message, metadata) => {
+    await notifyUserDirect(userId, type, title, message, metadata);
+  });
 
   // Sellers/admins paste a social video link: check it and expand short share links.
   app.get("/api/video-link/check", requireAuth, async (req: AuthRequest, res) => {
@@ -5496,9 +5501,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
           eq(customOrderRequests.sellerId, userId),
           eq(customOrderRequests.buyerId, userId),
         ));
+        await tx.delete(wholesaleQuoteRequests).where(or(
+          eq(wholesaleQuoteRequests.sellerId, userId),
+          eq(wholesaleQuoteRequests.buyerId, userId),
+        ));
         if (sellerStoreIds.length > 0) {
           await tx.delete(cartLinks).where(inArray(cartLinks.storeId, sellerStoreIds));
           await tx.delete(customOrderRequests).where(inArray(customOrderRequests.storeId, sellerStoreIds));
+          await tx.delete(wholesaleQuoteRequests).where(inArray(wholesaleQuoteRequests.storeId, sellerStoreIds));
         }
         await tx.update(receipts).set({ generatedBy: null }).where(eq(receipts.generatedBy, userId));
         await tx.update(roleFeatures).set({ updatedBy: null }).where(eq(roleFeatures.updatedBy, userId));
@@ -7424,6 +7434,16 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (Object.prototype.hasOwnProperty.call(updateData, "isActive") && typeof updateData.isActive !== "boolean") {
         return res.status(400).json({ error: "Product visibility must be a boolean value." });
       }
+      if (Object.prototype.hasOwnProperty.call(updateData, "wholesaleEnabled") && typeof updateData.wholesaleEnabled !== "boolean") {
+        return res.status(400).json({ error: "Wholesale availability must be a boolean value." });
+      }
+      if (Object.prototype.hasOwnProperty.call(updateData, "wholesaleMinQuantity")) {
+        const wholesaleMinQuantity = Number(updateData.wholesaleMinQuantity);
+        if (!Number.isSafeInteger(wholesaleMinQuantity) || wholesaleMinQuantity < 2 || wholesaleMinQuantity > 10000) {
+          return res.status(400).json({ error: "Wholesale minimum quantity must be between 2 and 10,000." });
+        }
+        updateData.wholesaleMinQuantity = wholesaleMinQuantity;
+      }
       const hasDeliveryDuration = Object.prototype.hasOwnProperty.call(updateData, "deliveryDuration");
       const nextDeliveryDuration = hasDeliveryDuration
         ? (typeof updateData.deliveryDuration === "string" ? updateData.deliveryDuration.trim() : "")
@@ -7584,13 +7604,17 @@ export async function registerRoutes(app: Express): Promise<Server> {
         .select({ count: sql<number>`count(*)::int` })
         .from(orderItems)
         .where(eq(orderItems.productId, req.params.id));
+      const [{ count: wholesaleRequestCount }] = await db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(wholesaleQuoteRequests)
+        .where(eq(wholesaleQuoteRequests.productId, req.params.id));
 
-      const archiveProductForHistory = async () => {
+      const archiveProductForHistory = async (reason = "linked_order_history", message = "Product was archived because it is already linked to past orders.") => {
         const archivedDynamicFields = {
           ...(product.dynamicFields || {}),
           archived: true,
           archivedAt: new Date().toISOString(),
-          archivedReason: "linked_order_history",
+          archivedReason: reason,
         };
 
         const archivedProduct = await storage.updateProduct(req.params.id, {
@@ -7603,12 +7627,15 @@ export async function registerRoutes(app: Express): Promise<Server> {
           success: true,
           archived: true,
           product: archivedProduct,
-          message: "Product was archived because it is already linked to past orders.",
+          message,
         });
       };
 
       if (Number(orderItemCount || 0) > 0) {
         return await archiveProductForHistory();
+      }
+      if (Number(wholesaleRequestCount || 0) > 0) {
+        return await archiveProductForHistory("wholesale_quote_history", "Product was archived to preserve its wholesale quote history.");
       }
 
       const variantsBeforeDelete = await storage.getProductVariants(req.params.id);

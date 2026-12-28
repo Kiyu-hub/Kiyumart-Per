@@ -26,6 +26,7 @@ import { isFoodVendorStore } from "@/lib/foodVendors";
 import { PriceDisplay } from "@/components/PriceDisplay";
 import AdBanner from "@/components/AdBanner";
 import ProductPageAd from "@/pages/ProductPageAd";
+import WholesaleQuoteAction from "@/components/WholesaleQuoteAction";
 import CleanVideoPlayer from "@/components/CleanVideoPlayer";
 import { getProductCategoryLabel, normalizeCategoryKey } from "@/lib/categoryUtils";
 import { isDirectVideoUrl } from "@/lib/videoPlayback";
@@ -86,6 +87,8 @@ interface Product {
   price: string;
   costPrice?: string;
   discount?: number;
+  wholesaleEnabled?: boolean;
+  wholesaleMinQuantity?: number;
   sellerId: string;
   storeId?: string | null;
   slug?: string | null;
@@ -2548,6 +2551,22 @@ export default function ProductDetails() {
                 </div>
 
                 <BuyerProtectionNote className="mt-4" />
+                {product.wholesaleEnabled && (
+                  <div className="mt-4">
+                    <WholesaleQuoteAction
+                      productId={product.id}
+                      productName={product.name}
+                      sellerId={product.sellerId}
+                      enabled={product.wholesaleEnabled}
+                      minimumQuantity={product.wholesaleMinQuantity}
+                      variantRequired={variants.length > 0 || (Array.isArray(product.dynamicFields?.variantSummary) && product.dynamicFields.variantSummary.length > 0)}
+                      variantChoiceRequired={needsSizeChoice}
+                      variantId={selectedVariant?.id || selectedVariantId}
+                      selectedColor={selectedColorGroup?.color || selectedVariant?.color}
+                      selectedSize={selectedSize}
+                    />
+                  </div>
+                )}
 
                 {/* Product page ad placement / fallback information */}
                 {shouldShowProductPageAd ? (

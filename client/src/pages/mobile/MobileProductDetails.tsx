@@ -1,5 +1,6 @@
 ﻿import { goBack } from "@/lib/navigation";
 import BuyerProtectionNote from "@/components/BuyerProtectionNote";
+import WholesaleQuoteAction from "@/components/WholesaleQuoteAction";
 import { useState, useEffect, useRef } from "react";
 import { useRoute, useLocation } from "wouter";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -27,6 +28,8 @@ interface Product {
   price: string;
   costPrice?: string;
   discount?: number;
+  wholesaleEnabled?: boolean;
+  wholesaleMinQuantity?: number;
   sellerId: string;
   storeId?: string | null;
   images: string[];
@@ -910,6 +913,22 @@ export default function MobileProductDetails() {
               {deliveryDuration || "Delivery details are being updated"}
             </strong>
           </div>
+          {product.wholesaleEnabled && (
+            <div style={{ marginBottom: 12 }}>
+              <WholesaleQuoteAction
+                productId={product.id}
+                productName={product.name}
+                sellerId={product.sellerId}
+                enabled={product.wholesaleEnabled}
+                minimumQuantity={product.wholesaleMinQuantity}
+                variantRequired={variants.length > 0 || (Array.isArray(product.dynamicFields?.variantSummary) && product.dynamicFields.variantSummary.length > 0)}
+                variantChoiceRequired={needsSizeChoice}
+                variantId={selectedVariant?.id || selectedVariantId}
+                selectedColor={selectedColor}
+                selectedSize={selectedSize}
+              />
+            </div>
+          )}
           <button onClick={() => setEditorialDetailsOpen(true)} style={sectionButton}><span>Product details & care</span><span>＋</span></button>
           {(sizeOptions.length > 0 || measurementGuide || legacySizeGuide) && <button onClick={() => setEditorialSizeGuideOpen(true)} style={sectionButton}><span>{measurementGuide || legacySizeGuide ? "Size & measurements" : "Size & fit"}</span><span>↗</span></button>}
           {descText && <div style={{ borderTop: `1px solid ${edge}`, padding: "19px 0 6px", fontSize: 13, lineHeight: 1.7, color: subtle, whiteSpace: "pre-wrap" }}>{descText}</div>}
@@ -1216,6 +1235,22 @@ export default function MobileProductDetails() {
           <strong style={{ display: "block", marginTop: 8, color: txt, fontSize: 13 }}>Pre-order delivery estimate</strong>
           <p style={{ margin: "5px 0 0", color: muted, fontSize: 12, lineHeight: 1.6, whiteSpace: "pre-wrap" }}>{preOrderDeliveryEstimate}</p>
           <p style={{ margin: "5px 0 0", color: muted, fontSize: 10.5, lineHeight: 1.5 }}>Seller-provided estimate based on previous shipping or production experience.</p>
+        </div>
+      )}
+      {product.wholesaleEnabled && (
+        <div style={{ margin: "10px 12px 0", background: card, borderRadius: 12, padding: 14, border: `1px solid ${bdr}` }}>
+          <WholesaleQuoteAction
+            productId={product.id}
+            productName={product.name}
+            sellerId={product.sellerId}
+            enabled={product.wholesaleEnabled}
+            minimumQuantity={product.wholesaleMinQuantity}
+            variantRequired={variants.length > 0 || (Array.isArray(product.dynamicFields?.variantSummary) && product.dynamicFields.variantSummary.length > 0)}
+            variantChoiceRequired={needsSizeChoice}
+            variantId={selectedVariant?.id || selectedVariantId}
+            selectedColor={selectedColor}
+            selectedSize={selectedSize}
+          />
         </div>
       )}
 

@@ -2,6 +2,7 @@ import { firstFormError } from "@/lib/formErrors";
 import { useState, useEffect } from "react";
 import { useMobileDevice } from "@/hooks/useMobileDevice";
 import { PhoneProductForm } from "@/components/mobile/PhoneProductForm";
+import { detectDominantImageColor, type DetectedImageColor } from "@/lib/imageColorDetection";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -20,7 +21,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { ArrowLeft, Loader2, Plus, X } from "lucide-react";
+import { ArrowLeft, Loader2, Plus, Upload, X } from "lucide-react";
 
 const productFormSchema = insertProductSchema.extend({
   name: z.string().min(1, "Product name is required"),
@@ -44,6 +45,9 @@ export default function AdminProductCreate() {
   const { user, isAuthenticated, isLoading: authLoading } = useAuth();
   const { toast } = useToast();
   const [imageUrls, setImageUrls] = useState<string[]>([]);
+  const [imageColors, setImageColors] = useState<Record<string, DetectedImageColor | null>>({});
+  const [uploadingImages, setUploadingImages] = useState(false);
+  const [imageUploadStatus, setImageUploadStatus] = useState("");
   const [videoUrl, setVideoUrl] = useState("");
   const { isMobile } = useMobileDevice();
   // Admins need "Manage products" (super admins always have it).
@@ -132,7 +136,89 @@ export default function AdminProductCreate() {
     },
   });
 
+  const uploadProductImages = async (files: File[]) => {
+    const remainingSlots = 8 - imageUrls.length;
+    if (remainingSlots <= 0) {
+      toast({ title: "Photo limit reached", description: "A product can have up to 8 photos.", variant: "destructive" });
+      return;
+    }
+
+    const selectedFiles = files.slice(0, remainingSlots);
+    const skippedCount = files.length - selectedFiles.length;
+    setUploadingImages(true);
+    setImageUploadStatus("Preparing image uploads…");
+    const failures: string[] = [];
+    let uploadedCount = 0;
+    try {
+      for (let index = 0; index < selectedFiles.length; index += 1) {
+        const file = selectedFiles[index];
+        setImageUploadStatus(`Uploading ${index + 1} of ${selectedFiles.length}: ${file.name}`);
+        if (!file.type.startsWith("image/")) {
+          failures.push(`${file.name}: not an image`);
+          continue;
+        }
+        if (file.size > 10 * 1024 * 1024) {
+          failures.push(`${file.name}: over 10 MB`);
+          continue;
+        }
+
+        let detectedColor: DetectedImageColor | null = null;
+        try {
+          detectedColor = await detectDominantImageColor(file);
+        } catch {
+          detectedColor = null;
+        }
+
+        try {
+          const formData = new FormData();
+          formData.append("file", file);
+          const response = await fetch("/api/upload/image", {
+            method: "POST",
+            body: formData,
+            credentials: "include",
+          });
+          const responseText = await response.text();
+          let result: any = null;
+          try {
+            result = responseText ? JSON.parse(responseText) : null;
+          } catch {
+            result = null;
+          }
+          if (!response.ok) throw new Error(result?.error || responseText || "Image upload failed");
+          if (!result?.url) throw new Error("Upload succeeded but no image URL was returned");
+
+          setImageUrls((current) => current.length < 8 ? [...current, result.url] : current);
+          setImageColors((current) => ({ ...current, [result.url]: detectedColor }));
+          uploadedCount += 1;
+        } catch (error: any) {
+          failures.push(`${file.name}: ${error?.message || "upload failed"}`);
+        }
+      }
+
+      const skippedMessage = skippedCount > 0 ? ` ${skippedCount} image(s) skipped because the 8-photo limit was reached.` : "";
+      if (failures.length > 0) {
+        toast({
+          title: uploadedCount > 0 ? "Some images were not uploaded" : "Image upload failed",
+          description: `${uploadedCount} uploaded. ${failures.join("; ")}.${skippedMessage}`,
+          variant: "destructive",
+        });
+      } else {
+        toast({
+          title: "Images uploaded",
+          description: `${uploadedCount} image(s) added. Color suggestions are approximate; review them before saving.${skippedMessage}`,
+        });
+      }
+    } finally {
+      setUploadingImages(false);
+      setImageUploadStatus("");
+    }
+  };
+
   const onSubmit = (data: ProductFormData) => {
+    if (uploadingImages) {
+      toast({ title: "Please wait", description: "Image uploads must finish before saving.", variant: "destructive" });
+      return;
+    }
     if (imageUrls.length < 3) {
       toast({
         title: "Error",
@@ -150,11 +236,19 @@ export default function AdminProductCreate() {
   };
 
   const addImageUrl = (url: string) => {
-    setImageUrls([...imageUrls, url]);
+    setImageUrls((current) => current.length < 8 ? [...current, url] : current);
   };
 
   const removeImageUrl = (index: number) => {
+    const removedUrl = imageUrls[index];
     setImageUrls(imageUrls.filter((_, i) => i !== index));
+    if (removedUrl) {
+      setImageColors((current) => {
+        const next = { ...current };
+        delete next[removedUrl];
+        return next;
+      });
+    }
   };
 
   if (authLoading || !isAuthenticated || (user?.role !== "admin" && user?.role !== "super_admin")) {
@@ -182,6 +276,10 @@ export default function AdminProductCreate() {
     return (
       <PhoneProductForm title="Add a product" form={form} images={imageUrls} setImages={setImageUrls} video={videoUrl} setVideo={setVideoUrl}
         sellers={Array.isArray(sellers) ? sellers : []} saving={createProductMutation.isPending} saveLabel="Add product"
+        showDiscount={false}
+        onBulkImageUpload={uploadProductImages}
+        uploadingImageStatus={imageUploadStatus}
+        imageColorSuggestions={imageColors}
         onSubmit={form.handleSubmit(onSubmit, (errors) => toast({ title: "Can't save yet", description: firstFormError(errors), variant: "destructive" }))} onCancel={() => navigate("/admin/products")} />
     );
   }
@@ -308,23 +406,6 @@ export default function AdminProductCreate() {
                 </div>
 
                 <div>
-                  <Label htmlFor="discount">Discount (%)</Label>
-                  <Input
-                    id="discount"
-                    type="number"
-                    min="0"
-                    max="99"
-                    step="1"
-                    {...form.register("discount", { valueAsNumber: true })}
-                    data-testid="input-discount"
-                  />
-                  <p className="mt-1 text-sm text-muted-foreground">Applied to the selling price; buyers see the original price crossed out.</p>
-                  {form.formState.errors.discount && (
-                    <p className="mt-1 text-sm text-destructive">{form.formState.errors.discount.message}</p>
-                  )}
-                </div>
-
-                <div>
                   <Label htmlFor="stock">
                     Stock Quantity <span className="text-destructive">*</span>
                   </Label>
@@ -366,11 +447,36 @@ export default function AdminProductCreate() {
                     id="product-image"
                     label="Add Product Image"
                     value=""
-                    onChange={(url: string) => { if (imageUrls.length < 8) addImageUrl(url); }}
+                    onChange={(url: string) => addImageUrl(url)}
                     accept="image"
                     placeholder="https://example.com/image.jpg"
                     description="Upload product images (max 10MB each)"
+                    disabled={uploadingImages || imageUrls.length >= 8}
                   />
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3">
+                  <label
+                    htmlFor="bulk-product-images"
+                    className={`inline-flex h-10 cursor-pointer items-center gap-2 rounded-md border border-input bg-background px-4 text-sm font-medium hover:bg-accent ${uploadingImages || imageUrls.length >= 8 ? "pointer-events-none opacity-50" : ""}`}
+                  >
+                    {uploadingImages ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
+                    {uploadingImages ? imageUploadStatus || "Uploading…" : "Upload multiple photos"}
+                  </label>
+                  <input
+                    id="bulk-product-images"
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    className="sr-only"
+                    disabled={uploadingImages || imageUrls.length >= 8}
+                    onChange={(event) => {
+                      const files = Array.from(event.target.files || []);
+                      if (files.length) void uploadProductImages(files);
+                      event.target.value = "";
+                    }}
+                  />
+                  <span className="text-sm text-muted-foreground">Color is detected locally for each bulk-uploaded photo. Suggestions only; stock stays at product level.</span>
                 </div>
 
                 {imageUrls.length > 0 && (
@@ -382,11 +488,21 @@ export default function AdminProductCreate() {
                           alt={`Product ${index + 1}`}
                           className="w-full h-32 object-cover rounded border"
                         />
+                        {imageColors[url] && (
+                          <div className="mt-2 flex items-center gap-2 text-sm text-muted-foreground" title="Approximate color suggestion">
+                            <span className="h-3 w-3 rounded-full border border-border" style={{ backgroundColor: imageColors[url]?.hex || "transparent" }} />
+                            Detected: {imageColors[url]?.name || "Color unavailable"}
+                          </div>
+                        )}
+                        {imageColors[url] === null && (
+                          <div className="mt-2 text-sm text-muted-foreground">Color not detected</div>
+                        )}
                         <Button
                           type="button"
                           variant="destructive"
                           size="icon"
-                          className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity"
+                          className="absolute right-2 top-2 opacity-0 transition-opacity group-hover:opacity-100"
+                          disabled={uploadingImages}
                           onClick={() => removeImageUrl(index)}
                           data-testid={`button-remove-image-${index}`}
                         >
@@ -420,7 +536,7 @@ export default function AdminProductCreate() {
               </Button>
               <Button
                 type="submit"
-                disabled={createProductMutation.isPending}
+                disabled={createProductMutation.isPending || uploadingImages}
                 data-testid="button-submit"
               >
                 {createProductMutation.isPending && (
