@@ -98,7 +98,10 @@ export function PhoneProductForm({ title, form, images, setImages, video, setVid
       </>)}
       <SectionLabel>Price and stock</SectionLabel>
       <FormRow label="Selling price (GH₵)" error={err("price")}><PlainInput type="text" value={w("price") || ""} onChange={(v) => setV("price", v.replace(/[^\d.]/g, ""))} placeholder="0.00" /></FormRow>
-      <FormRow label="Cost price (GH₵)" hint="Only you see this."><PlainInput type="text" value={w("costPrice") || ""} onChange={(v) => setV("costPrice", v.replace(/[^\d.]/g, ""))} placeholder="0.00" /></FormRow>
+      <FormRow label="Discount (%)" error={err("discount")} hint="Applied to the selling price; buyers see the original price crossed out.">
+        <PlainInput type="tel" value={String(w("discount") ?? 0)} onChange={(v) => setV("discount", Math.min(99, Number(v.replace(/\D/g, "").slice(0, 2)) || 0))} />
+      </FormRow>
+      <FormRow label="Was price / seller cost (GH₵)" hint="Shown to buyers crossed out when higher than the sale price."><PlainInput type="text" value={w("costPrice") || ""} onChange={(v) => setV("costPrice", v.replace(/[^\d.]/g, ""))} placeholder="0.00" /></FormRow>
       <FormRow label="In stock" error={err("stock")}><PlainInput type="tel" value={String(w("stock") ?? 0)} onChange={(v) => setV("stock", Number(v.replace(/\D/g, "")) || 0)} /></FormRow>
       {"deliveryDuration" in (form.getValues() || {}) && (
         <FormRow label="Delivery duration *" hint="Enter the exact duration shown to buyers." error={err("deliveryDuration")}><PlainInput value={w("deliveryDuration") || ""} onChange={(v) => setV("deliveryDuration", v)} /></FormRow>

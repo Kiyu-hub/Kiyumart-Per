@@ -35,6 +35,7 @@ interface Product {
   category: string | null;
   categoryId: string | null;
   price: string;
+  discount: number | null;
   costPrice: string | null;
   stock: number;
   images: string[];
@@ -50,6 +51,7 @@ const productFormSchema = insertProductSchema.extend({
   description: z.string().min(1, "Description is required"),
   categoryId: z.string().optional(),
   price: z.string().min(1, "Price is required"),
+  discount: z.number().int().min(0).max(99).default(0),
   costPrice: z.string().optional(),
   stock: z.number().min(0, "Stock must be 0 or greater"),
   // Editing: older products may have fewer than 3 photos; they can still be saved (new products need 3).
@@ -122,6 +124,7 @@ export default function AdminProductEdit() {
       description: "",
       categoryId: undefined,
       price: "",
+      discount: 0,
       costPrice: "",
       stock: 0,
       images: [],
@@ -138,6 +141,7 @@ export default function AdminProductEdit() {
         description: product.description,
         categoryId: product.categoryId || undefined,
         price: String(product.price ?? ""),
+        discount: Number.isFinite(Number(product.discount)) ? Number(product.discount) : 0,
         costPrice: product.costPrice ? String(product.costPrice) : "",
         // Older products can have no stock saved; treat it as 0 so the form can be saved.
         stock: Number.isFinite(Number(product.stock)) ? Number(product.stock) : 0,
@@ -343,7 +347,7 @@ export default function AdminProductEdit() {
                   </div>
 
                   <div>
-                    <Label htmlFor="costPrice">Cost Price (GHS)</Label>
+                    <Label htmlFor="costPrice">Was Price / Seller Cost (GHS)</Label>
                     <Input
                       id="costPrice"
                       type="number"
@@ -352,7 +356,25 @@ export default function AdminProductEdit() {
                       placeholder="0.00"
                       data-testid="input-cost-price"
                     />
+                    <p className="mt-1 text-sm text-muted-foreground">Shown to buyers crossed out when higher than the sale price.</p>
                   </div>
+                </div>
+
+                <div>
+                  <Label htmlFor="discount">Discount (%)</Label>
+                  <Input
+                    id="discount"
+                    type="number"
+                    min="0"
+                    max="99"
+                    step="1"
+                    {...form.register("discount", { valueAsNumber: true })}
+                    data-testid="input-discount"
+                  />
+                  <p className="mt-1 text-sm text-muted-foreground">Applied to the selling price; buyers see the original price crossed out.</p>
+                  {form.formState.errors.discount && (
+                    <p className="mt-1 text-sm text-destructive">{form.formState.errors.discount.message}</p>
+                  )}
                 </div>
 
                 <div>

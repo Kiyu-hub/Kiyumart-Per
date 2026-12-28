@@ -27,6 +27,7 @@ const productFormSchema = insertProductSchema.extend({
   description: z.string().min(1, "Description is required"),
   categoryId: z.string().optional(),
   price: z.string().min(1, "Price is required"),
+  discount: z.number().int().min(0).max(99).default(0),
   costPrice: z.string().optional(),
   stock: z.number().min(0, "Stock must be 0 or greater"),
   images: z.array(z.string().min(1)).min(3, "Add at least 3 product photos").max(8, "Maximum 8 photos"),
@@ -79,6 +80,7 @@ export default function AdminProductCreate() {
       description: "",
       categoryId: undefined,
       price: "",
+      discount: 0,
       costPrice: "",
       stock: 0,
       images: [],
@@ -292,7 +294,7 @@ export default function AdminProductCreate() {
                   )}
 
                   <div>
-                    <Label htmlFor="costPrice">Cost Price (GHS)</Label>
+                    <Label htmlFor="costPrice">Was Price / Seller Cost (GHS)</Label>
                     <Input
                       id="costPrice"
                       type="number"
@@ -301,7 +303,25 @@ export default function AdminProductCreate() {
                       placeholder="0.00"
                       data-testid="input-cost-price"
                     />
+                    <p className="mt-1 text-sm text-muted-foreground">Shown to buyers crossed out when higher than the sale price.</p>
                   </div>
+                </div>
+
+                <div>
+                  <Label htmlFor="discount">Discount (%)</Label>
+                  <Input
+                    id="discount"
+                    type="number"
+                    min="0"
+                    max="99"
+                    step="1"
+                    {...form.register("discount", { valueAsNumber: true })}
+                    data-testid="input-discount"
+                  />
+                  <p className="mt-1 text-sm text-muted-foreground">Applied to the selling price; buyers see the original price crossed out.</p>
+                  {form.formState.errors.discount && (
+                    <p className="mt-1 text-sm text-destructive">{form.formState.errors.discount.message}</p>
+                  )}
                 </div>
 
                 <div>

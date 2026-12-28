@@ -27,9 +27,7 @@ export const FASHION_CARD_CSS = `
 @media (prefers-reduced-motion: reduce){.kmf-press{transition:none}}
 `;
 
-// ── Price / discount helper — same rule as checkout and the product pages ─────
-// A % discount reduces the price (price × (1 − discount%)); costPrice above the
-// price is the crossed-out "was" price.
+// ── Product card pricing: discount applies to price; costPrice is the crossed-out value. ──
 export function priceInfo(product: any) {
   const listPrice = parseFloat(product?.price ?? '0') || 0;
   const costPrice = product?.costPrice ? parseFloat(product.costPrice) : null;

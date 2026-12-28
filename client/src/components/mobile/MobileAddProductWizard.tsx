@@ -225,6 +225,7 @@ export default function MobileAddProductWizard({ open, onClose, store, userId, e
   // Step 2
   const [price, setPrice] = useState("");
   const [wasPrice, setWasPrice] = useState("");
+  const [discount, setDiscount] = useState("0");
   const [hasOptions, setHasOptions] = useState(true);
   const [sizes, setSizes] = useState<string[]>([]);
   const [customSize, setCustomSize] = useState("");
@@ -256,7 +257,7 @@ export default function MobileAddProductWizard({ open, onClose, store, userId, e
     if (!open) return;
     setStep(1); setSaving(false); setError(null);
     setName(""); setCategoryId(""); setDescription(""); setSpecific({}); setAvailabilityType(""); setPreOrderDeliveryTime(""); setDelivery(""); setCustomDelivery("");
-    setPrice(""); setWasPrice(""); setHasOptions(!isBeauty); setSizes([]); setCustomSize(""); setColours([]); setNewColour("");
+    setPrice(""); setWasPrice(""); setDiscount("0"); setHasOptions(!isBeauty); setSizes([]); setCustomSize(""); setColours([]); setNewColour("");
     setStock({}); setSinglePhotos([]); setSingleQty("1"); setVideo("");
     setGuideOverride(null); setUnit("cm"); setActiveSize(""); setMeasures({}); setWithBody(false); setBodyMeasures({});
     setShoeChart({}); setShoeFit("true");
@@ -285,6 +286,7 @@ export default function MobileAddProductWizard({ open, onClose, store, userId, e
     }
     setPrice(ep.price != null ? String(Number(ep.price)) : "");
     setWasPrice(ep.costPrice != null && Number(ep.costPrice) > 0 ? String(Number(ep.costPrice)) : "");
+    setDiscount(String(Math.min(99, Math.max(0, Number(ep.discount) || 0))));
     setVideo(String(ep.video || ""));
     const mg = df.measurementGuide as MeasurementGuideData | undefined;
     if (mg?.type) {
@@ -350,7 +352,7 @@ export default function MobileAddProductWizard({ open, onClose, store, userId, e
 
   useEffect(() => { scrollRef.current?.scrollTo({ top: 0 }); setError(null); }, [step]);
   // Hide the error as soon as the seller changes something.
-  useEffect(() => { setError(null); }, [name, categoryId, description, specific, price, wasPrice, hasOptions, sizes, colours, stock, singlePhotos, singleQty, measures, shoeChart]);
+  useEffect(() => { setError(null); }, [name, categoryId, description, specific, price, wasPrice, discount, hasOptions, sizes, colours, stock, singlePhotos, singleQty, measures, shoeChart]);
 
   const category = categories.find((c: any) => c.id === categoryId);
   const measureMode = useMemo(
@@ -518,12 +520,10 @@ export default function MobileAddProductWizard({ open, onClose, store, userId, e
     }
     if (s === 2) {
       if (!isPrice(price)) return "Enter the selling price, e.g. 450 or 450.00.";
-      if (wasPrice.trim() && !isPrice(wasPrice)) return "The was price must be a number, e.g. 550.";
-      if (wasPrice.trim() && Number(wasPrice) <= Number(price)) return "The was price must be higher than the selling price.";
+      if (wasPrice.trim() && !isPrice(wasPrice)) return "The cost price must be a number, e.g. 250.";
+      if (!/^[1-9]?\d$/.test(discount)) return "Enter a discount from 0 to 99%.";
       if (hasOptions) {
         if (colours.length === 0) return isBeauty ? "Add at least one shade." : "Add at least one colour.";
-        const missing = colours.find((c) => c.images.length === 0);
-        if (missing) return `Add at least one photo for ${missing.name}.`;
       }
       if (allPhotos.length < 3) return `Add at least 3 photos in total (you have ${allPhotos.length}).`;
       if (totalStock <= 0) return "Enter how many you have in stock.";
@@ -582,6 +582,7 @@ export default function MobileAddProductWizard({ open, onClose, store, userId, e
         description: description.trim(),
         price: Number(price).toFixed(2),
         costPrice: wasPrice.trim() ? Number(wasPrice).toFixed(2) : null,
+        discount: Number(discount),
         categoryId,
         stock: totalStock,
         images: allPhotos.slice(0, 8),
@@ -671,8 +672,14 @@ export default function MobileAddProductWizard({ open, onClose, store, userId, e
     : step === 2 ? (isBeauty ? "Prices, shades & stock" : "Prices, colours & stock")
     : isBeauty ? "Size & product facts" : isShoes ? "Shoe sizes" : measureMode.mode === "none" ? "Finish" : "Measurements";
   const colourWord = isBeauty ? "shade" : "colour";
-  const pct = wasPrice && isPrice(wasPrice) && isPrice(price) && Number(wasPrice) > Number(price)
-    ? Math.round((1 - Number(price) / Number(wasPrice)) * 100) : null;
+  const hasDiscount = Number(discount) > 0 && Number(discount) < 100;
+  const previewPrice = isPrice(price) ? Number(price) * (hasDiscount ? 1 - Number(discount) / 100 : 1) : 0;
+  const previewWasPrice = wasPrice && isPrice(wasPrice) && Number(wasPrice) > previewPrice
+    ? Number(wasPrice)
+    : hasDiscount && isPrice(price) ? Number(price) : null;
+  const pct = previewWasPrice && previewWasPrice > previewPrice
+    ? Math.round(((previewWasPrice - previewPrice) / previewWasPrice) * 100)
+    : null;
 
   // Portalled to <body> so the dashboard's phone layout rules (flex-wrap,
   // padding) and any transformed ancestor can't reshape this full-screen flow.
@@ -778,13 +785,16 @@ export default function MobileAddProductWizard({ open, onClose, store, userId, e
               <Field label="Selling price (GH₵) *" htmlFor="wiz-price">
                 <input id="wiz-price" inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value.replace(/[^0-9.]/g, ""))} placeholder="450.00" className={inputCls} />
               </Field>
-              <Field label="Was price (GH₵)" htmlFor="wiz-was">
-                <input id="wiz-was" inputMode="decimal" value={wasPrice} onChange={(e) => setWasPrice(e.target.value.replace(/[^0-9.]/g, ""))} placeholder="Optional" className={inputCls} />
+              <Field label="Discount (%)" htmlFor="wiz-discount">
+                <input id="wiz-discount" inputMode="numeric" value={discount} onChange={(e) => setDiscount(e.target.value.replace(/\D/g, "").slice(0, 3))} placeholder="0" className={inputCls} />
               </Field>
             </div>
             <p className="-mt-2.5 text-xs leading-relaxed text-muted-foreground">
-              Optional. Shown crossed out to buyers{pct != null ? <> as <s>GH₵{Number(wasPrice).toFixed(2)}</s> <strong className="text-primary">−{pct}%</strong></> : ""}. Never enter what you paid.
+              {pct != null ? <>Buyers see GH₵{previewPrice.toFixed(2)}, <s>GH₵{previewWasPrice?.toFixed(2)}</s>, and a {pct}% badge.</> : "Set a discount or a higher was price to show a sale badge and crossed-out price."}
             </p>
+            <Field label="Was price / seller cost (GH₵)" htmlFor="wiz-was" hint="Buyers see this crossed out when it is higher than the sale price.">
+              <input id="wiz-was" inputMode="decimal" value={wasPrice} onChange={(e) => setWasPrice(e.target.value.replace(/[^0-9.]/g, ""))} placeholder="Optional" className={inputCls} />
+            </Field>
             {availabilityType === "pre_order" && (
               <p className="-mt-3 rounded-xl border border-primary/20 bg-primary/5 px-3 py-2.5 text-xs leading-relaxed text-muted-foreground">
                 The stock quantity below is your preorder limit. Buyers can only reserve the number of items you can fulfil.
@@ -824,13 +834,14 @@ export default function MobileAddProductWizard({ open, onClose, store, userId, e
                 </div>
                 <div className="flex flex-col gap-2">
                   <div className="text-[13px] font-bold">{isBeauty ? "Shades & photos" : "Colours & photos"}</div>
+                  <p className="text-xs leading-relaxed text-muted-foreground">Photos are optional for each colour. Add at least 3 photos total across the product; colours without their own photos use the product gallery.</p>
                   <div className="flex flex-col rounded-xl border border-border">
                     {colours.map((c) => (
                       <div key={c.id} className="flex flex-col gap-2 border-b border-border px-3 py-2.5">
                         <div className="flex items-center gap-2.5">
                           <span className="h-6 w-6 shrink-0 rounded-full border border-border" style={{ background: swatchFor(c.name) }} />
                           <span className="flex-1 text-sm font-semibold">{c.name}</span>
-                          <span className="text-xs text-muted-foreground">{c.images.length} photo{c.images.length === 1 ? "" : "s"}</span>
+                          <span className="text-xs text-muted-foreground">{c.images.length ? `${c.images.length} photo${c.images.length === 1 ? "" : "s"}` : "No photos"}</span>
                           <button type="button" aria-label={`Remove ${c.name}`} onClick={() => removeColour(c.id)} className="grid h-9 w-9 place-items-center text-muted-foreground">
                             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12" /></svg>
                           </button>

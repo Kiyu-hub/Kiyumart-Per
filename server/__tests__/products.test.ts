@@ -4,6 +4,7 @@ import express from 'express';
 import cookieParser from 'cookie-parser';
 import { registerRoutes } from '../routes';
 import * as storageModule from '../storage';
+import { generateToken, invalidateAccountStatus } from '../auth';
 
 console.log('running products.test');
 
@@ -76,8 +77,8 @@ async function run() {
   if (!Array.isArray(listJson) || listJson.length === 0) {
     throw new Error('GET /api/products did not return expected array');
   }
-  if ('costPrice' in listJson[0]) {
-    throw new Error('GET /api/products exposed seller-only costPrice');
+  if (listJson[0].costPrice !== '15.00') {
+    throw new Error('GET /api/products did not expose costPrice for the product card');
   }
   if ('internalSupplierNotes' in listJson[0].dynamicFields || 'sku' in listJson[0].dynamicFields.storeSpecific) {
     throw new Error('GET /api/products exposed seller-only dynamic fields');
@@ -125,11 +126,56 @@ async function run() {
   // Fetch single endpoint
   const singleResp = await fetch(`http://localhost:${port}/api/products/${product.id}`);
   const singleJson = await singleResp.json();
-  if (!singleJson || 'costPrice' in singleJson) {
-    throw new Error('GET /api/products/:id exposed seller-only costPrice');
+  if (!singleJson || singleJson.costPrice !== '15.00') {
+    throw new Error('GET /api/products/:id did not expose costPrice for the product card');
   }
   if (singleJson.category !== 'electronics' || singleJson.categoryName !== 'Electronics') {
     throw new Error('GET /api/products/:id did not hydrate category slug/name');
+  }
+
+  const seller = {
+    id: 'seller-1',
+    email: 'seller@example.test',
+    role: 'seller',
+    isActive: true,
+    emailVerified: true,
+    isApproved: true,
+  } as any;
+  storageModule.storage.getUser = async (id: string) => id === seller.id ? seller : undefined;
+  invalidateAccountStatus(seller.id);
+  let savedVariant: any = null;
+  storageModule.storage.createProductVariant = async (data: any) => {
+    savedVariant = { id: 'variant-blue', ...data };
+    return savedVariant;
+  };
+  storageModule.storage.updateProductVariant = async (_id: string, data: any) => {
+    savedVariant = { ...savedVariant, ...data };
+    return savedVariant;
+  };
+  storageModule.storage.getProductVariants = async () => savedVariant ? [savedVariant] : [];
+  storageModule.storage.updateProduct = async (_id: string, data: any) => ({ ...product, ...data });
+  const sellerToken = generateToken(seller);
+  const imageLessVariant = await fetch(`http://localhost:${port}/api/products/${product.id}/variants`, {
+    method: 'POST',
+    headers: {
+      authorization: `Bearer ${sellerToken}`,
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify({ color: 'Blue', size: 'One size', images: [], stock: 5 }),
+  });
+  if (!imageLessVariant.ok) {
+    throw new Error(`POST /api/products/:id/variants rejected a color without photos: ${await imageLessVariant.text()}`);
+  }
+  const updateImageLessVariant = await fetch(`http://localhost:${port}/api/products/${product.id}/variants/${savedVariant.id}`, {
+    method: 'PUT',
+    headers: {
+      authorization: `Bearer ${sellerToken}`,
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify({ color: 'Blue', size: 'One size', images: [], stock: 5 }),
+  });
+  if (!updateImageLessVariant.ok) {
+    throw new Error(`PUT /api/products/:id/variants/:variantId rejected a color without photos: ${await updateImageLessVariant.text()}`);
   }
 
   storageModule.storage.getProduct = async (id: string) => id === 'wrong-store'

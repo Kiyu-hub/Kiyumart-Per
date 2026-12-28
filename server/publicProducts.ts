@@ -8,6 +8,7 @@ const PUBLIC_PRODUCT_FIELDS = [
   "category",
   "categoryName",
   "price",
+  "costPrice",
   "discount",
   "stock",
   "images",

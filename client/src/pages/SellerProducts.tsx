@@ -49,6 +49,7 @@ interface Product {
   name: string;
   description: string;
   price: string;
+  discount: number | null;
   costPrice: string | null;
   images: string[];
   video: string | null;
@@ -357,6 +358,7 @@ const baseProductSchema = z.object({
   name: z.string().min(2, "Name must be at least 2 characters"),
   description: z.string().min(10, "Description must be at least 10 characters"),
   price: z.string().regex(/^\d+(\.\d{1,2})?$/, "Invalid price format"),
+  discount: z.string().regex(/^[1-9]?\d$/, "Enter a discount from 0 to 99%"),
   compareAtPrice: z.string().regex(/^\d+(\.\d{1,2})?$/, "Invalid price format").optional().or(z.literal("")),
   categoryId: z.string().optional(),
   stockQuantity: z.string().optional().default("0"),
@@ -545,6 +547,7 @@ function ProductFormDialog({ product, mode, controlledOpen, onControlledOpenChan
       name: sourceProduct.name,
       description: sourceProduct.description,
       price: sourceProduct.price,
+      discount: String(sourceProduct.discount ?? 0),
       compareAtPrice: sourceProduct.costPrice || "",
       categoryId: sourceProduct.categoryId || undefined,
       stockQuantity: sourceProduct.stock.toString(),
@@ -567,6 +570,7 @@ function ProductFormDialog({ product, mode, controlledOpen, onControlledOpenChan
       name: "",
       description: "",
       price: "",
+      discount: "0",
       compareAtPrice: "",
       categoryId: undefined,
       stockQuantity: "0",
@@ -870,6 +874,7 @@ function ProductFormDialog({ product, mode, controlledOpen, onControlledOpenChan
         name: data.name,
         description: data.description,
         price: data.price,
+        discount: Number(data.discount),
         costPrice: data.compareAtPrice || null,
         categoryId: normalizedCategoryId,
         stock: productVariants.length > 0
@@ -964,6 +969,7 @@ function ProductFormDialog({ product, mode, controlledOpen, onControlledOpenChan
             name: variables.name,
             description: variables.description,
             price: variables.price || "0",
+            discount: Number(variables.discount),
             costPrice: variables.compareAtPrice || null,
             stock: productVariants.length > 0 ? resolveProductStockFromVariants(productVariants, directStock) : directStock,
             images: resolveProductImagesFromVariants(productVariants, variables.images || []),
@@ -1002,6 +1008,7 @@ function ProductFormDialog({ product, mode, controlledOpen, onControlledOpenChan
         name: data.name,
         description: data.description,
         price: data.price,
+        discount: Number(data.discount),
         costPrice: data.compareAtPrice || null,
         categoryId: normalizedCategoryId,
         stock: productVariants.length > 0
@@ -1516,7 +1523,7 @@ function ProductFormDialog({ product, mode, controlledOpen, onControlledOpenChan
               />
             )}
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               <FormField
                 control={form.control}
                 name="price"
@@ -1533,14 +1540,29 @@ function ProductFormDialog({ product, mode, controlledOpen, onControlledOpenChan
 
               <FormField
                 control={form.control}
+                name="discount"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Discount (%)</FormLabel>
+                    <FormControl>
+                      <Input type="number" min="0" max="99" step="1" placeholder="0" {...field} data-testid="input-product-discount" />
+                    </FormControl>
+                    <FormDescription>Applied to the selling price; buyers see the original price crossed out.</FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+
+              <FormField
+                control={form.control}
                 name="compareAtPrice"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Cost Price (Optional)</FormLabel>
+                    <FormLabel>Was Price / Seller Cost (Optional)</FormLabel>
                     <FormControl>
                       <Input type="number" step="0.01" placeholder="349.99" {...field} data-testid="input-product-compare-price" />
                     </FormControl>
-                    <FormDescription>Your buying or cost price for this product</FormDescription>
+                    <FormDescription>Shown to buyers crossed out when higher than the sale price.</FormDescription>
                     <FormMessage />
                   </FormItem>
                 )}
@@ -2555,7 +2577,7 @@ function VariantForm({ variant, isEditing = false, allowSharedStockOption = fals
       normalizedSizes.map((size) => [size, Math.max(0, parseInt(String(formData.sizeStocks[size] ?? 0), 10) || 0)]),
     );
 
-    if (!normalizedColor || normalizedSizes.length === 0 || formData.images.length < 1 || formData.images.length > 5) {
+    if (!normalizedColor || normalizedSizes.length === 0 || formData.images.length > 5) {
       return;
     }
     onSubmit({
@@ -2706,8 +2728,8 @@ function VariantForm({ variant, isEditing = false, allowSharedStockOption = fals
         images={formData.images}
         onChange={(images) => setFormData((prev) => ({ ...prev, images }))}
         maxImages={5}
-        required={true}
-        description="Add 1 to 5 photos of this colour (more are optional)."
+        required={false}
+        description="Optional. If this colour has no photos, buyers will see the product gallery."
       />
 
       {formData.perSizeStock ? (
@@ -2769,7 +2791,6 @@ function VariantForm({ variant, isEditing = false, allowSharedStockOption = fals
             isSubmitting ||
             !String(formData.color || "").trim() ||
             !hasAnySizeSelected ||
-            formData.images.length < 1 ||
             formData.images.length > 5
           }
         >
