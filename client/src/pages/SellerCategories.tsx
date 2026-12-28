@@ -59,10 +59,10 @@ export default function SellerCategories() {
   }, [location]);
 
   const { data: sellerProducts = [], isLoading: productsLoading } = useQuery<SellerProduct[]>({
-    queryKey: ["/api/products", user?.id, "seller-categories"],
+    queryKey: ["/api/seller/products", user?.id, "categories"],
     queryFn: async () => {
       if (!user?.id) return [];
-      const data = await fetchApiJson<SellerProduct[]>(`/api/products?sellerId=${encodeURIComponent(user.id)}`);
+      const data = await fetchApiJson<SellerProduct[]>("/api/seller/products");
       return Array.isArray(data) ? data : [];
     },
     enabled: Boolean(user?.id),

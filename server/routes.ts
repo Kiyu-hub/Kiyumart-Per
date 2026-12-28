@@ -12,6 +12,7 @@ import { storage } from "./storage";
 import { db } from "../db";
 import { deleteCloudinaryAssetIfUnreferenced } from "./imageDeletion";
 import { getStorePatchAccessError } from "./storePatchAccess";
+import { toPublicProduct, toPublicProductVariant } from "./publicProducts";
 import { enhanceCloudinaryUrl, enhanceImageList } from "./imageEnhance";
 import { sendApiError } from "./utils/apiError";
 import {
@@ -6723,7 +6724,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     );
 
     return productList.filter((product: any) => {
-      if (!product || product.isActive !== true) return false;
+      if (!product || product.isActive !== true || product?.dynamicFields?.archived) return false;
 
       const sellerId = String(product.sellerId || "").trim();
       if (!sellerId || !activeApprovedSellerIds.has(sellerId)) return false;
@@ -6770,6 +6771,39 @@ export async function registerRoutes(app: Express): Promise<Server> {
     productListCache.clear();
   };
 
+  app.get("/api/seller/products", requireAuth, requireRole("seller"), async (req: AuthRequest, res) => {
+    try {
+      res.setHeader("Cache-Control", "private, no-store");
+      const allSellerProducts = await storage.getProducts({ sellerId: req.user!.id });
+      const visibleCatalog = allSellerProducts.filter((product: any) => !product?.dynamicFields?.archived);
+      const productsWithLiveVariants = await reconcileProductsWithLiveVariants(visibleCatalog);
+      const hydratedProducts = await hydrateProductsWithCategories(productsWithLiveVariants);
+      res.json(hydratedProducts);
+    } catch (error: any) {
+      sendApiError(res, error);
+    }
+  });
+
+  app.get("/api/seller/products/:id", requireAuth, requireRole("seller"), async (req: AuthRequest, res) => {
+    try {
+      res.setHeader("Cache-Control", "private, no-store");
+      const product = await storage.getProduct(req.params.id);
+      if (!product || product.sellerId !== req.user!.id || product?.dynamicFields?.archived) {
+        return res.status(404).json({ error: "Product not found" });
+      }
+      const resolvedCategory = product.categoryId
+        ? await storage.getCategory(product.categoryId).catch(() => undefined)
+        : undefined;
+      res.json({
+        ...product,
+        category: resolvedCategory?.slug || product.category || null,
+        categoryName: resolvedCategory?.name || null,
+      });
+    } catch (error: any) {
+      sendApiError(res, error);
+    }
+  });
+
   app.get("/api/products", async (req, res) => {
     try {
       const { sellerId, storeId, category, categoryId, isActive, search, q, limit } = req.query;
@@ -6806,7 +6840,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         categoryId: normalizedCategoryId,
         isActive: normalizedIsActive ?? null,
         limit: limitNum ?? null,
-        applyPublicVisibilityFilter: !sellerId,
+        applyPublicVisibilityFilter: true,
       });
       const isPublicActiveRequest = normalizedIsActive === true && !sellerId;
       res.setHeader(
@@ -6841,10 +6875,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         ? await reconcileProductsWithLiveVariants(scopedProducts)
         : scopedProducts;
       const hydratedProducts = await hydrateProductsWithCategories(liveProducts);
-      const shouldApplyPublicVisibilityFilter = !sellerId;
-      const responseProducts = shouldApplyPublicVisibilityFilter
-        ? await filterPublicMarketplaceProducts(hydratedProducts)
-        : hydratedProducts;
+      const responseProducts = (await filterPublicMarketplaceProducts(hydratedProducts)).map(toPublicProduct);
       if (!searchTerm) {
         setCachedProductList(cacheKey, responseProducts);
       }
@@ -6862,15 +6893,18 @@ export async function registerRoutes(app: Express): Promise<Server> {
         and(eq(products.isActive, true), sql`slug = ${slug}`)
       ).limit(1);
       if (!row) return res.status(404).json({ error: "Product not found" });
+      const [visibleProduct] = await filterPublicMarketplaceProducts([row]);
+      if (!visibleProduct) return res.status(404).json({ error: "Product not found" });
+      const [hydratedProduct] = await hydrateProductsWithCategories([visibleProduct]);
 
       const [seller, store, modifiers] = await Promise.all([
-        storage.getUser(row.sellerId).catch(() => null),
-        row.storeId ? storage.getStore(row.storeId).catch(() => null) : Promise.resolve(null),
-        db.select().from(productModifiers).where(eq(productModifiers.productId, row.id)).catch(() => []),
+        storage.getUser(hydratedProduct.sellerId).catch(() => null),
+        hydratedProduct.storeId ? storage.getStore(hydratedProduct.storeId).catch(() => null) : Promise.resolve(null),
+        db.select().from(productModifiers).where(eq(productModifiers.productId, hydratedProduct.id)).catch(() => []),
       ]);
 
       res.json({
-        ...row,
+        ...toPublicProduct(hydratedProduct),
         modifiers,
         store: store ? {
           id: store.id,
@@ -7227,10 +7261,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (!product) {
         return res.status(404).json({ error: "Product not found" });
       }
-      const [platformSettings, resolvedCategory] = await Promise.all([
-        storage.getPlatformSettings().catch(() => null),
-        product.categoryId ? storage.getCategory(product.categoryId).catch(() => undefined) : Promise.resolve(undefined),
-      ]);
+      const [platformSettings] = await Promise.all([storage.getPlatformSettings().catch(() => null)]);
 
       if (platformSettings && !platformSettings.isMultiVendor && platformSettings.primaryStoreId) {
         const primaryStore = await storage.getStore(platformSettings.primaryStoreId).catch(() => undefined);
@@ -7239,19 +7270,41 @@ export async function registerRoutes(app: Express): Promise<Server> {
         }
       }
 
-      res.json({
-        ...product,
-        stock:
-          Array.isArray(product?.dynamicFields?.variantSummary) && product.dynamicFields.variantSummary.length > 0
-            ? getVariantSummaryStock(product.dynamicFields.variantSummary)
-            : product.stock,
-        category: resolvedCategory?.slug || product.category || null,
-        categoryName: resolvedCategory?.name || null,
-      });
+      const [visibleProduct] = await filterPublicMarketplaceProducts([product]);
+      if (!visibleProduct) return res.status(404).json({ error: "Product not found" });
+      const [hydratedProduct] = await hydrateProductsWithCategories([visibleProduct]);
+      res.json(toPublicProduct(hydratedProduct));
     } catch (error: any) {
       sendApiError(res, error);
     }
   });
+
+  app.get(
+    "/api/admin/products/:id",
+    requireAuth,
+    requireRole("admin", "super_admin"),
+    requirePermissionIfAdmin("manage_products"),
+    async (req, res) => {
+      try {
+        const product = await storage.getProduct(req.params.id);
+        if (!product) return res.status(404).json({ error: "Product not found" });
+        const resolvedCategory = product.categoryId
+          ? await storage.getCategory(product.categoryId).catch(() => undefined)
+          : undefined;
+        res.json({
+          ...product,
+          stock:
+            Array.isArray(product?.dynamicFields?.variantSummary) && product.dynamicFields.variantSummary.length > 0
+              ? getVariantSummaryStock(product.dynamicFields.variantSummary)
+              : product.stock,
+          category: resolvedCategory?.slug || product.category || null,
+          categoryName: resolvedCategory?.name || null,
+        });
+      } catch (error: any) {
+        sendApiError(res, error);
+      }
+    },
+  );
 
   app.post(
     "/api/users/:id/reset-password",
@@ -8127,38 +8180,53 @@ export async function registerRoutes(app: Express): Promise<Server> {
   const getVariantSummaryStock = (summary: any[] = []) =>
     buildVariantSummarySnapshot(summary).reduce((sum: number, variant: any) => sum + (Number(variant?.stock) || 0), 0);
 
-  app.get("/api/products/:productId/variants", async (req, res) => {
+  app.get("/api/seller/products/:productId/variants", requireAuth, requireRole("seller"), async (req: AuthRequest, res) => {
     try {
+      res.setHeader("Cache-Control", "private, no-store");
       const { productId } = req.params;
       const variants = await storage.getProductVariants(productId);
       const product = await storage.getProduct(productId).catch(() => null);
+      if (!product || product.sellerId !== req.user!.id || product?.dynamicFields?.archived) {
+        return res.status(404).json({ error: "Product not found" });
+      }
 
-      if (product) {
-        const { productImages, productStock } = getProductImagesAndStockFromValidVariants(variants);
-        const nextVariantSummary = buildVariantSummarySnapshot(variants);
-        const currentVariantSummary = Array.isArray((product as any)?.dynamicFields?.variantSummary)
-          ? buildVariantSummarySnapshot((product as any).dynamicFields.variantSummary)
-          : [];
-        const currentImages = Array.isArray(product.images) ? product.images : [];
-        const summaryChanged = JSON.stringify(currentVariantSummary) !== JSON.stringify(nextVariantSummary);
-        const imagesChanged = productImages.length > 0 && JSON.stringify(currentImages) !== JSON.stringify(productImages);
-        const stockChanged =
-          Number(product.stock || 0) !== productStock ||
-          getVariantSummaryStock(currentVariantSummary) !== productStock;
+      const { productImages, productStock } = getProductImagesAndStockFromValidVariants(variants);
+      const nextVariantSummary = buildVariantSummarySnapshot(variants);
+      const currentVariantSummary = Array.isArray((product as any)?.dynamicFields?.variantSummary)
+        ? buildVariantSummarySnapshot((product as any).dynamicFields.variantSummary)
+        : [];
+      const currentImages = Array.isArray(product.images) ? product.images : [];
+      const summaryChanged = JSON.stringify(currentVariantSummary) !== JSON.stringify(nextVariantSummary);
+      const imagesChanged = productImages.length > 0 && JSON.stringify(currentImages) !== JSON.stringify(productImages);
+      const stockChanged =
+        Number(product.stock || 0) !== productStock ||
+        getVariantSummaryStock(currentVariantSummary) !== productStock;
 
-        if (summaryChanged || imagesChanged || stockChanged) {
-          await storage.updateProduct(productId, {
-            stock: productStock,
-            images: productImages.length > 0 ? productImages : currentImages,
-            dynamicFields: {
-              ...(product.dynamicFields || {}),
-              variantSummary: nextVariantSummary,
-            },
-          });
-        }
+      if (summaryChanged || imagesChanged || stockChanged) {
+        await storage.updateProduct(productId, {
+          stock: productStock,
+          images: productImages.length > 0 ? productImages : currentImages,
+          dynamicFields: {
+            ...(product.dynamicFields || {}),
+            variantSummary: nextVariantSummary,
+          },
+        });
       }
 
       res.json(variants);
+    } catch (error: any) {
+      sendApiError(res, error);
+    }
+  });
+
+  app.get("/api/products/:productId/variants", async (req, res) => {
+    try {
+      const product = await storage.getProduct(req.params.productId).catch(() => null);
+      if (!product) return res.status(404).json({ error: "Product not found" });
+      const [visibleProduct] = await filterPublicMarketplaceProducts([product]);
+      if (!visibleProduct) return res.status(404).json({ error: "Product not found" });
+      const variants = await storage.getProductVariants(req.params.productId);
+      res.json(variants.map((variant: any) => toPublicProductVariant(variant)));
     } catch (error: any) {
       sendApiError(res, error);
     }
@@ -8736,8 +8804,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
       
       const hydratedFeaturedProducts = await hydrateProductsWithCategories(featuredProducts);
       const visibleFeaturedProducts = await filterPublicMarketplaceProducts(hydratedFeaturedProducts);
-      setCachedProductList(cacheKey, visibleFeaturedProducts);
-      res.json(visibleFeaturedProducts);
+      const publicFeaturedProducts = visibleFeaturedProducts.map(toPublicProduct);
+      setCachedProductList(cacheKey, publicFeaturedProducts);
+      res.json(publicFeaturedProducts);
     } catch (error: any) {
       sendApiError(res, error);
     }
@@ -8777,8 +8846,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       const hydratedNewArrivals = await hydrateProductsWithCategories(newArrivals);
       const visibleNewArrivals = await filterPublicMarketplaceProducts(hydratedNewArrivals);
-      setCachedProductList(cacheKey, visibleNewArrivals);
-      res.json(visibleNewArrivals);
+      const publicNewArrivals = visibleNewArrivals.map(toPublicProduct);
+      setCachedProductList(cacheKey, publicNewArrivals);
+      res.json(publicNewArrivals);
     } catch (error: any) {
       sendApiError(res, error);
     }
@@ -26465,7 +26535,6 @@ export async function registerRoutes(app: Express): Promise<Server> {
     "/api/admin/my-stores/:storeId",
     requireAuth,
     requireRole("super_admin"),
-    requireStoreDataDeletionPermission(),
     async (req: AuthRequest, res) => {
       try {
         const store = await storage.getStore(req.params.storeId);
@@ -28197,6 +28266,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         keysAccepted: false,
         currencies: [] as string[],
         subaccountsOnPaystack: null as number | null,
+        subaccountCheckAvailable: false,
         commissionRatePercent: parseFloat(String(settings.defaultCommissionRate ?? "3")),
         problems: [] as string[],
       };
@@ -28220,6 +28290,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
         result.problems.push("No usable Paystack key pair. Enter matching secret and public keys (both live or both test) in Settings.");
         return res.json(result);
       }
+      if (result.publicKeyMode === "missing") {
+        result.problems.push("No usable Paystack public key. Save the matching public key with the secret key so checkout can open the payment popup.");
+      }
+      if (result.publicKeyMode !== "missing" && result.publicKeyMode !== keyMode) {
+        result.problems.push("The Paystack public and secret keys are from different modes. Use a matching test/test or live/live pair.");
+      }
       const headers = { Authorization: `Bearer ${pair.secretKey}` };
       const balanceRes = await fetch("https://api.paystack.co/balance", { headers, signal: AbortSignal.timeout(10000) });
       const balance: any = await balanceRes.json().catch(() => ({}));
@@ -28233,17 +28309,59 @@ export async function registerRoutes(app: Express): Promise<Server> {
         if (!result.currencies.includes("GHS")) {
           result.problems.push(`This Paystack account uses ${result.currencies.join(", ") || "no"} currency, not GHS. Use a Ghana Paystack account.`);
         }
-        const subRes = await fetch("https://api.paystack.co/subaccount?perPage=1", { headers, signal: AbortSignal.timeout(10000) });
+        const subRes = await fetch("https://api.paystack.co/subaccount?perPage=100&page=1", { headers, signal: AbortSignal.timeout(10000) });
         const sub: any = await subRes.json().catch(() => ({}));
-        if (subRes.ok) result.subaccountsOnPaystack = Number(sub?.meta?.total ?? (sub?.data || []).length);
+        if (subRes.ok && sub?.status === true) {
+          const total = Number(sub?.meta?.total ?? (sub?.data || []).length);
+          result.subaccountsOnPaystack = total;
+          const accounts = Array.isArray(sub?.data) ? [...sub.data] : [];
+          const pageCount = Math.ceil(total / 100);
+          const pagesToRead = Math.min(pageCount, 20);
+          for (let page = 2; page <= pagesToRead; page += 1) {
+            const pageRes = await fetch(`https://api.paystack.co/subaccount?perPage=100&page=${page}`, {
+              headers,
+              signal: AbortSignal.timeout(10000),
+            });
+            const pageData: any = await pageRes.json().catch(() => ({}));
+            if (!pageRes.ok || pageData?.status !== true || !Array.isArray(pageData.data)) break;
+            accounts.push(...pageData.data);
+          }
+          result.subaccountCheckAvailable = true;
+          result.subaccountDirectoryComplete = accounts.length >= total;
+          if (!result.subaccountDirectoryComplete) {
+            result.problems.push("Paystack subaccount verification is incomplete because the account directory exceeds the health-check page limit.");
+          }
+          const accountsByCode = new Map(
+            accounts.map((account: any) => [String(account?.subaccount_code || ""), account]),
+          );
+          const stores = await storage.getStores({});
+          const momo = stores.filter((store: any) => store.payoutType === "mobile_money" && store.isPayoutVerified);
+          const configured = momo.filter((store: any) => /^ACCT_[A-Za-z0-9]+$/.test(String(store.paystackSubaccountId || "")));
+          result.sellersWithMomo = momo.length;
+          result.sellersConfiguredForSplit = configured.length;
+          result.sellersReadyForSplit = configured.filter((store: any) => {
+            const account = accountsByCode.get(String(store.paystackSubaccountId));
+            return account?.active === true && account?.is_verified === true && String(account?.currency || "").toUpperCase() === "GHS";
+          }).length;
+          result.sellersMissingPaystackSubaccount = configured.filter(
+            (store: any) => !accountsByCode.has(String(store.paystackSubaccountId)),
+          ).length;
+          if (result.sellersMissingPaystackSubaccount > 0) {
+            result.problems.push(`${result.sellersMissingPaystackSubaccount} configured seller subaccount(s) were not found in this Paystack account.`);
+          }
+          if (configured.length < momo.length) {
+            result.problems.push(`${momo.length - configured.length} verified Mobile Money seller(s) do not have a locally configured Paystack subaccount.`);
+          }
+          if (result.sellersReadyForSplit < configured.length) {
+            result.problems.push(`${configured.length - result.sellersReadyForSplit} configured subaccount(s) are inactive, unverified, or not in GHS.`);
+          }
+        } else {
+          result.problems.push(`Could not verify seller subaccounts from Paystack: ${sub?.message || subRes.status}.`);
+        }
       }
       if (keyMode === "test") {
         result.problems.push("Paystack is in TEST mode. Buyers cannot pay with real money until live keys are entered in Settings.");
       }
-      const stores = await storage.getStores({});
-      const momo = stores.filter((st: any) => st.payoutType === "mobile_money" && st.isPayoutVerified);
-      result.sellersWithMomo = momo.length;
-      result.sellersReadyForSplit = momo.filter((st: any) => /^ACCT_[A-Za-z0-9]+$/.test(String(st.paystackSubaccountId || ""))).length;
       const [lastRefusal] = await db
         .select()
         .from(systemActivityLogs)

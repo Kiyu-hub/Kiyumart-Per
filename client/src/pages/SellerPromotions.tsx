@@ -232,9 +232,9 @@ export default function SellerPromotions() {
   });
 
   const { data: myProducts = [] } = useQuery<SellerProduct[]>({
-    queryKey: ["/api/products", "seller-promotions", user?.id],
+    queryKey: ["/api/seller/products", "promotions", user?.id],
     queryFn: async () => {
-      const res = await fetch(`/api/products?sellerId=${encodeURIComponent(String(user?.id || ""))}`, { credentials: "include" });
+      const res = await fetch("/api/seller/products", { credentials: "include" });
       if (!res.ok) throw new Error("Failed to load your products");
       const payload = await res.json();
       return Array.isArray(payload) ? payload : [];

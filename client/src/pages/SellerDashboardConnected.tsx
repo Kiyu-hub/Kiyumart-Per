@@ -494,10 +494,10 @@ function SellerDashboardContent() {
   });
 
   const { data: products = [], isLoading: productsLoading, refetch: refetchProducts } = useQuery<Product[]>({
-    queryKey: ["/api/products", "seller-dashboard", user?.id],
+    queryKey: ["/api/seller/products", "dashboard", user?.id],
     queryFn: async () => {
       if (!user?.id) return [];
-      return fetchApiJson<Product[]>(`/api/products?sellerId=${encodeURIComponent(user.id)}`);
+      return fetchApiJson<Product[]>("/api/seller/products");
     },
     enabled: isAuthenticated && user?.role === "seller" && !!user?.id,
     refetchInterval: 60000,

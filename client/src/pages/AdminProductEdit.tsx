@@ -86,10 +86,10 @@ export default function AdminProductEdit() {
   }, [isAuthenticated, authLoading, user, navigate]);
 
   const { data: product, isLoading: productLoading } = useQuery<Product>({
-    queryKey: ["/api/products", productId],
+    queryKey: ["/api/admin/products", productId],
     queryFn: async () => {
       if (!productId) throw new Error("Missing product id");
-      const res = await fetch(`/api/products/${productId}`, { credentials: "include" });
+      const res = await fetch(`/api/admin/products/${productId}`, { credentials: "include" });
       if (!res.ok) {
         const text = await res.text();
         throw new Error(text || "Failed to load product");
@@ -175,10 +175,10 @@ export default function AdminProductEdit() {
         variant: updatedProduct?.imageCleanupWarning ? "destructive" : "default",
       });
       if (updatedProduct?.id) {
-        queryClient.setQueryData(["/api/products", updatedProduct.id], updatedProduct);
+        queryClient.setQueryData(["/api/admin/products", updatedProduct.id], updatedProduct);
       }
       queryClient.invalidateQueries({ queryKey: ["/api/products"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/products", productId] });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/products", productId] });
       queryClient.invalidateQueries({ queryKey: ["/api/homepage/featured-products"] });
       queryClient.invalidateQueries({ queryKey: ["/api/homepage/new-arrivals"] });
       navigate("/admin/products");

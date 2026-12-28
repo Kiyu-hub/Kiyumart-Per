@@ -93,9 +93,9 @@ export default function SellerDashboard() {
   });
 
   const { data: products = [], isLoading: productsLoading } = useQuery<Product[]>({
-    queryKey: ["/api/products", user?.id],
+    queryKey: ["/api/seller/products", user?.id],
     queryFn: async () => {
-      const res = await apiRequest("GET", `/api/products?sellerId=${user?.id}`);
+      const res = await apiRequest("GET", "/api/seller/products");
       const data = await res.json();
       return Array.isArray(data) ? data.slice(0, 4) : []; // Show max 4 products on dashboard
     },

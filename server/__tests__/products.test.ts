@@ -8,7 +8,7 @@ import * as storageModule from '../storage';
 console.log('running products.test');
 
 async function run() {
-  // Mock storage to return a product that includes costPrice
+  // Mock storage to return a product that includes seller-only pricing.
   const product = {
     id: 'prod-1',
     name: 'Test Product',
@@ -25,6 +25,11 @@ async function run() {
     storeId: 'store-1',
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
+    dynamicFields: {
+      homepageFeatured: true,
+      internalSupplierNotes: 'private',
+      storeSpecific: { material: 'Cotton', sku: 'INTERNAL-1' },
+    },
   } as any;
 
   let capturedFilters: any = null;
@@ -71,11 +76,11 @@ async function run() {
   if (!Array.isArray(listJson) || listJson.length === 0) {
     throw new Error('GET /api/products did not return expected array');
   }
-  if (!('costPrice' in listJson[0])) {
-    throw new Error('GET /api/products response missing costPrice');
+  if ('costPrice' in listJson[0]) {
+    throw new Error('GET /api/products exposed seller-only costPrice');
   }
-  if (listJson[0].costPrice !== product.costPrice) {
-    throw new Error('GET /api/products costPrice value mismatch');
+  if ('internalSupplierNotes' in listJson[0].dynamicFields || 'sku' in listJson[0].dynamicFields.storeSpecific) {
+    throw new Error('GET /api/products exposed seller-only dynamic fields');
   }
   if (listJson[0].category !== 'electronics' || listJson[0].categoryName !== 'Electronics') {
     throw new Error('GET /api/products did not hydrate category slug/name');
@@ -120,11 +125,8 @@ async function run() {
   // Fetch single endpoint
   const singleResp = await fetch(`http://localhost:${port}/api/products/${product.id}`);
   const singleJson = await singleResp.json();
-  if (!singleJson || !('costPrice' in singleJson)) {
-    throw new Error('GET /api/products/:id response missing costPrice');
-  }
-  if (singleJson.costPrice !== product.costPrice) {
-    throw new Error('GET /api/products/:id costPrice value mismatch');
+  if (!singleJson || 'costPrice' in singleJson) {
+    throw new Error('GET /api/products/:id exposed seller-only costPrice');
   }
   if (singleJson.category !== 'electronics' || singleJson.categoryName !== 'Electronics') {
     throw new Error('GET /api/products/:id did not hydrate category slug/name');

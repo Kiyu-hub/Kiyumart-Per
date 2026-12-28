@@ -57,7 +57,7 @@ export default function SuperAdminMyStores() {
     }
   }, [authLoading, isAuthenticated, navigate, user?.role]);
 
-  const { data: stores = [], isLoading } = useQuery<ManagedStore[]>({
+  const { data: stores = [], isLoading, isError: storesError, refetch: refetchStores } = useQuery<ManagedStore[]>({
     queryKey: ["/api/admin/my-stores"],
     enabled: isAuthenticated && user?.role === "super_admin",
   });
@@ -200,10 +200,15 @@ export default function SuperAdminMyStores() {
             <Badge variant="secondary">{stores.length}</Badge>
           </div>
           <p className="text-sm text-muted-foreground">
-            Remove a store from the marketplace when needed. This requires the separate Store Data Deletion permission; financial and seller history is retained.
+            Remove a store you own from the marketplace when needed. Its active catalog is disabled; financial and seller history is retained.
           </p>
           {isLoading ? (
             <div className="flex justify-center py-10"><Loader2 className="h-7 w-7 animate-spin text-primary" /></div>
+          ) : storesError ? (
+            <Card><CardContent className="flex flex-col items-center gap-3 py-10 text-center">
+              <p className="text-sm text-destructive">Could not load your managed stores.</p>
+              <Button type="button" variant="outline" onClick={() => void refetchStores()}>Try again</Button>
+            </CardContent></Card>
           ) : stores.length === 0 ? (
             <Card><CardContent className="flex flex-col items-center py-12 text-center">
               <Store className="mb-3 h-9 w-9 text-muted-foreground" />
@@ -275,7 +280,7 @@ export default function SuperAdminMyStores() {
           }
         }}
       >
-        <AlertDialogContent>
+        <AlertDialogContent className="w-[calc(100vw-2rem)] sm:max-w-lg">
           <AlertDialogHeader>
             <AlertDialogTitle>Remove {storeToRemove?.name}?</AlertDialogTitle>
             <AlertDialogDescription>

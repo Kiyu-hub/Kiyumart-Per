@@ -521,7 +521,7 @@ function ProductFormDialog({ product, mode, controlledOpen, onControlledOpenChan
     queryFn: async () => {
       if (!product?.id) return null;
       try {
-        const res = await fetch(`/api/products/${product.id}`, {
+        const res = await fetch(`/api/seller/products/${product.id}`, {
           credentials: "include",
           cache: "no-store",
         });
@@ -676,7 +676,7 @@ function ProductFormDialog({ product, mode, controlledOpen, onControlledOpenChan
     queryKey: variantsQueryKey,
     queryFn: async () => {
       if (!activeProductId) return [];
-      return requestSameOriginJson<any[]>("GET", `/api/products/${activeProductId}/variants`);
+      return requestSameOriginJson<any[]>("GET", `/api/seller/products/${activeProductId}/variants`);
     },
     enabled: !!activeProductId && open,
     refetchOnMount: "always",
@@ -728,7 +728,7 @@ function ProductFormDialog({ product, mode, controlledOpen, onControlledOpenChan
 
     const loadVariants = async () => {
       try {
-        const latestVariants = await requestSameOriginJson<any[]>("GET", `/api/products/${activeProductId}/variants`);
+        const latestVariants = await requestSameOriginJson<any[]>("GET", `/api/seller/products/${activeProductId}/variants`);
         if (!cancelled) {
           const normalizedVariants = Array.isArray(latestVariants) ? sanitizeLoadedVariants(latestVariants) : [];
           setProductVariants(normalizedVariants.length > 0 ? normalizedVariants : getVariantSummaryFallback(effectiveProduct));
@@ -940,6 +940,7 @@ function ProductFormDialog({ product, mode, controlledOpen, onControlledOpenChan
         description: "Product created successfully",
       });
       queryClient.invalidateQueries({ queryKey: ["/api/products"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/seller/products"] });
       queryClient.invalidateQueries({ queryKey: ["/api/products", "seller", user?.id] });
       queryClient.invalidateQueries({ queryKey: ["/api/products", "seller-dashboard", user?.id] });
       queryClient.invalidateQueries({ queryKey: ["/api/homepage/featured-products"] });
@@ -983,6 +984,7 @@ function ProductFormDialog({ product, mode, controlledOpen, onControlledOpenChan
             description: "Product saved as an inactive draft. Activate it from your product list when ready.",
           });
           queryClient.invalidateQueries({ queryKey: ["/api/products"] });
+          queryClient.invalidateQueries({ queryKey: ["/api/seller/products"] });
           queryClient.invalidateQueries({ queryKey: ["/api/products", "seller", user?.id] });
         } catch {
           // Draft save failed silently — user already has the error toast
@@ -1044,6 +1046,7 @@ function ProductFormDialog({ product, mode, controlledOpen, onControlledOpenChan
       queryClient.invalidateQueries({ queryKey: ["/api/products", "seller", user?.id] });
       queryClient.invalidateQueries({ queryKey: ["/api/products", "seller-dashboard", user?.id] });
       queryClient.invalidateQueries({ queryKey: ["/api/products"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/seller/products"] });
       queryClient.invalidateQueries({ queryKey: ["/api/products", product?.id] });
       queryClient.invalidateQueries({ queryKey: ["/api/products", product?.id, "seller-edit"] });
       queryClient.invalidateQueries({ queryKey: ["/api/products", updatedProduct?.id, "seller-edit"] });
@@ -1153,12 +1156,13 @@ function ProductFormDialog({ product, mode, controlledOpen, onControlledOpenChan
                 size: normalizedSizes.join(", "),
             }),
           ];
-      const latestVariants = await requestSameOriginJson<any[]>("GET", `/api/products/${product.id}/variants`);
+      const latestVariants = await requestSameOriginJson<any[]>("GET", `/api/seller/products/${product.id}/variants`);
       setProductVariants(Array.isArray(latestVariants) ? sanitizeLoadedVariants(latestVariants) : createdVariants);
       queryClient.invalidateQueries({ queryKey: [`/api/products/${product.id}/variants`] });
       queryClient.invalidateQueries({ queryKey: ["/api/products", product.id] });
       queryClient.invalidateQueries({ queryKey: ["/api/products", "seller", user?.id] });
       queryClient.invalidateQueries({ queryKey: ["/api/products", "seller-dashboard", user?.id] });
+      queryClient.invalidateQueries({ queryKey: ["/api/seller/products"] });
       setShowVariantDialog(false);
       setEditingVariant(null);
       toast({
@@ -1271,12 +1275,13 @@ function ProductFormDialog({ product, mode, controlledOpen, onControlledOpenChan
         }
       }
 
-      const latestVariants = await requestSameOriginJson<any[]>("GET", `/api/products/${product.id}/variants`);
+      const latestVariants = await requestSameOriginJson<any[]>("GET", `/api/seller/products/${product.id}/variants`);
       setProductVariants(Array.isArray(latestVariants) ? sanitizeLoadedVariants(latestVariants) : []);
       queryClient.invalidateQueries({ queryKey: [`/api/products/${product.id}/variants`] });
       queryClient.invalidateQueries({ queryKey: ["/api/products", product.id] });
       queryClient.invalidateQueries({ queryKey: ["/api/products", "seller", user?.id] });
       queryClient.invalidateQueries({ queryKey: ["/api/products", "seller-dashboard", user?.id] });
+      queryClient.invalidateQueries({ queryKey: ["/api/seller/products"] });
       setShowVariantDialog(false);
       setEditingVariant(null);
       toast({ title: "Success", description: "Variant updated successfully" });
@@ -1296,12 +1301,13 @@ function ProductFormDialog({ product, mode, controlledOpen, onControlledOpenChan
       }
 
       await requestSameOriginJson("DELETE", `/api/products/${product.id}/variants/${variantId}`);
-      const latestVariants = await requestSameOriginJson<any[]>("GET", `/api/products/${product.id}/variants`);
+      const latestVariants = await requestSameOriginJson<any[]>("GET", `/api/seller/products/${product.id}/variants`);
       setProductVariants(Array.isArray(latestVariants) ? sanitizeLoadedVariants(latestVariants) : []);
       queryClient.invalidateQueries({ queryKey: [`/api/products/${product.id}/variants`] });
       queryClient.invalidateQueries({ queryKey: ["/api/products", product.id] });
       queryClient.invalidateQueries({ queryKey: ["/api/products", "seller", user?.id] });
       queryClient.invalidateQueries({ queryKey: ["/api/products", "seller-dashboard", user?.id] });
+      queryClient.invalidateQueries({ queryKey: ["/api/seller/products"] });
       toast({ title: "Success", description: "Variant deleted successfully" });
     } catch (error: any) {
       toast({ title: "Error", description: error.message || "Failed to delete variant", variant: "destructive" });
@@ -1322,12 +1328,13 @@ function ProductFormDialog({ product, mode, controlledOpen, onControlledOpenChan
         await requestSameOriginJson("DELETE", `/api/products/${product.id}/variants/${variant.id}`);
       }
 
-      const latestVariants = await requestSameOriginJson<any[]>("GET", `/api/products/${product.id}/variants`);
+      const latestVariants = await requestSameOriginJson<any[]>("GET", `/api/seller/products/${product.id}/variants`);
       setProductVariants(Array.isArray(latestVariants) ? sanitizeLoadedVariants(latestVariants) : []);
       queryClient.invalidateQueries({ queryKey: [`/api/products/${product.id}/variants`] });
       queryClient.invalidateQueries({ queryKey: ["/api/products", product.id] });
       queryClient.invalidateQueries({ queryKey: ["/api/products", "seller", user?.id] });
       queryClient.invalidateQueries({ queryKey: ["/api/products", "seller-dashboard", user?.id] });
+      queryClient.invalidateQueries({ queryKey: ["/api/seller/products"] });
       toast({
         title: "Success",
         description: "Variant deleted successfully",
@@ -2943,6 +2950,7 @@ function DeleteProductDialog({ product, controlledOpen, onControlledOpenChange, 
         variant: payload?.imageCleanupWarning ? "destructive" : "default",
       });
       queryClient.invalidateQueries({ queryKey: ["/api/products"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/seller/products"] });
       queryClient.invalidateQueries({ queryKey: ["/api/homepage/featured-products"] });
       queryClient.invalidateQueries({ queryKey: ["/api/homepage/new-arrivals"] });
       setOpen(false);
@@ -3413,10 +3421,10 @@ export default function SellerProducts() {
   }, [isAuthenticated, authLoading, user, navigate]);
 
   const { data: products = [], isLoading, isError, error, refetch } = useQuery<Product[]>({
-    queryKey: ["/api/products", "seller", user?.id],
+    queryKey: ["/api/seller/products", user?.id],
     queryFn: async () => {
       if (!user?.id) return [];
-      const data = await fetchApiJson<Product[]>(`/api/products?sellerId=${encodeURIComponent(user.id)}`);
+      const data = await fetchApiJson<Product[]>("/api/seller/products");
       return Array.isArray(data) ? data : [];
     },
     enabled: isAuthenticated && user?.role === "seller",
@@ -3429,6 +3437,7 @@ export default function SellerProducts() {
     onSuccess: (_data, product) => {
       toast({ title: product.isActive ? "Product hidden from your shop" : "Product shown in your shop" });
       queryClient.invalidateQueries({ queryKey: ["/api/products"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/seller/products"] });
     },
     onError: (error: any) => {
       toast({
@@ -3602,8 +3611,13 @@ export default function SellerProducts() {
             <PrimaryButton outline onClick={() => refetch()}>Try again</PrimaryButton>
           </div>
         ) : isLoading ? <Spinner /> : shown.length === 0 ? (
-          <EmptyState icon={Package} title={debouncedSearchQuery ? "No products match your search" : live.length === 0 ? "No products yet" : "Nothing here"}
-            text={live.length === 0 ? "Tap + to add your first product." : undefined} />
+          <EmptyState
+            icon={Package}
+            title={debouncedSearchQuery ? "No products match your search" : phoneFilter === "hidden" ? "No hidden products yet" : live.length === 0 ? "No products yet" : "Nothing here"}
+            text={phoneFilter === "hidden"
+              ? "Products you hide stay in your catalog and appear here. Use Show in shop to make one visible again."
+              : live.length === 0 ? "Tap + to add your first product." : undefined}
+          />
         ) : (
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "16px 12px", padding: "16px 20px 0" }}>
             {shown.map((x) => {

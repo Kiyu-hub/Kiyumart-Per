@@ -354,7 +354,7 @@ export default function PaystackReconciliationPanel({
                       </div>
                       <span className="text-xs text-muted-foreground">
                         {account.active === null ? "Status unavailable" : account.active ? "Active" : "Inactive"} · {account.verified ? "verified" : "unverified"}
-                        {account.percentageCharge === null ? "" : ` · ${account.percentageCharge}% Paystack charge`}
+                        {account.percentageCharge === null ? "" : ` · ${account.percentageCharge}% fallback commission`}
                       </span>
                     </div>
                   ))}

@@ -10,7 +10,9 @@ type Health = {
   subaccountsOnPaystack: number | null;
   commissionRatePercent: number;
   sellersWithMomo?: number;
+  sellersConfiguredForSplit?: number;
   sellersReadyForSplit?: number;
+  subaccountCheckAvailable?: boolean;
   problems: string[];
   lastPaystackRefusal?: { at: string; message: string; title: string };
   keySource?: { secret: "settings" | "env" | "missing"; public: "settings" | "env" | "missing" };
@@ -54,7 +56,7 @@ export default function PaystackHealthCard() {
         <>
           {data.problems.length === 0 ? (
             <div className="flex items-center gap-2 text-sm text-[#00796B] font-medium mb-2">
-              <CheckCircle2 className="h-4 w-4" /> Payments and seller splits are ready.
+              <CheckCircle2 className="h-4 w-4" /> Paystack connection checks passed. No transaction was initiated.
             </div>
           ) : (
             <div className="space-y-1 mb-2">
@@ -65,19 +67,30 @@ export default function PaystackHealthCard() {
               ))}
             </div>
           )}
-          <Row label="Paystack accepts the keys" value={data.keysAccepted ? "Yes" : "No"} ok={data.keysAccepted} />
+          <Row label="Paystack accepts the secret key" value={data.keysAccepted ? "Yes" : "No"} ok={data.keysAccepted} />
           <Row label="Mode" value={data.keyMode === "live" ? "Live (real money)" : data.keyMode === "test" ? "Test (no real money)" : "Not set"} ok={data.keyMode === "live"} />
           <Row
             label="Keys in use"
             value={`Secret ${data.secretKeyEnding ?? "—"} · Public ${data.publicKeyEnding ?? "—"} (${data.keySource?.secret === "env" ? "server environment" : data.keySource?.secret === "settings" ? "Settings" : "none"})`}
           />
           <Row label="Account currency" value={data.currencies.join(", ") || "—"} ok={data.currencies.includes("GHS")} />
-          <Row label="Commission" value={`${data.commissionRatePercent}%`} />
+          <Row label="Default platform commission" value={`${data.commissionRatePercent}%`} />
           <Row
-            label="Sellers paid by split"
-            value={`${data.sellersReadyForSplit ?? 0} of ${data.sellersWithMomo ?? 0} with Mobile Money`}
-            ok={(data.sellersWithMomo ?? 0) === 0 ? undefined : data.sellersReadyForSplit === data.sellersWithMomo}
+            label="Active, verified GHS seller subaccounts"
+            value={
+              !data.subaccountCheckAvailable
+                ? "Not verified"
+                : `${data.sellersReadyForSplit ?? 0} of ${data.sellersConfiguredForSplit ?? 0} configured`
+            }
+            ok={
+              !data.subaccountCheckAvailable || (data.sellersConfiguredForSplit ?? 0) === 0
+                ? undefined
+                : data.sellersReadyForSplit === data.sellersConfiguredForSplit
+            }
           />
+          <p className="mt-2 text-xs text-muted-foreground">
+            Checkout sends per-order flat shares. Subaccount percentage settings are a fallback, not the live order split rule.
+          </p>
           {data.lastPaystackRefusal ? (
             <p className="text-xs text-muted-foreground mt-2">
               Last Paystack refusal ({new Date(data.lastPaystackRefusal.at).toLocaleString()}): {data.lastPaystackRefusal.message}

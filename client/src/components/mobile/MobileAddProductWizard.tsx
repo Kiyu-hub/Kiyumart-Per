@@ -301,7 +301,7 @@ export default function MobileAddProductWizard({ open, onClose, store, userId, e
       }
     }
     let cancelled = false;
-    void fetch(`/api/products/${encodeURIComponent(ep.id)}/variants`, { credentials: "include" })
+    void fetch(`/api/seller/products/${encodeURIComponent(ep.id)}/variants`, { credentials: "include" })
       .then((r) => (r.ok ? r.json() : []))
       .catch(() => [])
       .then((list: any[]) => {
