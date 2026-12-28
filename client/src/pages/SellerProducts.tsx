@@ -3432,10 +3432,15 @@ export default function SellerProducts() {
     retryDelay: 1000,
   });
   const visibilityMutation = useMutation({
-    mutationFn: async (product: Product) =>
-      apiRequest("PATCH", `/api/products/${product.id}/status`, { isActive: !product.isActive }),
-    onSuccess: (_data, product) => {
+    mutationFn: async (product: Product) => {
+      const response = await apiRequest("PATCH", `/api/products/${product.id}/status`, { isActive: !product.isActive });
+      return await response.json() as Product;
+    },
+    onSuccess: (updatedProduct, product) => {
       toast({ title: product.isActive ? "Product hidden from your shop" : "Product shown in your shop" });
+      queryClient.setQueryData<Product[]>(["/api/seller/products", user?.id], (current) =>
+        current?.map((item) => item.id === updatedProduct.id ? { ...item, ...updatedProduct } : item),
+      );
       queryClient.invalidateQueries({ queryKey: ["/api/products"] });
       queryClient.invalidateQueries({ queryKey: ["/api/seller/products"] });
     },
