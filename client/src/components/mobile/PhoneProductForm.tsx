@@ -9,6 +9,9 @@ import { useQuery } from "@tanstack/react-query";
 import { MobileSellerShell, Pills, PrimaryButton, SectionLabel, Ico, MI, sellerPalette } from "@/components/mobile/MobileSellerShell";
 import { FormRow, PlainInput, TextArea, SmallButton, PhoneSearch, ListRow, Initial, Sheet } from "@/components/mobile/AdminPhone";
 import type { DetectedImageColor } from "@/lib/imageColorDetection";
+import { DetectedColorInventory } from "@/components/DetectedColorInventory";
+import type { DetectedColorGroup } from "@/lib/productColorInventory";
+import type { DynamicField } from "@shared/storeTypes";
 
 async function uploadTo(endpoint: string, file: File): Promise<string> {
   const fd = new FormData();
@@ -20,7 +23,7 @@ async function uploadTo(endpoint: string, file: File): Promise<string> {
   return j.url;
 }
 
-export function PhoneProductForm({ title, form, images, setImages, video, setVideo, sellers, saving, saveLabel, onSubmit, onCancel, showDiscount = true, onBulkImageUpload, uploadingImageStatus, imageColorSuggestions }: {
+export function PhoneProductForm({ title, form, images, setImages, video, setVideo, sellers, saving, saveLabel, onSubmit, onCancel, showDiscount = true, onBulkImageUpload, uploadingImageStatus, imageColorSuggestions, imageColorNames, colorStockByName, onImageColorChange, onColorStockChange, colorGroups, totalColorStock, storeSpecificFields = [] }: {
   title: string;
   form: any;
   images: string[];
@@ -37,6 +40,13 @@ export function PhoneProductForm({ title, form, images, setImages, video, setVid
   onBulkImageUpload?: (files: File[]) => Promise<void>;
   uploadingImageStatus?: string;
   imageColorSuggestions?: Record<string, DetectedImageColor | null>;
+  imageColorNames: Record<string, string>;
+  colorStockByName: Record<string, string>;
+  onImageColorChange: (image: string, value: string) => void;
+  onColorStockChange: (colorKey: string, value: string) => void;
+  colorGroups: DetectedColorGroup[];
+  totalColorStock: number;
+  storeSpecificFields?: DynamicField[];
 }) {
   const p = sellerPalette();
   const w = form.watch;
@@ -106,7 +116,17 @@ export function PhoneProductForm({ title, form, images, setImages, video, setVid
         )}
       </div>
       <div style={{ padding: "6px 24px 0", fontSize: 12.5, color: images.length < 3 ? "#B25E00" : p.faint }}>{images.length < 3 ? `Add ${3 - images.length} more photo${3 - images.length === 1 ? "" : "s"}. Three are needed.` : images.length < 8 ? "Enough photos. You can add more if you like." : "That's the most photos (8)."}</div>
-      {onBulkImageUpload && <div style={{ padding: "6px 24px 0", fontSize: 12, color: p.faint }}>Select multiple photos at once. Color suggestions are approximate; stock remains at product level.{uploadingImageStatus ? ` ${uploadingImageStatus}` : ""}</div>}
+      {onBulkImageUpload && <div style={{ padding: "6px 24px 0", fontSize: 12, color: p.faint }}>Select multiple photos at once. Color suggestions are approximate; review the colors and set stock per color.{uploadingImageStatus ? ` ${uploadingImageStatus}` : ""}</div>}
+      <div style={{ padding: "16px 24px 0" }}>
+        <DetectedColorInventory
+          images={images}
+          suggestions={imageColorSuggestions || {}}
+          colorNames={imageColorNames}
+          stockByColor={colorStockByName}
+          onColorChange={onImageColorChange}
+          onStockChange={onColorStockChange}
+        />
+      </div>
       <div style={{ padding: "18px 24px 0" }}>
         <ProductVideoField value={video} onChange={setVideo} testId="m-product-video" />
       </div>
@@ -118,6 +138,58 @@ export function PhoneProductForm({ title, form, images, setImages, video, setVid
           <ListRow last title={seller ? seller.storeName || seller.name || "Seller" : "Choose the seller"} sub={seller?.email} onClick={() => setPickSeller(true)} right={<span style={{ color: p.faint }}>›</span>} />
         </div>
       </>)}
+      {storeSpecificFields.length > 0 && (
+        <>
+          <SectionLabel>Product details</SectionLabel>
+          {storeSpecificFields.map((field) => {
+            const dynamicFields = w("dynamicFields") || {};
+            const values = dynamicFields.storeSpecific || {};
+            const update = (value: any) => setV("dynamicFields", {
+              ...dynamicFields,
+              storeSpecific: { ...values, [field.name]: value },
+            });
+            const value = values[field.name] ?? (field.type === "multiselect" ? [] : "");
+            const fieldError = (errors as any)?.dynamicFields?.storeSpecific?.[field.name]?.message as string | undefined;
+            if (field.type === "select" && field.options) {
+              return (
+                <FormRow key={field.name} label={`${field.label}${field.required ? " *" : ""}`} error={fieldError}>
+                  <select value={value} onChange={(event) => update(event.target.value)} className="h-12 w-full rounded-xl border border-border bg-background px-3 text-[15px] text-foreground">
+                    <option value="">Select</option>
+                    {field.options.map((option) => <option key={option} value={option}>{option}</option>)}
+                  </select>
+                </FormRow>
+              );
+            }
+            if (field.type === "multiselect" && field.options) {
+              const selected: string[] = Array.isArray(value) ? value : [];
+              return (
+                <FormRow key={field.name} label={`${field.label}${field.required ? " *" : ""}`} error={fieldError}>
+                  <div className="flex flex-wrap gap-2">
+                    {field.options.map((option) => {
+                      const active = selected.includes(option);
+                      return (
+                        <button key={option} type="button" aria-pressed={active}
+                          onClick={() => update(active ? selected.filter((item) => item !== option) : [...selected, option])}
+                          className={`rounded-full border px-3 py-2 text-sm ${active ? "border-primary bg-primary text-primary-foreground" : "border-border bg-background text-foreground"}`}>
+                          {option}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </FormRow>
+              );
+            }
+            if (field.type === "textarea") {
+              return <FormRow key={field.name} label={`${field.label}${field.required ? " *" : ""}`} error={fieldError}><TextArea value={String(value)} onChange={update} rows={3} /></FormRow>;
+            }
+            return (
+              <FormRow key={field.name} label={`${field.label}${field.required ? " *" : ""}`} error={fieldError}>
+                <PlainInput type={field.type === "number" || field.type === "date" ? field.type : "text"} value={String(value)} onChange={update} placeholder={field.placeholder} />
+              </FormRow>
+            );
+          })}
+        </>
+      )}
       <FormRow label="Product name" error={err("name")}><PlainInput value={w("name") || ""} onChange={(v) => setV("name", v)} testId="m-product-name" /></FormRow>
       <FormRow label="Description" error={err("description")}><TextArea value={w("description") || ""} onChange={(v) => setV("description", v)} rows={4} /></FormRow>
       {categories.length > 0 && (<>
@@ -132,7 +204,9 @@ export function PhoneProductForm({ title, form, images, setImages, video, setVid
         </FormRow>
       )}
       <FormRow label="Was price / seller cost (GH₵)" hint="Shown to buyers crossed out when higher than the sale price."><PlainInput type="text" value={w("costPrice") || ""} onChange={(v) => setV("costPrice", v.replace(/[^\d.]/g, ""))} placeholder="0.00" /></FormRow>
-      <FormRow label="In stock" error={err("stock")}><PlainInput type="tel" value={String(w("stock") ?? 0)} onChange={(v) => setV("stock", Number(v.replace(/\D/g, "")) || 0)} /></FormRow>
+      {colorGroups.length > 0
+        ? <FormRow label="Total stock across colors"><div className="flex h-12 items-center rounded-xl border border-border px-3 text-[15px]">{totalColorStock}</div></FormRow>
+        : <FormRow label="In stock" error={err("stock")}><PlainInput type="tel" value={String(w("stock") ?? 0)} onChange={(v) => setV("stock", Number(v.replace(/\D/g, "")) || 0)} /></FormRow>}
       {"deliveryDuration" in (form.getValues() || {}) && (
         <FormRow label="Delivery duration *" hint="Enter the exact duration shown to buyers." error={err("deliveryDuration")}><PlainInput value={w("deliveryDuration") || ""} onChange={(v) => setV("deliveryDuration", v)} /></FormRow>
       )}

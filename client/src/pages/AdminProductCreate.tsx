@@ -2,13 +2,16 @@ import { firstFormError } from "@/lib/formErrors";
 import { useState, useEffect } from "react";
 import { useMobileDevice } from "@/hooks/useMobileDevice";
 import { PhoneProductForm } from "@/components/mobile/PhoneProductForm";
+import { DetectedColorInventory } from "@/components/DetectedColorInventory";
 import { detectDominantImageColor, type DetectedImageColor } from "@/lib/imageColorDetection";
+import { getDetectedColorGroups } from "@/lib/productColorInventory";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import { z } from "zod";
 import { insertProductSchema } from "@shared/schema";
+import { buildStoreTypeProductDefaults, getStoreTypeProductFields, getStoreTypeProductSchema, STORE_TYPES, type StoreType } from "@shared/storeTypes";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useAuth } from "@/lib/auth";
 import { useToast } from "@/hooks/use-toast";
@@ -33,6 +36,7 @@ const productFormSchema = insertProductSchema.extend({
   stock: z.number().min(0, "Stock must be 0 or greater"),
   images: z.array(z.string().min(1)).min(3, "Add at least 3 product photos").max(8, "Maximum 8 photos"),
   video: z.string().url("Enter a valid video link").optional().or(z.literal("")),
+  dynamicFields: z.record(z.any()).optional(),
   deliveryDuration: z.string().trim().min(1, "Delivery duration is required"),
   // When an admin creates on behalf of a seller, they must pick a seller
   sellerId: z.string().optional(),
@@ -46,6 +50,8 @@ export default function AdminProductCreate() {
   const { toast } = useToast();
   const [imageUrls, setImageUrls] = useState<string[]>([]);
   const [imageColors, setImageColors] = useState<Record<string, DetectedImageColor | null>>({});
+  const [imageColorNames, setImageColorNames] = useState<Record<string, string>>({});
+  const [colorStockByName, setColorStockByName] = useState<Record<string, string>>({});
   const [uploadingImages, setUploadingImages] = useState(false);
   const [imageUploadStatus, setImageUploadStatus] = useState("");
   const [videoUrl, setVideoUrl] = useState("");
@@ -90,8 +96,42 @@ export default function AdminProductCreate() {
       images: [],
       video: "",
       deliveryDuration: "",
+      dynamicFields: { storeSpecific: {} },
     },
   });
+  const selectedSellerId = form.watch("sellerId");
+  const { data: sellerStore, isLoading: isLoadingSellerStore, error: sellerStoreError } = useQuery<{ storeType?: string | null }>({
+    queryKey: ["/api/stores/by-seller", selectedSellerId],
+    queryFn: async () => {
+      const response = await fetch(`/api/stores/by-seller/${encodeURIComponent(selectedSellerId || "")}`, { credentials: "include" });
+      if (!response.ok) throw new Error("Could not load this seller's store details.");
+      return response.json();
+    },
+    enabled: Boolean(selectedSellerId),
+    retry: false,
+  });
+  const selectedStoreType = STORE_TYPES.includes(sellerStore?.storeType as StoreType)
+    ? sellerStore?.storeType as StoreType
+    : undefined;
+  const storeSpecificFields = selectedStoreType ? getStoreTypeProductFields(selectedStoreType) : [];
+  const colorGroups = getDetectedColorGroups(imageUrls, imageColors, imageColorNames);
+  const totalColorStock = colorGroups.reduce((total, group) => {
+    const quantity = Number(colorStockByName[group.key]);
+    return total + (Number.isSafeInteger(quantity) && quantity > 0 ? quantity : 0);
+  }, 0);
+  const setFormValue = form.setValue;
+
+  useEffect(() => {
+    setFormValue("dynamicFields", { storeSpecific: {} }, { shouldDirty: true });
+  }, [selectedSellerId, setFormValue]);
+
+  useEffect(() => {
+    if (!selectedStoreType) return;
+    setFormValue("dynamicFields", {
+      storeType: selectedStoreType,
+      storeSpecific: buildStoreTypeProductDefaults(selectedStoreType),
+    }, { shouldDirty: true });
+  }, [selectedStoreType, setFormValue]);
 
   // Photos and video live outside the form fields; keep the form's copy in step
   // so its checks (3 photos, optional video) see them. Without this the form could never be sent.
@@ -102,8 +142,13 @@ export default function AdminProductCreate() {
 
   const createProductMutation = useMutation({
     mutationFn: async (data: ProductFormData) => {
+      const normalizedColorGroups = colorGroups.map((group) => ({
+        ...group,
+        stock: Number(colorStockByName[group.key] || 0),
+      }));
       const payload: any = {
         ...data,
+        stock: colorGroups.length > 0 ? totalColorStock : data.stock,
         images: imageUrls,
         video: videoUrl,
       };
@@ -111,17 +156,31 @@ export default function AdminProductCreate() {
       // Admin creates on behalf of seller via admin endpoint
       if (user?.role === 'admin' || user?.role === 'super_admin') {
         if (!payload.sellerId) throw new Error('Please select a seller');
-        return apiRequest("POST", "/api/admin/products", payload);
+        const response = await apiRequest("POST", "/api/admin/products", payload);
+        const product = await response.json();
+        const variantErrors: string[] = [];
+        for (const group of normalizedColorGroups) {
+          try {
+            await apiRequest("POST", `/api/products/${encodeURIComponent(product.id)}/variants`, {
+              color: group.name,
+              images: group.images,
+              stock: group.stock,
+            });
+          } catch (error: any) {
+            variantErrors.push(`${group.name}: ${error?.message || "could not save color stock"}`);
+          }
+        }
+        return { product, variantErrors };
       }
 
       // Seller creates their own product
-      return apiRequest("POST", "/api/products", payload);
+      const response = await apiRequest("POST", "/api/products", payload);
+      return { product: await response.json(), variantErrors: [] as string[] };
     },
-    onSuccess: () => {
-      toast({
-        title: "Success",
-        description: "Product created successfully",
-      });
+    onSuccess: ({ variantErrors }) => {
+      toast(variantErrors.length > 0
+        ? { title: "Product created with inventory issue", description: `Some color stock could not be saved: ${variantErrors.join("; ")}. Edit the product to correct its variants.`, variant: "destructive" }
+        : { title: "Success", description: "Product created successfully" });
       queryClient.invalidateQueries({ queryKey: ["/api/admin/products"] });
       queryClient.invalidateQueries({ queryKey: ["/api/products"] });
       queryClient.invalidateQueries({ queryKey: ["/api/homepage/featured-products"] });
@@ -219,6 +278,10 @@ export default function AdminProductCreate() {
       toast({ title: "Please wait", description: "Image uploads must finish before saving.", variant: "destructive" });
       return;
     }
+    if (!selectedSellerId) {
+      toast({ title: "Select a seller", description: "Choose the seller this product belongs to before saving.", variant: "destructive" });
+      return;
+    }
     if (imageUrls.length < 3) {
       toast({
         title: "Error",
@@ -227,9 +290,42 @@ export default function AdminProductCreate() {
       });
       return;
     }
+    if ((user?.role === "admin" || user?.role === "super_admin") && selectedSellerId) {
+      if (isLoadingSellerStore) {
+        toast({ title: "Please wait", description: "Loading the seller's store details.", variant: "destructive" });
+        return;
+      }
+      if (sellerStoreError) {
+        toast({ title: "Can't load seller details", description: "Reload the seller's store information and try again.", variant: "destructive" });
+        return;
+      }
+      if (selectedStoreType) {
+        const storeSpecific = buildStoreTypeProductDefaults(selectedStoreType, data.dynamicFields?.storeSpecific);
+        const validation = getStoreTypeProductSchema(selectedStoreType).safeParse(storeSpecific);
+        if (!validation.success) {
+          const firstIssue = validation.error.issues[0];
+          const fieldLabel = storeSpecificFields.find((field) => field.name === firstIssue?.path[0])?.label;
+          toast({
+            title: "Complete the product details",
+            description: `${fieldLabel || String(firstIssue?.path[0] || "Required field")}: ${firstIssue?.message || "is required."}`,
+            variant: "destructive",
+          });
+          return;
+        }
+        data.dynamicFields = { ...(data.dynamicFields || {}), storeType: selectedStoreType, storeSpecific };
+      }
+    }
+    if (colorGroups.some((group) => {
+      const value = colorStockByName[group.key];
+      return value === undefined || value.trim() === "" || !/^\d+$/.test(value) || !Number.isSafeInteger(Number(value));
+    })) {
+      toast({ title: "Add stock for every color", description: "Enter a whole number of 0 or more for each color, including zero when unavailable.", variant: "destructive" });
+      return;
+    }
 
     createProductMutation.mutate({
       ...data,
+      stock: colorGroups.length > 0 ? totalColorStock : data.stock,
       images: imageUrls,
       video: videoUrl,
     });
@@ -243,6 +339,7 @@ export default function AdminProductCreate() {
     const removedUrl = imageUrls[index];
     setImageUrls(imageUrls.filter((_, i) => i !== index));
     if (removedUrl) {
+      setImageColorNames((current) => { const next = { ...current }; delete next[removedUrl]; return next; });
       setImageColors((current) => {
         const next = { ...current };
         delete next[removedUrl];
@@ -280,6 +377,13 @@ export default function AdminProductCreate() {
         onBulkImageUpload={uploadProductImages}
         uploadingImageStatus={imageUploadStatus}
         imageColorSuggestions={imageColors}
+        imageColorNames={imageColorNames}
+        colorStockByName={colorStockByName}
+        onImageColorChange={(image, value) => setImageColorNames((current) => ({ ...current, [image]: value }))}
+        onColorStockChange={(colorKey, value) => setColorStockByName((current) => ({ ...current, [colorKey]: value }))}
+        colorGroups={colorGroups}
+        totalColorStock={totalColorStock}
+        storeSpecificFields={storeSpecificFields}
         onSubmit={form.handleSubmit(onSubmit, (errors) => toast({ title: "Can't save yet", description: firstFormError(errors), variant: "destructive" }))} onCancel={() => navigate("/admin/products")} />
     );
   }
@@ -349,6 +453,72 @@ export default function AdminProductCreate() {
                   error={form.formState.errors.categoryId?.message}
                   testId="select-category"
                 />
+                <div>
+                  <Label htmlFor="sellerId">Seller</Label>
+                  <select id="sellerId" {...form.register("sellerId")} className="w-full mt-1 p-2 border rounded" data-testid="select-seller">
+                    <option value="">Select seller</option>
+                    {sellers && sellers.map((seller: any) => (
+                      <option key={seller.id} value={seller.id}>{seller.name || seller.email}</option>
+                    ))}
+                  </select>
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle>Seller product details</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                {!selectedSellerId ? (
+                  <p className="text-sm text-muted-foreground">Select a seller to load the required details for their store.</p>
+                ) : isLoadingSellerStore ? (
+                  <p className="text-sm text-muted-foreground">Loading seller store details…</p>
+                ) : sellerStoreError ? (
+                  <p className="text-sm text-destructive">Could not load this seller's store details. Try selecting the seller again.</p>
+                ) : storeSpecificFields.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">No additional store-specific details are required.</p>
+                ) : (
+                  storeSpecificFields.map((field) => {
+                    const dynamicFields = form.watch("dynamicFields") || {};
+                    const values = dynamicFields.storeSpecific || {};
+                    const value = values[field.name] ?? (field.type === "multiselect" ? [] : "");
+                    const update = (nextValue: any) => form.setValue("dynamicFields", {
+                      ...dynamicFields,
+                      storeType: selectedStoreType,
+                      storeSpecific: { ...values, [field.name]: nextValue },
+                    }, { shouldDirty: true });
+                    return (
+                      <div key={field.name} className="space-y-2">
+                        <Label htmlFor={`store-field-${field.name}`}>{field.label}{field.required ? " *" : ""}</Label>
+                        {field.type === "select" ? (
+                          <select id={`store-field-${field.name}`} value={value} onChange={(event) => update(event.target.value)} className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm">
+                            <option value="">Select</option>
+                            {(field.options || []).map((option) => <option key={option} value={option}>{option}</option>)}
+                          </select>
+                        ) : field.type === "multiselect" ? (
+                          <div className="flex flex-wrap gap-2">
+                            {(field.options || []).map((option) => {
+                              const selected: string[] = Array.isArray(value) ? value : [];
+                              const active = selected.includes(option);
+                              return (
+                                <Button key={option} type="button" size="sm" variant={active ? "default" : "outline"}
+                                  onClick={() => update(active ? selected.filter((item) => item !== option) : [...selected, option])}>
+                                  {option}
+                                </Button>
+                              );
+                            })}
+                          </div>
+                        ) : field.type === "textarea" ? (
+                          <Textarea id={`store-field-${field.name}`} value={value} placeholder={field.placeholder} onChange={(event) => update(event.target.value)} rows={3} />
+                        ) : (
+                          <Input id={`store-field-${field.name}`} type={field.type === "date" || field.type === "number" ? field.type : "text"} value={value} placeholder={field.placeholder} onChange={(event) => update(event.target.value)} />
+                        )}
+                        {field.description && <p className="text-xs text-muted-foreground">{field.description}</p>}
+                      </div>
+                    );
+                  })
+                )}
               </CardContent>
             </Card>
 
@@ -375,22 +545,6 @@ export default function AdminProductCreate() {
                     )}
                   </div>
 
-                  {/* Admin only: pick seller to create on behalf */}
-                  {(user?.role === 'admin' || user?.role === 'super_admin') && (
-                    <div>
-                      <Label htmlFor="sellerId">Seller</Label>
-                      <select id="sellerId" {...form.register('sellerId')} className="w-full mt-1 p-2 border rounded" data-testid="select-seller">
-                        <option value="">Select seller</option>
-                        {sellers && sellers.map((s: any) => (
-                          <option key={s.id} value={s.id}>{s.name || s.email}</option>
-                        ))}
-                      </select>
-                      {form.formState.errors.sellerId && (
-                        <p className="text-sm text-destructive mt-1">{form.formState.errors.sellerId.message}</p>
-                      )}
-                    </div>
-                  )}
-
                   <div>
                     <Label htmlFor="costPrice">Was Price / Seller Cost (GHS)</Label>
                     <Input
@@ -405,7 +559,11 @@ export default function AdminProductCreate() {
                   </div>
                 </div>
 
-                <div>
+                {colorGroups.length > 0 ? (
+                  <div className="rounded-md border bg-muted/30 p-3 text-sm">
+                    Total stock across selected colors: <strong>{totalColorStock}</strong>
+                  </div>
+                ) : <div>
                   <Label htmlFor="stock">
                     Stock Quantity <span className="text-destructive">*</span>
                   </Label>
@@ -419,7 +577,7 @@ export default function AdminProductCreate() {
                   {form.formState.errors.stock && (
                     <p className="text-sm text-destructive mt-1">{form.formState.errors.stock.message}</p>
                   )}
-                </div>
+                </div>}
 
                 <div>
                   <Label htmlFor="deliveryDuration">Delivery Duration <span className="text-destructive">*</span></Label>
@@ -476,7 +634,7 @@ export default function AdminProductCreate() {
                       event.target.value = "";
                     }}
                   />
-                  <span className="text-sm text-muted-foreground">Color is detected locally for each bulk-uploaded photo. Suggestions only; stock stays at product level.</span>
+                  <span className="text-sm text-muted-foreground">Review the locally detected color for each photo and set stock per color below.</span>
                 </div>
 
                 {imageUrls.length > 0 && (
@@ -516,6 +674,14 @@ export default function AdminProductCreate() {
                 {imageUrls.length === 0 && (
                   <p className="text-sm text-destructive">Add at least 3 photos</p>
                 )}
+                <DetectedColorInventory
+                  images={imageUrls}
+                  suggestions={imageColors}
+                  colorNames={imageColorNames}
+                  stockByColor={colorStockByName}
+                  onColorChange={(image, value) => setImageColorNames((current) => ({ ...current, [image]: value }))}
+                  onStockChange={(colorKey, value) => setColorStockByName((current) => ({ ...current, [colorKey]: value }))}
+                />
               </CardContent>
             </Card>
 
