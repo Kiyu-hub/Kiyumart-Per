@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useMobileDevice } from "@/hooks/useMobileDevice";
 import { MobileSellerShell, Pills, Spinner, EmptyState, StatusBadge, SectionLabel, MI } from "@/components/mobile/MobileSellerShell";
-import { ListRow, StatRow, PhoneSearch, Thumb, Initial, SmallButton, Muted, ghs, shortDate } from "@/components/mobile/AdminPhone";
+import { ListRow, PhoneSearch, Thumb, Initial, SmallButton, Muted, ghs, shortDate } from "@/components/mobile/AdminPhone";
 import { useQuery } from "@tanstack/react-query";
 import DashboardLayout from "@/components/DashboardLayout";
 import UserAvatar from "@/components/UserAvatar";
@@ -74,6 +74,7 @@ interface Payout {
     settlementMode?: string;
     transferReference?: string;
     transferCode?: string;
+    recipientCode?: string;
     transferStatus?: string;
     setupRequired?: boolean;
     needsAudit?: boolean;
@@ -144,6 +145,19 @@ const statusTone: Record<Payout["status"] | "audit_required", string> = {
   failed: "text-red-700 dark:text-red-300",
   audit_required: "text-red-700 dark:text-red-300",
 };
+
+function PayoutStatRow({ items }: { items: { value: string | number; label: string }[] }) {
+  return (
+    <div style={{ display: "grid", gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))`, gap: 8, padding: "6px 24px 0" }}>
+      {items.map((item) => (
+        <div key={item.label} style={{ minWidth: 0, padding: 12, border: "1px solid #E5E7EB", borderRadius: 14 }}>
+          <div style={{ overflowWrap: "anywhere", fontSize: 14, lineHeight: 1.35, fontWeight: 700 }}>{item.value}</div>
+          <div style={{ marginTop: 3, fontSize: 12, color: "#6B7280" }}>{item.label}</div>
+        </div>
+      ))}
+    </div>
+  );
+}
 
 export default function AdminSellersPayouts() {
   const { user } = useAuth();
@@ -669,9 +683,18 @@ export default function AdminSellersPayouts() {
     if (selectedSeller) {
       return (
         <MobileSellerShell title={selectedSeller.name} testId="m-admin-seller-payout">
-          <StatRow items={[{ value: ghs(selectedSeller.pendingAmount), label: "Pending" }, { value: ghs(selectedSeller.totalPaid), label: "Paid" }, { value: selectedSeller.payoutCount, label: "Payouts" }]} />
+          <PayoutStatRow items={[{ value: ghs(selectedSeller.pendingAmount), label: "Pending" }, { value: ghs(selectedSeller.totalPaid), label: "Paid" }, { value: selectedSeller.payoutCount, label: "Payouts" }]} />
           <Muted>{methodOf(selectedSeller)}{selectedSeller.lastPayoutAt ? ` · last paid ${shortDate(selectedSeller.lastPayoutAt)}` : ""}</Muted>
-          <PaystackReconciliationPanel sellerId={selectedSeller.id} />
+          <PaystackReconciliationPanel
+            sellerId={selectedSeller.id}
+            payoutReferences={sellerPayoutRows.flatMap((payout) => [
+              payout.reference,
+              payout.bankDetails?.transferReference,
+              payout.bankDetails?.transferCode,
+              payout.bankDetails?.recipientCode,
+            ].filter((reference): reference is string => Boolean(reference)))}
+            transactionReferences={payoutLedger.map((row) => row.paymentReference).filter((reference): reference is string => Boolean(reference))}
+          />
           <div style={{ padding: "12px 24px 0" }}>
             <SmallButton onClick={() => void triggerEligiblePayouts()} disabled={triggeringPayouts}>
               {triggeringPayouts ? "Queueing…" : "Trigger eligible payouts"}
@@ -748,7 +771,7 @@ export default function AdminSellersPayouts() {
     }
     return (
       <MobileSellerShell title="Seller Payouts" testId="m-admin-payouts">
-        <StatRow items={[{ value: ghs(stats.totalPending).replace(/\.00$/, ""), label: "Pending" }, { value: ghs(stats.totalPaid).replace(/\.00$/, ""), label: "Paid" }, { value: stats.awaitingSetupCount, label: "Need setup" }]} />
+        <PayoutStatRow items={[{ value: ghs(stats.totalPending).replace(/\.00$/, ""), label: "Pending" }, { value: ghs(stats.totalPaid).replace(/\.00$/, ""), label: "Paid" }, { value: stats.awaitingSetupCount, label: "Need setup" }]} />
         <PaystackReconciliationPanel />
         {(sellersError || pendingPayoutsError) && (
           <div style={{ padding: "12px 24px 0" }}>
@@ -874,7 +897,16 @@ export default function AdminSellersPayouts() {
                 )}
             </CardContent>
           </Card>
-          <PaystackReconciliationPanel sellerId={selectedSeller.id} />
+          <PaystackReconciliationPanel
+            sellerId={selectedSeller.id}
+            payoutReferences={sellerPayoutRows.flatMap((payout) => [
+              payout.reference,
+              payout.bankDetails?.transferReference,
+              payout.bankDetails?.transferCode,
+              payout.bankDetails?.recipientCode,
+            ].filter((reference): reference is string => Boolean(reference)))}
+            transactionReferences={payoutLedger.map((row) => row.paymentReference).filter((reference): reference is string => Boolean(reference))}
+          />
 
           <Card>
             <CardHeader>

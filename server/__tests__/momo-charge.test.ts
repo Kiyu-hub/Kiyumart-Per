@@ -22,6 +22,7 @@ const payload = {
 async function main() {
   // split group body + charge body shapes
   const g = splitGroupBody(payload.split, "ref1");
+  assert.equal(g.name, "KiyuMart checkout ref1");
   assert.equal(g.type, "flat"); assert.equal(g.bearer_type, "account"); assert.deepEqual(g.subaccounts, [{ subaccount: "ACCT_a", share: 76440 }]);
   const cb = chargeBody(payload, "ref1", "mtn", "0551234987", "SPL_x");
   assert.deepEqual(cb.mobile_money, { phone: "0551234987", provider: "mtn" }); assert.equal(cb.split_code, "SPL_x"); assert.equal(cb.amount, "252932");

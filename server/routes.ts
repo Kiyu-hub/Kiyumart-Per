@@ -28278,14 +28278,15 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const settings = await storage.getPlatformSettings();
       const pair = resolvePaystackKeyPair(settings as any);
       const keyMode = pair.secretKey.startsWith("sk_live") ? "live" : pair.secretKey.startsWith("sk_test") ? "test" : "missing";
+    const requestedSellerId = String(_req.query.sellerId || "").trim();
       const [sellerUsers, allStores, commissionTotals] = await Promise.all([
         storage.getUsersByRole("seller"),
         storage.getStores({}),
-        db.select({
+      db.select({
           count: sql<number>`count(*)`,
           platformCommissionGhs: sql<number>`coalesce(sum(${commissions.commissionAmount}::numeric), 0)`,
           sellerShareGhs: sql<number>`coalesce(sum(${commissions.sellerAmount}::numeric), 0)`,
-        }).from(commissions),
+      }).from(commissions).where(requestedSellerId ? eq(commissions.sellerId, requestedSellerId) : sql`true`),
       ]);
       const activeStores = allStores.filter((store) => !store.deletedAt);
       const sellersById = new Map(sellerUsers.map((seller) => [seller.id, seller]));
@@ -28317,7 +28318,6 @@ export async function registerRoutes(app: Express): Promise<Server> {
         ? Math.min(requestedHistoryPage, 10000)
         : 1;
       const historyPerPage = 25;
-      const requestedSellerId = String(_req.query.sellerId || "").trim();
       const requestedSellerAccounts = internalAccounts.filter((account) => account.sellerId === requestedSellerId);
 
       const emptyResource = { items: [] as unknown[], total: 0, error: null as string | null };
@@ -28352,8 +28352,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
       };
       const getList = async (endpoint: string) => getPaystackResource(endpoint);
       const getSellerSubaccounts = async () => {
-        if (!requestedSellerId || requestedSellerAccounts.length === 0) {
+        if (!requestedSellerId) {
           return getList("/subaccount?perPage=100&page=1");
+        }
+        if (requestedSellerAccounts.length === 0) {
+          return { status: true, data: [], meta: { total: 0 } };
         }
         const results = await Promise.allSettled(requestedSellerAccounts.map((account) =>
           getPaystackResource(`/subaccount/${encodeURIComponent(account.subaccountCode)}`),
@@ -28461,6 +28464,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           businessName: asText(row.business_name) || "Unnamed seller account",
           percentageCharge: asNumber(row.percentage_charge),
           settlementBank: asText(row.settlement_bank),
+          accountNumberLast4: asText(row.account_number)?.slice(-4) || null,
           currency: asText(row.currency) || "GHS",
           active: typeof row.active === "boolean" ? row.active : null,
           verified: row.is_verified === true,
