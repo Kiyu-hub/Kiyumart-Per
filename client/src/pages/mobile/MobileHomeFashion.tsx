@@ -731,28 +731,6 @@ export function MobileHomeFashion({
         </section>
       )}
 
-      {!loading && generalProducts.length > 0 && (
-        <section className="kmf-fade" data-testid="m-home-all-products">
-          <SectionHeader
-            title={`All products (${generalProducts.length})`}
-            actionLabel="Browse all"
-            onAction={() => navigate('/products')}
-          />
-          <div style={{ padding: '0 16px', display: 'grid', gridTemplateColumns: 'minmax(0,1fr) minmax(0,1fr)', gap: '18px 12px' }}>
-            {generalProducts.map((product) => (
-              <FashionProductCard
-                key={product.id}
-                product={product}
-                storeName={storeNameFor(product)}
-                isWishlisted={isWishlisted(product.id)}
-                onToggleWishlist={onToggleWishlist}
-                onClick={() => openProduct(product.id)}
-              />
-            ))}
-          </div>
-        </section>
-      )}
-
       {/* Sponsored: shops and products promoted on the home page */}
       {sponsoredItems.length > 0 && (
         <section className="kmf-fade" data-testid="m-home-sponsored">
@@ -803,6 +781,28 @@ export function MobileHomeFashion({
                     />
                   </div>
                 ))}
+          </div>
+        </section>
+      )}
+
+      {!loading && generalProducts.length > 0 && (
+        <section className="kmf-fade" data-testid="m-home-all-products">
+          <SectionHeader
+            title={`All products (${generalProducts.length})`}
+            actionLabel="Browse all"
+            onAction={() => navigate('/products')}
+          />
+          <div style={{ padding: '0 16px', display: 'grid', gridTemplateColumns: 'minmax(0,1fr) minmax(0,1fr)', gap: '18px 12px' }}>
+            {generalProducts.map((product) => (
+              <FashionProductCard
+                key={product.id}
+                product={product}
+                storeName={storeNameFor(product)}
+                isWishlisted={isWishlisted(product.id)}
+                onToggleWishlist={onToggleWishlist}
+                onClick={() => openProduct(product.id)}
+              />
+            ))}
           </div>
         </section>
       )}
