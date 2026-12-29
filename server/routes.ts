@@ -28831,6 +28831,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const { payoutType, payoutDetails } = req.body;
       const normalizedPayoutDetails = { ...(payoutDetails || {}) };
       const settings = await storage.getPlatformSettings();
+      const paystackSecretKey = resolvePaystackSecretKey(settings as any);
+      if (!paystackSecretKey) {
+        return res.status(503).json({
+          error: "Paystack is not configured with a matching secret and public key pair.",
+          userMessage: "Payout setup is temporarily unavailable. Please contact support so Paystack can be configured correctly.",
+        });
+      }
 
       // Validate payout details based on type
       // Sellers are paid by Mobile Money only (owner decision, 29 Nov 2026).
@@ -28870,7 +28877,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           commissionRatePercent: commissionRate,
           contactEmail: req.user!.email,
           contactName: seller?.name || req.user!.email,
-          secretKey: resolvePaystackSecretKey(settings as any) || undefined,
+          secretKey: paystackSecretKey,
         });
       } catch (subaccountError: any) {
         return res.status(502).json({

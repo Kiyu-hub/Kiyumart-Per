@@ -111,8 +111,8 @@ export default function SellerMomoGate() {
           Add your Mobile Money number
         </h2>
         <p className="mt-2 text-center text-sm text-muted-foreground">
-          KiyuMart pays your share of every sale straight to this Mobile Money wallet through Paystack. Bank accounts
-          aren't available. You'll reach your dashboard as soon as it's saved.
+          Once Paystack confirms your payout account, your share of each sale is routed to this Mobile Money wallet.
+          Settlement follows Paystack's schedule, usually the next working day. Bank accounts aren't available.
         </p>
 
         <form

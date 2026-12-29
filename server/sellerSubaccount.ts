@@ -52,15 +52,25 @@ export async function upsertMomoSubaccount(params: {
     ...(params.contactEmail ? { primary_contact_email: params.contactEmail } : {}),
     ...(params.contactName ? { primary_contact_name: params.contactName } : {}),
   };
-  if (isPaystackSubaccountCode(existing) && (await subaccountExistsForKey(existing, params.secretKey)) !== false) {
+  const existingStatus = isPaystackSubaccountCode(existing)
+    ? await subaccountExistsForKey(existing, params.secretKey)
+    : false;
+  if (existingStatus !== false) {
     const prev = normalizeMomoDetails(store?.payoutDetails);
     const unchanged = prev && prev.provider === details.provider && prev.mobileNumber === details.mobileNumber;
-    if (!unchanged) await paystackService.updateSubaccount(existing, payload, params.secretKey);
+    if (unchanged && existingStatus === true) return existing;
+    const updated = await paystackService.updateSubaccount(existing, payload, params.secretKey);
+    if (updated?.status !== true || String(updated.data?.subaccount_code || "").trim() !== existing) {
+      throw new Error("Paystack did not confirm the seller payout account. Please try again.");
+    }
+    rememberSubaccount(existing, params.secretKey);
     return existing;
   }
   const created = await paystackService.createSubaccount(payload as any, params.secretKey);
   const code = String(created?.data?.subaccount_code || "").trim();
-  if (!isPaystackSubaccountCode(code)) throw new Error("Paystack did not return a payout account code. Please try again.");
+  if (created?.status !== true || !isPaystackSubaccountCode(code)) {
+    throw new Error(created?.message || "Paystack did not return a confirmed payout account. Please try again.");
+  }
   rememberSubaccount(code, params.secretKey);
   return code;
 }

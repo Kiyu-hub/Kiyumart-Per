@@ -126,27 +126,33 @@ interface PaystackAccountVerificationResponse {
 export class PaystackService {
   /** Updates an existing subaccount (e.g. the seller changed their Mobile Money number). */
   async updateSubaccount(code: string, data: Partial<PaystackSubaccountData>, secret?: string): Promise<PaystackSubaccountResponse> {
+    let responseData: PaystackSubaccountResponse;
     try {
       const response = await axios.put<PaystackSubaccountResponse>(
         `${PAYSTACK_BASE_URL}/subaccount/${encodeURIComponent(code)}`,
         data,
         { headers: buildHeaders(secret), timeout: 20000 }
       );
-      return response.data;
+      responseData = response.data;
     } catch (error: any) {
       const message = error?.response?.data?.message;
       throw new Error(message ? `Paystack: ${message}` : "Could not update the payout account with Paystack. Please try again.");
     }
+    if (responseData?.status !== true || !responseData.data?.subaccount_code) {
+      throw new Error(responseData?.message || "Paystack did not confirm the payout account update.");
+    }
+    return responseData;
   }
 
   async createSubaccount(data: PaystackSubaccountData, secret?: string): Promise<PaystackSubaccountResponse> {
+    let responseData: PaystackSubaccountResponse;
     try {
       const response = await axios.post<PaystackSubaccountResponse>(
         `${PAYSTACK_BASE_URL}/subaccount`,
         data,
         { headers: buildHeaders(secret), timeout: 20000 }
       );
-      return response.data;
+      responseData = response.data;
     } catch (error: any) {
       // Network or timeout errors
       if (error.code === 'ECONNABORTED' || error.code === 'ETIMEDOUT') {
@@ -185,6 +191,10 @@ export class PaystackService {
       
       throw new Error(message || 'Failed to set up payment account. Please try again or contact support.');
     }
+    if (responseData?.status !== true || !responseData.data?.subaccount_code) {
+      throw new Error(responseData?.message || "Paystack did not confirm the payout account creation.");
+    }
+    return responseData;
   }
 
   async getGhanaBanks(secret?: string): Promise<PaystackBankListResponse> {
