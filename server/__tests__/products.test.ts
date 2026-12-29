@@ -244,6 +244,35 @@ async function run() {
     return { ...product, ...data };
   };
   const sellerToken = generateToken(seller);
+  const superAdminToken = generateToken(superAdmin);
+  const staleSummaryProduct = {
+    ...product,
+    stock: 8,
+    dynamicFields: {
+      ...product.dynamicFields,
+      variantSummary: [{ id: 'variant-blue', color: 'Blue', stock: 8, originalStock: 10 }],
+    },
+  };
+  productRows = [staleSummaryProduct];
+  savedVariant = {
+    id: 'variant-blue',
+    productId: product.id,
+    color: 'Blue',
+    images: [],
+    stock: 10,
+    originalStock: 10,
+  };
+  const adminProductsResponse = await fetch(`http://localhost:${port}/api/admin/products`, {
+    headers: { authorization: `Bearer ${superAdminToken}` },
+  });
+  const adminProductsJson = await adminProductsResponse.json();
+  if (!adminProductsResponse.ok || adminProductsJson[0]?.stock !== 10) {
+    throw new Error(`Admin catalog did not use live variant stock: ${JSON.stringify(adminProductsJson)}`);
+  }
+  if (lastProductUpdate?.stock !== 10) {
+    throw new Error('Admin catalog did not persist the corrected product stock');
+  }
+  productRows = [product];
 
   const sellerMoveResponse = await fetch(`http://localhost:${port}/api/admin/products/${product.id}/move`, {
     method: 'POST',
@@ -257,7 +286,6 @@ async function run() {
     throw new Error('Seller was allowed to move a product to another store');
   }
 
-  const superAdminToken = generateToken(superAdmin);
   const moveResponse = await fetch(`http://localhost:${port}/api/admin/products/${product.id}/move`, {
     method: 'POST',
     headers: {

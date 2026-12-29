@@ -6642,7 +6642,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       productList.map(async (product: any) => {
         if (!product?.id) return [null, null] as const;
 
-        const variants = await storage.getProductVariants(product.id).catch(() => []);
+        const variants = await storage.getProductVariants(product.id);
         if (!Array.isArray(variants) || variants.length === 0) {
           return [product.id, null] as const;
         }
@@ -6792,7 +6792,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
       try {
         res.setHeader("Cache-Control", "private, no-store");
         const products = await storage.getProducts();
-        const hydratedProducts = await hydrateProductsWithCategories(products);
+        const productsWithVariantSummaries = products.filter(
+          (product: any) => Array.isArray(product?.dynamicFields?.variantSummary) && product.dynamicFields.variantSummary.length > 0,
+        );
+        const reconciledProducts = await reconcileProductsWithLiveVariants(productsWithVariantSummaries);
+        const reconciledById = new Map(reconciledProducts.map((product: any) => [product.id, product]));
+        const productsWithLiveVariantStock = products.map((product: any) => reconciledById.get(product.id) || product);
+        const hydratedProducts = await hydrateProductsWithCategories(productsWithLiveVariantStock);
         res.json(toAdminProductCatalog(hydratedProducts));
       } catch (error: any) {
         sendApiError(res, error);
