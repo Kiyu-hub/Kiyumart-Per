@@ -315,9 +315,19 @@ export default function AuthPage() {
               setDesktopVerifyEmail(email);
               setDesktopOtp(["", "", "", "", "", ""]);
               setDesktopNeedsVerify(true);
-              fetch("/api/auth/send-verification-otp", { method: "POST", credentials: "include" })
-                .then((r) => r.ok && setDesktopResendCountdown(60))
-                .catch(() => {});
+              setDesktopResendCountdown(60);
+              void fetch("/api/auth/send-verification-otp", { method: "POST", credentials: "include" })
+                .then(async (response) => {
+                  if (!response.ok) {
+                    const data = await response.json().catch(() => ({}));
+                    throw new Error(data?.error || "Could not send verification code — use Resend below.");
+                  }
+                  setDesktopResendCountdown(60);
+                })
+                .catch((error: any) => {
+                  setDesktopResendCountdown(0);
+                  toast({ title: "Email not sent", description: error?.message || "Could not send verification code — use Resend below.", variant: "destructive" });
+                });
             }}
             isLoginLoading={isLoggingIn}
             isSignupLoading={isSigningUp}
@@ -430,22 +440,23 @@ function MobileAuth({
     if (e.key === "Backspace" && !otpDigits[i] && i > 0) otpRefs.current[i - 1]?.focus();
   };
 
-  const sendOtpAndShowVerifyScreen = async (email: string) => {
-    let otpSent = false;
-    try {
-      const res = await fetch("/api/auth/send-verification-otp", { method: "POST", credentials: "include" });
-      otpSent = res.ok;
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        toast({ title: "Email not sent", description: (data?.error as string) || "Could not send verification code — use Resend below.", variant: "destructive" });
-      }
-    } catch {
-      toast({ title: "Email not sent", description: "Could not send verification code — use Resend below.", variant: "destructive" });
-    }
+  const sendOtpAndShowVerifyScreen = (email: string) => {
     setVerifyEmail(email);
     setOtpDigits(["","","","","",""]);
-    setResendCountdown(otpSent ? 60 : 0);
+    setResendCountdown(60);
     setScreen("verify");
+    void fetch("/api/auth/send-verification-otp", { method: "POST", credentials: "include" })
+      .then(async (res) => {
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          throw new Error((data?.error as string) || "Could not send verification code — use Resend below.");
+        }
+        setResendCountdown(60);
+      })
+      .catch((error: any) => {
+        setResendCountdown(0);
+        toast({ title: "Email not sent", description: error?.message || "Could not send verification code — use Resend below.", variant: "destructive" });
+      });
   };
 
   const resendOtp = async () => {

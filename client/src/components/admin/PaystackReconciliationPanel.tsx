@@ -67,10 +67,11 @@ interface ReconciliationData {
     accountNumberLast4: string | null;
     currency: string;
     active: boolean | null;
-    verified: boolean;
+    verified: boolean | null;
     sellerId: string | null;
     sellerIds: string[];
     sellerName: string | null;
+    payoutSetupVerified: boolean | null;
     stores: Array<{ id: string; name: string; commissionEnabled: boolean }>;
     sellerLedgers: Array<{
       sellerId: string;
@@ -85,6 +86,8 @@ interface ReconciliationData {
       sellerName: string;
       subaccountCode: string;
       verified: boolean;
+      lookupStatus?: "not_found" | "lookup_failed";
+      error?: string | null;
       stores: Array<{ id: string; name: string; commissionEnabled: boolean }>;
     }>;
   };
@@ -190,13 +193,15 @@ export default function PaystackReconciliationPanel({
       Boolean(sellerId && account.sellerIds.includes(sellerId) && sellerPayoutReferences.has(transfer.reference)),
     );
     const status = account.active === null ? "Status unavailable" : account.active ? "Active" : "Inactive";
+    const verification = account.verified === null ? "Verification unavailable" : account.verified ? "Verified" : "Unverified";
+    const setupStatus = account.payoutSetupVerified === null ? "Unavailable" : account.payoutSetupVerified ? "Complete" : "Not complete";
 
     return (
       <details key={account.code} className="border-b last:border-b-0">
         <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-3 py-3 [&::-webkit-details-marker]:hidden">
           <span className="min-w-0 truncate text-sm font-medium">{account.businessName}</span>
-          <span className={`shrink-0 text-xs ${account.active && account.verified ? "text-emerald-700 dark:text-emerald-300" : "text-amber-700 dark:text-amber-300"}`}>
-            {status} · {account.verified ? "Verified" : "Unverified"}
+          <span className={`shrink-0 text-xs ${account.active === true && account.verified === true ? "text-emerald-700 dark:text-emerald-300" : "text-amber-700 dark:text-amber-300"}`}>
+            {status} · {verification}
           </span>
         </summary>
         <div className="space-y-4 px-3 pb-4">
@@ -205,6 +210,7 @@ export default function PaystackReconciliationPanel({
             <div><dt className="text-xs text-muted-foreground">Subaccount</dt><dd className="mt-1 break-all">{account.code}</dd></div>
             <div><dt className="text-xs text-muted-foreground">Settlement</dt><dd className="mt-1">{account.settlementBank || "Unavailable"}{account.accountNumberLast4 ? ` ···· ${account.accountNumberLast4}` : ""}</dd></div>
             <div><dt className="text-xs text-muted-foreground">Currency</dt><dd className="mt-1">{account.currency}</dd></div>
+            <div><dt className="text-xs text-muted-foreground">KiyuMart setup</dt><dd className="mt-1">{setupStatus}</dd></div>
             <div><dt className="text-xs text-muted-foreground">Fallback commission</dt><dd className="mt-1">{account.percentageCharge === null ? "Unavailable" : `${account.percentageCharge}%`}</dd></div>
             <div><dt className="text-xs text-muted-foreground">Linked stores</dt><dd className="mt-1 break-words">{account.stores.map((store) => `${store.name}${store.commissionEnabled ? "" : " (commission off)"}`).join(", ") || "None"}</dd></div>
           </dl>
@@ -360,12 +366,15 @@ export default function PaystackReconciliationPanel({
                   <details key={account.subaccountCode} className="border-b last:border-b-0">
                     <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-3 py-3 [&::-webkit-details-marker]:hidden">
                       <span className="min-w-0 truncate text-sm font-medium">{account.sellerName}</span>
-                      <span className="shrink-0 text-xs text-red-700 dark:text-red-300">Not matched</span>
+                      <span className="shrink-0 text-xs text-amber-700 dark:text-amber-300">
+                        {account.lookupStatus === "lookup_failed" ? "Lookup failed" : account.lookupStatus === "not_found" ? "Not found" : "Not checked"}
+                      </span>
                     </summary>
                     <dl className="grid grid-cols-2 gap-x-5 gap-y-3 border-t px-3 py-3 text-sm sm:grid-cols-3">
                       <div><dt className="text-xs text-muted-foreground">App subaccount</dt><dd className="mt-1 break-all">{account.subaccountCode}</dd></div>
                       <div><dt className="text-xs text-muted-foreground">Linked store</dt><dd className="mt-1">{account.stores.map((store) => store.name).join(", ") || "None"}</dd></div>
-                      <div><dt className="text-xs text-muted-foreground">Verification</dt><dd className="mt-1">Not returned by current Paystack account</dd></div>
+                      <div><dt className="text-xs text-muted-foreground">KiyuMart setup</dt><dd className="mt-1">{account.verified ? "Complete" : "Not complete"}</dd></div>
+                      <div><dt className="text-xs text-muted-foreground">Paystack lookup</dt><dd className="mt-1">{account.lookupStatus === "lookup_failed" ? account.error || "Request failed" : account.lookupStatus === "not_found" ? "No account found with current Paystack keys" : "Not checked"}</dd></div>
                     </dl>
                   </details>
                 ))}
@@ -498,12 +507,15 @@ export default function PaystackReconciliationPanel({
                   <details key={account.subaccountCode} className="border-b last:border-b-0">
                     <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-3 py-3 [&::-webkit-details-marker]:hidden">
                       <span className="min-w-0 truncate text-sm font-medium">{account.sellerName}</span>
-                      <span className="shrink-0 text-xs text-red-700 dark:text-red-300">Not matched</span>
+                      <span className="shrink-0 text-xs text-amber-700 dark:text-amber-300">
+                        {account.lookupStatus === "lookup_failed" ? "Lookup failed" : account.lookupStatus === "not_found" ? "Not found" : "Not checked"}
+                      </span>
                     </summary>
                     <dl className="grid grid-cols-2 gap-x-5 gap-y-3 border-t px-3 py-3 text-sm sm:grid-cols-3">
                       <div><dt className="text-xs text-muted-foreground">App subaccount</dt><dd className="mt-1 break-all">{account.subaccountCode}</dd></div>
                       <div><dt className="text-xs text-muted-foreground">Linked store</dt><dd className="mt-1">{account.stores.map((store) => store.name).join(", ") || "None"}</dd></div>
-                      <div><dt className="text-xs text-muted-foreground">Paystack status</dt><dd className="mt-1">Not returned</dd></div>
+                      <div><dt className="text-xs text-muted-foreground">KiyuMart setup</dt><dd className="mt-1">{account.verified ? "Complete" : "Not complete"}</dd></div>
+                      <div><dt className="text-xs text-muted-foreground">Paystack lookup</dt><dd className="mt-1">{account.lookupStatus === "lookup_failed" ? account.error || "Request failed" : account.lookupStatus === "not_found" ? "No account found with current Paystack keys" : "Not checked"}</dd></div>
                     </dl>
                   </details>
                 ))}

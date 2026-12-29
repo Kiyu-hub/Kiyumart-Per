@@ -15,6 +15,7 @@ import { deleteCloudinaryAssetIfUnreferenced } from "./imageDeletion";
 import { getStorePatchAccessError } from "./storePatchAccess";
 import { toPublicProduct, toPublicProductVariant } from "./publicProducts";
 import { enhanceCloudinaryUrl, enhanceImageList } from "./imageEnhance";
+import { normalizePaystackSubaccountCode, readPaystackBoolean } from "./paystackSubaccountStatus";
 import { sendApiError } from "./utils/apiError";
 import {
   users,
@@ -28496,6 +28497,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         : 1;
       const historyPerPage = 25;
       const requestedSellerAccounts = internalAccounts.filter((account) => account.sellerId === requestedSellerId);
+      const subaccountLookupByCode = new Map<string, { status: "not_found" | "lookup_failed"; error: string | null }>();
 
       const emptyResource = { items: [] as unknown[], total: 0, error: null as string | null };
       if (!pair.secretKey) {
@@ -28523,7 +28525,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
         });
         const body = asRecord(await response.json().catch(() => ({})));
         if (!response.ok || body.status !== true) {
-          throw new Error(asText(body.message) || `Paystack returned HTTP ${response.status}`);
+          const error = new Error(asText(body.message) || `Paystack returned HTTP ${response.status}`);
+          Object.assign(error, { status: response.status });
+          throw error;
         }
         return body;
       };
@@ -28560,17 +28564,62 @@ export async function registerRoutes(app: Express): Promise<Server> {
       };
       const getSellerSubaccounts = async () => {
         if (!requestedSellerId) {
-          return getCompleteList("/subaccount");
+          let directory: Awaited<ReturnType<typeof getCompleteList>> | null = null;
+          let directoryError: string | null = null;
+          try {
+            directory = await getCompleteList("/subaccount");
+          } catch (error: any) {
+            directoryError = String(error?.message || "Paystack subaccount directory lookup failed").slice(0, 200);
+          }
+          const directoryItems = directory?.data || [];
+          const directoryCodes = new Set((directoryItems as unknown[])
+            .map((item) => normalizePaystackSubaccountCode(asRecord(item).subaccount_code))
+            .filter(Boolean));
+          const missingAccounts = Array.from(new Map(
+            internalAccounts
+              .filter((account) => !directoryCodes.has(normalizePaystackSubaccountCode(account.subaccountCode)))
+              .map((account) => [normalizePaystackSubaccountCode(account.subaccountCode), account]),
+          ).values());
+          const results = await Promise.all(missingAccounts.map(async (account) => {
+            const code = normalizePaystackSubaccountCode(account.subaccountCode);
+            try {
+              const response = await getPaystackResource(`/subaccount/${encodeURIComponent(account.subaccountCode)}`);
+              return { account, data: response.data, error: null };
+            } catch (error: any) {
+              const status = error?.status === 404 ? "not_found" : "lookup_failed";
+              subaccountLookupByCode.set(code, {
+                status,
+                error: status === "lookup_failed" ? String(error?.message || "Paystack lookup failed").slice(0, 200) : null,
+              });
+              return { account, data: null, error };
+            }
+          }));
+          const foundAccounts = results.filter((result) => result.data).map((result) => result.data);
+          return {
+            ...(directory || { status: true, meta: { total: 0 } }),
+            data: [...directoryItems, ...foundAccounts],
+            meta: { ...asRecord(directory?.meta), total: (asNumber(asRecord(directory?.meta).total) ?? directoryItems.length) + foundAccounts.length },
+            partialError: [directoryError, directory && asText(directory.partialError)].filter(Boolean).join("; ") || null,
+          };
         }
         if (requestedSellerAccounts.length === 0) {
-          return { status: true, data: [], meta: { total: 0 } };
+          return { status: true, data: [], meta: { total: 0 }, partialError: null };
         }
-        const results = await Promise.allSettled(requestedSellerAccounts.map((account) =>
-          getPaystackResource(`/subaccount/${encodeURIComponent(account.subaccountCode)}`),
-        ));
-        const successful = results.filter((result): result is PromiseFulfilledResult<Record<string, unknown>> => result.status === "fulfilled");
-        const failed = results.filter((result): result is PromiseRejectedResult => result.status === "rejected");
-        if (successful.length === 0 && failed.length > 0) throw failed[0].reason;
+        const results = await Promise.all(requestedSellerAccounts.map(async (account) => {
+          const code = normalizePaystackSubaccountCode(account.subaccountCode);
+          try {
+            return { status: "fulfilled" as const, value: await getPaystackResource(`/subaccount/${encodeURIComponent(account.subaccountCode)}`) };
+          } catch (reason: any) {
+            const lookupStatus = reason?.status === 404 ? "not_found" : "lookup_failed";
+            subaccountLookupByCode.set(code, {
+              status: lookupStatus,
+              error: lookupStatus === "lookup_failed" ? String(reason?.message || "Paystack lookup failed").slice(0, 200) : null,
+            });
+            return { status: "rejected" as const, reason };
+          }
+        }));
+        const successful = results.filter((result): result is Extract<typeof result, { status: "fulfilled" }> => result.status === "fulfilled");
+        const failed = results.filter((result): result is Extract<typeof result, { status: "rejected" }> => result.status === "rejected");
         return {
           status: true,
           data: successful.map((result) => result.value.data).filter(Boolean),
@@ -28607,9 +28656,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
       const accountsByCode = new Map<string, typeof internalAccounts>();
       for (const account of internalAccounts) {
-        const existing = accountsByCode.get(account.subaccountCode) || [];
+        const code = normalizePaystackSubaccountCode(account.subaccountCode);
+        const existing = accountsByCode.get(code) || [];
         existing.push(account);
-        accountsByCode.set(account.subaccountCode, existing);
+        accountsByCode.set(code, existing);
       }
 
       const transactionsData = transactionsPage.items.map((item) => {
@@ -28668,7 +28718,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const paystackSubaccounts = subaccountsPage.items.map((item) => {
         const row = asRecord(item);
         const code = asText(row.subaccount_code) || "";
-        const linkedAccounts = accountsByCode.get(code) || [];
+        const linkedAccounts = accountsByCode.get(normalizePaystackSubaccountCode(code)) || [];
         return {
           code,
           businessName: asText(row.business_name) || "Unnamed seller account",
@@ -28676,8 +28726,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
           settlementBank: asText(row.settlement_bank),
           accountNumberLast4: asText(row.account_number)?.slice(-4) || null,
           currency: asText(row.currency) || "GHS",
-          active: typeof row.active === "boolean" ? row.active : null,
-          verified: row.is_verified === true,
+          active: readPaystackBoolean(row.active),
+          verified: readPaystackBoolean(row.is_verified),
+          payoutSetupVerified: linkedAccounts.length
+            ? linkedAccounts.every((account) => account.verified)
+            : null,
           sellerId: linkedAccounts.length === 1 ? linkedAccounts[0].sellerId : null,
           sellerIds: linkedAccounts.map((account) => account.sellerId).filter((id): id is string => Boolean(id)),
           sellerName: linkedAccounts.map((account) => account.sellerName).filter(Boolean).join(", ") || null,
@@ -28694,8 +28747,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
             })),
         };
       });
-      const matchedCodes = new Set(paystackSubaccounts.map((account) => account.code));
-      const unmatchedInternalAccounts = internalAccounts.filter((account) => !matchedCodes.has(account.subaccountCode));
+      const matchedCodes = new Set(paystackSubaccounts.map((account) => normalizePaystackSubaccountCode(account.code)));
+      const unmatchedInternalAccounts = internalAccounts
+        .filter((account) => !matchedCodes.has(normalizePaystackSubaccountCode(account.subaccountCode)))
+        .map((account) => ({
+          ...account,
+          lookupStatus: subaccountLookupByCode.get(normalizePaystackSubaccountCode(account.subaccountCode))?.status,
+          error: subaccountLookupByCode.get(normalizePaystackSubaccountCode(account.subaccountCode))?.error || null,
+        }));
 
       let account: { currencies: Array<{ currency: string; balanceGhs: number | null }>; error: string | null } = {
         currencies: [],
