@@ -34,10 +34,20 @@ async function run() {
   } as any;
 
   let capturedFilters: any = null;
+  let productRows: any[] = [product];
+  let storeRows: any[] = [
+    { id: 'store-1', primarySellerId: 'seller-1', name: 'Primary Store', isActive: true, isApproved: true },
+  ];
+  let sellerRows: any[] = [{ id: 'seller-1', isActive: true, isApproved: true }];
+  let platformSettings: any = {
+    isMultiVendor: false,
+    primaryStoreId: 'store-1',
+    isMaintenanceMode: false,
+  };
 
   storageModule.storage.getProducts = async (filters?: any) => {
     capturedFilters = filters;
-    return [product];
+    return productRows;
   };
   storageModule.storage.getProduct = async (id: string) => id === product.id ? product : undefined;
   storageModule.storage.getProductVariants = async (productId: string) => [] as any[];
@@ -47,20 +57,13 @@ async function run() {
   storageModule.storage.getCategories = async (filters?: any) => ([
     { id: 'cat-1', name: 'Electronics', slug: 'electronics', isActive: true },
   ] as any);
-  storageModule.storage.getStores = async (filters?: any) => ([
-    { id: 'store-1', primarySellerId: 'seller-1', name: 'Primary Store', isActive: true, isApproved: true },
-  ] as any);
+  storageModule.storage.getStores = async (filters?: any) => storeRows as any;
   storageModule.storage.getUsersByRole = async (role: string) => role === 'seller'
-    ? [{ id: 'seller-1', isActive: true, isApproved: true }] as any[]
+    ? sellerRows as any[]
     : [] as any[];
-  storageModule.storage.getPlatformSettings = async () => ({
-    isMultiVendor: false,
-    primaryStoreId: 'store-1',
-    isMaintenanceMode: false,
-  } as any);
-  storageModule.storage.getStore = async (id?: string) => id === 'store-1'
-    ? ({ id: 'store-1', primarySellerId: 'seller-1' } as any)
-    : undefined as any;
+  storageModule.storage.getPlatformSettings = async () => platformSettings as any;
+  storageModule.storage.getStore = async (id?: string) =>
+    storeRows.find((store) => store.id === id) as any;
 
   const app = express();
   app.use(express.json({ verify: (req: any, _res: any, buf: any) => { req.rawBody = buf; } }));
@@ -116,6 +119,66 @@ async function run() {
   if (capturedFilters.storeId !== 'store-1' || capturedFilters.limit !== 12) {
     throw new Error('GET /api/products did not apply storeId and limit filters');
   }
+
+  const multiShopStores = Array.from({ length: 7 }, (_, index) => ({
+    id: `featured-store-${index + 1}`,
+    primarySellerId: `featured-seller-${index + 1}`,
+    name: `Featured Store ${index + 1}`,
+    isActive: true,
+    isApproved: true,
+  }));
+  const multiShopProducts = multiShopStores.flatMap((store, index) => {
+    const base = {
+      ...product,
+      sellerId: store.primarySellerId,
+      storeId: store.id,
+      dynamicFields: { ...product.dynamicFields, homepageFeatured: false },
+      totalRatings: 1,
+    };
+    if (index === 0) {
+      return [
+        { ...base, id: 'manual-featured', ratings: '3', dynamicFields: { ...base.dynamicFields, homepageFeatured: true } },
+        { ...base, id: 'higher-rated-auto', ratings: '5' },
+      ];
+    }
+    if (index === 1) {
+      return [
+        { ...base, id: 'best-rated-store-two', ratings: '4' },
+        { ...base, id: 'lower-rated-store-two', ratings: '2' },
+      ];
+    }
+    return [{ ...base, id: `auto-featured-${index + 1}`, ratings: '0' }];
+  });
+  platformSettings = { isMultiVendor: true, showHomepageFeaturedSection: true };
+  storeRows = multiShopStores;
+  sellerRows = multiShopStores.map((store) => ({ id: store.primarySellerId, isActive: true, isApproved: true }));
+  productRows = multiShopProducts;
+
+  const featuredResp = await fetch(`http://localhost:${port}/api/homepage/featured-products`);
+  const featuredJson = await featuredResp.json();
+  if (featuredJson.length !== multiShopStores.length) {
+    throw new Error(`Homepage featured feed should return one item from each shop; got ${featuredJson.length}`);
+  }
+  if (new Set(featuredJson.map((item: any) => item.storeId)).size !== multiShopStores.length) {
+    throw new Error('Homepage featured feed returned multiple products from a shop or omitted a shop');
+  }
+  if (!featuredJson.some((item: any) => item.id === 'manual-featured')) {
+    throw new Error('Homepage featured feed did not prioritize a shop’s explicitly featured product');
+  }
+  if (!featuredJson.some((item: any) => item.id === 'best-rated-store-two')) {
+    throw new Error('Homepage featured feed did not automatically select the best-rated product for a shop');
+  }
+
+  const limitedFeaturedResp = await fetch(`http://localhost:${port}/api/homepage/featured-products?limit=3`);
+  const limitedFeaturedJson = await limitedFeaturedResp.json();
+  if (limitedFeaturedJson.length !== 3) {
+    throw new Error('Homepage featured feed did not respect an explicit result limit');
+  }
+
+  productRows = [product];
+  storeRows = [{ id: 'store-1', primarySellerId: 'seller-1', name: 'Primary Store', isActive: true, isApproved: true }];
+  sellerRows = [{ id: 'seller-1', isActive: true, isApproved: true }];
+  platformSettings = { isMultiVendor: false, primaryStoreId: 'store-1', isMaintenanceMode: false };
 
   const sellerListResp = await fetch(`http://localhost:${port}/api/products?sellerId=seller-1&isActive=true`);
   await sellerListResp.json();

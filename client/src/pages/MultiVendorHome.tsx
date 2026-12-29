@@ -240,7 +240,7 @@ export default function MultiVendorHome() {
     searchQuery
       ? excludeFoodVendorProducts<ProductWithCategoryMeta>(featuredProducts, foodStoreIds).filter(matchesProductSearch)
       : excludeFoodVendorProducts<ProductWithCategoryMeta>(featuredProducts, foodStoreIds)
-  ).slice(0, 5);
+  );
 
   const filteredNewArrivalProducts = (
     searchQuery
@@ -264,7 +264,7 @@ export default function MultiVendorHome() {
     : (allProducts || []);
   const mobileFeatured = (
     searchQuery ? (featuredProducts || []).filter(matchesProductSearch) : (featuredProducts || [])
-  ).slice(0, 12);
+  );
   const mobileNewArrivals = (
     searchQuery ? (newArrivalProducts || []).filter(matchesProductSearch) : (newArrivalProducts || [])
   ).slice(0, 12);

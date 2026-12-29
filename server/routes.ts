@@ -8808,8 +8808,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.get("/api/homepage/featured-products", async (req, res) => {
     try {
-      const requestedLimit = req.query.limit ? parseInt(req.query.limit as string) : 5;
-      const limit = Number.isFinite(requestedLimit) ? Math.max(1, Math.min(requestedLimit, 5)) : 5;
+      const requestedLimit = req.query.limit ? parseInt(req.query.limit as string) : null;
+      const limit = requestedLimit !== null && Number.isFinite(requestedLimit)
+        ? Math.max(1, Math.min(requestedLimit, 500))
+        : null;
       const cacheKey = JSON.stringify({ scope: "homepage-featured-products", limit });
       const cachedProducts = getCachedProductList(cacheKey);
       if (cachedProducts) {
@@ -8837,17 +8839,47 @@ export async function registerRoutes(app: Express): Promise<Server> {
         scopedProducts = await storage.getProducts({ isActive: true });
       }
 
-      const featuredProducts = scopedProducts
-        .filter((product: any) => Boolean(product?.dynamicFields?.homepageFeatured))
+      const hydratedCandidates = await hydrateProductsWithCategories(scopedProducts);
+      const publicCandidates = await filterPublicMarketplaceProducts(hydratedCandidates);
+      const compareProducts = (a: any, b: any) => {
+        const stockDiff = Number(Number(b?.stock || 0) > 0) - Number(Number(a?.stock || 0) > 0);
+        if (stockDiff !== 0) return stockDiff;
+        const ratingDiff = Number(b?.ratings || 0) - Number(a?.ratings || 0);
+        if (ratingDiff !== 0) return ratingDiff;
+        const reviewCountDiff = Number(b?.totalRatings || 0) - Number(a?.totalRatings || 0);
+        if (reviewCountDiff !== 0) return reviewCountDiff;
+        const createdDiff = new Date(b?.createdAt || 0).getTime() - new Date(a?.createdAt || 0).getTime();
+        if (createdDiff !== 0) return createdDiff;
+        return String(a?.id || "").localeCompare(String(b?.id || ""));
+      };
+      const productsByShop = new Map<string, any[]>();
+      for (const product of publicCandidates) {
+        const shopId = String(product?.storeId || product?.sellerId || "").trim();
+        if (!shopId) continue;
+        const productsForShop = productsByShop.get(shopId) || [];
+        productsForShop.push(product);
+        productsByShop.set(shopId, productsForShop);
+      }
+
+      const featuredProducts = Array.from(productsByShop.values())
+        .map((productsForShop) => {
+          const explicitlyFeatured = productsForShop
+            .filter((product: any) => Boolean(product?.dynamicFields?.homepageFeatured))
+            .sort(compareProducts);
+          return explicitlyFeatured[0] || [...productsForShop].sort(compareProducts)[0];
+        })
+        .filter(Boolean)
         .sort((a: any, b: any) => {
+          const aFeatured = Boolean(a?.dynamicFields?.homepageFeatured);
+          const bFeatured = Boolean(b?.dynamicFields?.homepageFeatured);
+          if (aFeatured !== bFeatured) return aFeatured ? -1 : 1;
           const ratingDiff = Number(b?.ratings || 0) - Number(a?.ratings || 0);
           if (ratingDiff !== 0) return ratingDiff;
           return new Date(b?.createdAt || 0).getTime() - new Date(a?.createdAt || 0).getTime();
         })
-        .slice(0, limit);
-      
-      const hydratedFeaturedProducts = await hydrateProductsWithCategories(featuredProducts);
-      const visibleFeaturedProducts = await filterPublicMarketplaceProducts(hydratedFeaturedProducts);
+        .slice(0, limit ?? undefined);
+
+      const visibleFeaturedProducts = featuredProducts;
       const publicFeaturedProducts = visibleFeaturedProducts.map(toPublicProduct);
       setCachedProductList(cacheKey, publicFeaturedProducts);
       res.json(publicFeaturedProducts);

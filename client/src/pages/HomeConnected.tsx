@@ -82,7 +82,7 @@ export default function HomeConnected() {
   const { isMobile, isTablet } = useMobileDevice();
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
-  const [showAllFeaturedProducts, setShowAllFeaturedProducts] = useState(false);
+  const [showAllFeaturedProducts, setShowAllFeaturedProducts] = useState(true);
 
   const { data: platformSettings, isLoading: settingsLoading } = useQuery<PlatformSettings>({
     queryKey: ["/api/platform-settings"],
@@ -466,7 +466,7 @@ export default function HomeConnected() {
     searchQuery
       ? excludeFoodVendorProducts<Product>(featuredProducts, foodStoreIds).filter(matchesProductSearch)
       : excludeFoodVendorProducts<Product>(featuredProducts, foodStoreIds)
-  ).slice(0, 5);
+  );
   const filteredNewArrivalProducts = searchQuery
     ? excludeFoodVendorProducts<Product>(newArrivalProducts, foodStoreIds).filter(matchesProductSearch)
     : excludeFoodVendorProducts<Product>(newArrivalProducts, foodStoreIds);
@@ -480,7 +480,7 @@ export default function HomeConnected() {
     : (availableProducts || []);
   const mobileFeatured = (
     searchQuery ? (featuredProducts || []).filter(matchesProductSearch) : (featuredProducts || [])
-  ).slice(0, 12);
+  );
   const mobileNewArrivals = (
     searchQuery ? (newArrivalProducts || []).filter(matchesProductSearch) : (newArrivalProducts || [])
   ).slice(0, 12);

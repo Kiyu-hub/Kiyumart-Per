@@ -792,7 +792,7 @@ export function MobileHomeFashion({
           <div className="kmf-rail">
             {loading
               ? Array.from({ length: 3 }).map((_, i) => <div key={i} style={{ flex: 'none', width: 152 }}><FashionProductSkeleton /></div>)
-              : featuredNoFood.slice(0, 10).map((p) => (
+              : featuredNoFood.map((p) => (
                   <div key={p.id} style={{ flex: 'none', width: 152 }}>
                     <FashionProductCard
                       product={p}

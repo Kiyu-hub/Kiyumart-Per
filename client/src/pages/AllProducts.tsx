@@ -157,8 +157,9 @@ export default function AllProducts() {
       const res = await fetch("/api/homepage/featured-products");
       return res.json();
     },
-    // Only fetch featured products if main product list is empty (avoid unnecessary requests)
-    enabled: products.length === 0,
+    // The featured section is automatically selected across shops, so load
+    // its product IDs even when the full catalog is already available.
+    enabled: products.length === 0 || section === "featured",
     // Keep the result short-lived for interactive pages
     staleTime: 1000 * 60,
   });
@@ -175,6 +176,10 @@ export default function AllProducts() {
   const nonFoodFeatured = useMemo(
     () => excludeFoodVendorProducts<any>(featuredProducts, foodStoreIds),
     [featuredProducts, foodStoreIds],
+  );
+  const featuredProductIds = useMemo(
+    () => new Set(featuredProducts.map((product: any) => String(product.id))),
+    [featuredProducts],
   );
   const isFoodScopedCategory = (category: any) =>
     Array.isArray(category?.storeTypes) &&
@@ -194,7 +199,7 @@ export default function AllProducts() {
   const filteredProducts = useMemo(() => {
     const inSection = (product: any) =>
       !section ||
-      (section === "featured" ? Boolean(product?.dynamicFields?.homepageFeatured) : Boolean(product?.dynamicFields?.homepageNewArrival));
+      (section === "featured" ? featuredProductIds.has(String(product.id)) : Boolean(product?.dynamicFields?.homepageNewArrival));
     const list = nonFoodProducts.filter((product) => {
       if (!inSection(product)) return false;
       const categoryLabel = getProductCategoryLabel(product).toLowerCase();
@@ -213,7 +218,7 @@ export default function AllProducts() {
       list.sort((a: any, b: any) => new Date(b?.createdAt || 0).getTime() - new Date(a?.createdAt || 0).getTime());
     }
     return list;
-  }, [nonFoodProducts, debouncedSearchQuery, selectedCategory, categories, section, categoryGroupParam, categoryGroup]);
+  }, [nonFoodProducts, featuredProductIds, debouncedSearchQuery, selectedCategory, categories, section, categoryGroupParam, categoryGroup]);
 
   const availableCategories = useMemo(() => {
     return categories.filter((category: any) =>
