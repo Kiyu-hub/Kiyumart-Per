@@ -7409,6 +7409,55 @@ export async function registerRoutes(app: Express): Promise<Server> {
     },
   );
 
+  app.post("/api/admin/products/:id/move", requireAuth, requireRole("admin", "super_admin"), requirePermissionIfAdmin("manage_products"), async (req: AuthRequest, res) => {
+    try {
+      const destinationStoreId = typeof req.body?.storeId === "string" ? req.body.storeId.trim() : "";
+      if (!destinationStoreId) {
+        return res.status(400).json({ error: "Select a destination store." });
+      }
+
+      const product = await storage.getProduct(req.params.id);
+      if (!product) {
+        return res.status(404).json({ error: "Product not found." });
+      }
+
+      const destinationStore = await storage.getStore(destinationStoreId);
+      if (!destinationStore || destinationStore.deletedAt) {
+        return res.status(404).json({ error: "Destination store not found." });
+      }
+      if (destinationStore.id === product.storeId || destinationStore.primarySellerId === product.sellerId) {
+        return res.status(400).json({ error: "Product already belongs to that store." });
+      }
+      if (destinationStore.isActive === false || destinationStore.isApproved === false) {
+        return res.status(409).json({ error: "Choose an active, approved destination store." });
+      }
+      if (!destinationStore.primarySellerId) {
+        return res.status(409).json({ error: "Destination store is not assigned to a seller." });
+      }
+
+      const destinationSeller = await storage.getUser(destinationStore.primarySellerId);
+      if (!destinationSeller || destinationSeller.role !== "seller" || destinationSeller.isActive === false) {
+        return res.status(409).json({ error: "Destination store does not have an active seller." });
+      }
+
+      const updated = await storage.updateProduct(req.params.id, {
+        sellerId: destinationStore.primarySellerId,
+        storeId: destinationStore.id,
+      });
+      if (!updated) {
+        return res.status(404).json({ error: "Product not found." });
+      }
+
+      clearProductListCache();
+      res.json({
+        success: true,
+        product: { id: updated.id, name: updated.name, sellerId: updated.sellerId, storeId: updated.storeId },
+      });
+    } catch (error: any) {
+      sendApiError(res, error);
+    }
+  });
+
   app.patch("/api/products/:id", requireAuth, requireRole("admin", "super_admin", "seller"), requirePermissionIfAdmin("manage_products"), requireRoleFeatureIfRole(["seller"], "products.edit"), async (req: AuthRequest, res) => {
     try {
       if (rejectSellerContactInfo(req, res, [[req.body?.name, "Product name"], [req.body?.description, "Product description"]])) return;
@@ -7432,6 +7481,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
 
       const updateData = { ...req.body } as Record<string, any>;
+      const normalizeOwnershipId = (value: any) => value == null ? null : String(value).trim() || null;
+      const changesSeller = Object.prototype.hasOwnProperty.call(updateData, "sellerId") &&
+        normalizeOwnershipId(updateData.sellerId) !== normalizeOwnershipId(product.sellerId);
+      const changesStore = Object.prototype.hasOwnProperty.call(updateData, "storeId") &&
+        normalizeOwnershipId(updateData.storeId) !== normalizeOwnershipId(product.storeId);
+      if (changesSeller || changesStore) {
+        return res.status(400).json({
+          error: "Product ownership can only be changed by an administrator using the move action.",
+          code: "PRODUCT_MOVE_REQUIRED",
+        });
+      }
+      delete updateData.sellerId;
+      delete updateData.storeId;
       if (Object.prototype.hasOwnProperty.call(updateData, "isActive") && typeof updateData.isActive !== "boolean") {
         return res.status(400).json({ error: "Product visibility must be a boolean value." });
       }

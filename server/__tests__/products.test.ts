@@ -204,8 +204,30 @@ async function run() {
     emailVerified: true,
     isApproved: true,
   } as any;
-  storageModule.storage.getUser = async (id: string) => id === seller.id ? seller : undefined;
+  const destinationSeller = {
+    id: 'seller-2',
+    email: 'destination@example.test',
+    role: 'seller',
+    isActive: true,
+    emailVerified: true,
+    isApproved: true,
+  } as any;
+  const superAdmin = {
+    id: 'super-admin-1',
+    email: 'admin@example.test',
+    role: 'super_admin',
+    isActive: true,
+    emailVerified: true,
+    isApproved: true,
+  } as any;
+  storageModule.storage.getUser = async (id: string) =>
+    [seller, destinationSeller, superAdmin].find((user) => user.id === id);
   invalidateAccountStatus(seller.id);
+  invalidateAccountStatus(superAdmin.id);
+  storeRows = [
+    { id: 'store-1', primarySellerId: seller.id, name: 'Primary Store', isActive: true, isApproved: true },
+    { id: 'store-2', primarySellerId: destinationSeller.id, name: 'Destination Store', isActive: true, isApproved: true },
+  ];
   let savedVariant: any = null;
   storageModule.storage.createProductVariant = async (data: any) => {
     savedVariant = { id: 'variant-blue', ...data };
@@ -216,8 +238,54 @@ async function run() {
     return savedVariant;
   };
   storageModule.storage.getProductVariants = async () => savedVariant ? [savedVariant] : [];
-  storageModule.storage.updateProduct = async (_id: string, data: any) => ({ ...product, ...data });
+  let lastProductUpdate: any = null;
+  storageModule.storage.updateProduct = async (_id: string, data: any) => {
+    lastProductUpdate = data;
+    return { ...product, ...data };
+  };
   const sellerToken = generateToken(seller);
+
+  const sellerMoveResponse = await fetch(`http://localhost:${port}/api/admin/products/${product.id}/move`, {
+    method: 'POST',
+    headers: {
+      authorization: `Bearer ${sellerToken}`,
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify({ storeId: 'store-2' }),
+  });
+  if (sellerMoveResponse.status !== 403) {
+    throw new Error('Seller was allowed to move a product to another store');
+  }
+
+  const superAdminToken = generateToken(superAdmin);
+  const moveResponse = await fetch(`http://localhost:${port}/api/admin/products/${product.id}/move`, {
+    method: 'POST',
+    headers: {
+      authorization: `Bearer ${superAdminToken}`,
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify({ storeId: 'store-2' }),
+  });
+  const moveJson = await moveResponse.json();
+  if (!moveResponse.ok || moveJson.product?.sellerId !== destinationSeller.id || moveJson.product?.storeId !== 'store-2') {
+    throw new Error(`Admin could not move product to the destination store: ${JSON.stringify(moveJson)}`);
+  }
+  if (JSON.stringify(lastProductUpdate) !== JSON.stringify({ sellerId: destinationSeller.id, storeId: 'store-2' })) {
+    throw new Error('Product move changed fields beyond store and seller ownership');
+  }
+
+  const ownershipEditResponse = await fetch(`http://localhost:${port}/api/products/${product.id}`, {
+    method: 'PATCH',
+    headers: {
+      authorization: `Bearer ${sellerToken}`,
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify({ sellerId: destinationSeller.id, storeId: 'store-2' }),
+  });
+  if (ownershipEditResponse.status !== 400) {
+    throw new Error('Product edit endpoint allowed ownership changes outside the admin move action');
+  }
+
   const imageLessVariant = await fetch(`http://localhost:${port}/api/products/${product.id}/variants`, {
     method: 'POST',
     headers: {

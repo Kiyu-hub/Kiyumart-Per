@@ -11,10 +11,11 @@ import { Input } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { PageLoadingState } from "@/components/ui/loading-state";
-import { Loader2, Search, Edit, ArrowLeft, Eye, EyeOff, UtensilsCrossed } from "lucide-react";
+import { Loader2, Search, Edit, ArrowLeft, Eye, EyeOff, UtensilsCrossed, ArrowRightLeft } from "lucide-react";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { apiRequest, fetchApiJson, queryClient } from "@/lib/queryClient";
 import { isFoodVendorStore } from "@/lib/foodVendors";
+import { MoveProductDialog } from "@/components/admin/MoveProductDialog";
 
 // Admin Food Products — mirrors AdminProducts but lists only food/restaurant
 // items. Lives under /admin/food-products. Keeps inventory for food separate
@@ -94,6 +95,7 @@ export default function AdminFoodProducts() {
   const [, navigate] = useLocation();
   const { user, isAuthenticated, isLoading: authLoading } = useAuth();
   const [searchQuery, setSearchQuery] = useState("");
+  const [movingProduct, setMovingProduct] = useState<Product | null>(null);
   const debouncedSearchQuery = useDebounce(searchQuery, 300);
   const isSearching = searchQuery !== debouncedSearchQuery;
 
@@ -259,6 +261,15 @@ export default function AdminFoodProducts() {
                       <Button
                         variant="ghost"
                         size="icon"
+                        onClick={() => setMovingProduct(p)}
+                        data-testid={`button-move-food-product-${p.id}`}
+                        title="Move product to another store"
+                      >
+                        <ArrowRightLeft className="h-4 w-4" />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
                         onClick={() => navigate(`/admin/products/${p.id}/edit`)}
                         data-testid={`button-edit-food-product-${p.id}`}
                       >
@@ -272,6 +283,12 @@ export default function AdminFoodProducts() {
             </div>
           </Card>
         )}
+        <MoveProductDialog
+          product={movingProduct}
+          stores={stores}
+          open={Boolean(movingProduct)}
+          onOpenChange={(open) => { if (!open) setMovingProduct(null); }}
+        />
       </div>
     </DashboardLayout>
   );

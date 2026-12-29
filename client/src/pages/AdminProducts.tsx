@@ -15,11 +15,12 @@ import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { PageLoadingState } from "@/components/ui/loading-state";
-import { Loader2, Search, Edit, Eye, ArrowLeft, Package, EyeOff, MessageCircle, Store, Layers3, Boxes, Plus, FileSpreadsheet } from "lucide-react";
+import { Loader2, Search, Edit, Eye, ArrowLeft, Package, EyeOff, MessageCircle, Store, Layers3, Boxes, Plus, FileSpreadsheet, ArrowRightLeft } from "lucide-react";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { apiRequest, fetchApiJson, queryClient } from "@/lib/queryClient";
 import { isFoodVendorStore } from "@/lib/foodVendors";
 import CleanVideoPlayer from "@/components/CleanVideoPlayer";
+import { MoveProductDialog } from "@/components/admin/MoveProductDialog";
 
 interface Product {
   id: string;
@@ -44,6 +45,8 @@ interface StoreRecord {
   businessType?: string | null;
   storeType?: string | null;
   merchantCategory?: string | null;
+  isActive?: boolean | null;
+  isApproved?: boolean | null;
 }
 
 interface ProductStoreGroup {
@@ -124,12 +127,16 @@ function ProductPreviewDialog({
   storeName,
   onOpenChange,
   onEdit,
+  onMove,
+  canMove,
   formatPrice,
 }: {
   product: Product | null;
   storeName: string;
   onOpenChange: (open: boolean) => void;
   onEdit: () => void;
+  onMove: () => void;
+  canMove: boolean;
   formatPrice: (amount: number) => string;
 }) {
   return (
@@ -172,6 +179,7 @@ function ProductPreviewDialog({
                 </div>
               </div>
               <div className="flex flex-wrap justify-end gap-2 border-t pt-4">
+                {canMove && <Button variant="outline" onClick={onMove}><ArrowRightLeft className="mr-2 h-4 w-4" />Move product</Button>}
                 <Button variant="outline" onClick={onEdit}>Edit product</Button>
                 <HideProductDialog product={product} onUpdated={() => onOpenChange(false)} />
               </div>
@@ -193,6 +201,7 @@ export default function AdminProducts() {
   const { toast } = useToast();
   const [phoneFilter, setPhoneFilter] = useState<"all" | "visible" | "hidden" | "low">("all");
   const [previewProduct, setPreviewProduct] = useState<Product | null>(null);
+  const [movingProduct, setMovingProduct] = useState<Product | null>(null);
   // Phone "shown in shop" switch: same call as the desktop Hide / Restore button.
   const visibilityMutation = useMutation({
     mutationFn: async (product: Product) => {
@@ -430,6 +439,17 @@ export default function AdminProducts() {
           product={previewProduct}
           storeName={previewProduct ? resolveStoreMeta(previewProduct).storeName : ""}
           onOpenChange={(open) => { if (!open) setPreviewProduct(null); }}
+          canMove={Boolean(previewProduct && stores.some((store) =>
+            store.id !== previewProduct.storeId &&
+            store.primarySellerId !== previewProduct.sellerId &&
+            Boolean(store.primarySellerId) &&
+            store.isActive !== false &&
+            store.isApproved !== false))}
+          onMove={() => {
+            if (!previewProduct) return;
+            setMovingProduct(previewProduct);
+            setPreviewProduct(null);
+          }}
           onEdit={() => {
             if (!previewProduct) return;
             const productId = previewProduct.id;
@@ -437,6 +457,12 @@ export default function AdminProducts() {
             navigate(`/admin/products/${productId}/edit`);
           }}
           formatPrice={formatPrice}
+        />
+        <MoveProductDialog
+          product={movingProduct}
+          stores={stores}
+          open={Boolean(movingProduct)}
+          onOpenChange={(open) => { if (!open) setMovingProduct(null); }}
         />
       </MobileSellerShell>
     );
@@ -756,6 +782,15 @@ export default function AdminProducts() {
                               <Button
                                 variant="ghost"
                                 size="icon"
+                                onClick={() => setMovingProduct(product)}
+                                data-testid={`button-move-${product.id}`}
+                                title="Move product to another store"
+                              >
+                                <ArrowRightLeft className="h-4 w-4" />
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="icon"
                                 onClick={() => setPreviewProduct(product)}
                                 data-testid={`button-view-${product.id}`}
                                 title="View product"
@@ -811,6 +846,17 @@ export default function AdminProducts() {
                 product={previewProduct}
                 storeName={previewProduct ? resolveStoreMeta(previewProduct).storeName : ""}
                 onOpenChange={(open) => { if (!open) setPreviewProduct(null); }}
+                canMove={Boolean(previewProduct && stores.some((store) =>
+                  store.id !== previewProduct.storeId &&
+                  store.primarySellerId !== previewProduct.sellerId &&
+                  Boolean(store.primarySellerId) &&
+                  store.isActive !== false &&
+                  store.isApproved !== false))}
+                onMove={() => {
+                  if (!previewProduct) return;
+                  setMovingProduct(previewProduct);
+                  setPreviewProduct(null);
+                }}
                 onEdit={() => {
                   if (!previewProduct) return;
                   const productId = previewProduct.id;
@@ -818,6 +864,12 @@ export default function AdminProducts() {
                   navigate(`/admin/products/${productId}/edit`);
                 }}
                 formatPrice={formatPrice}
+              />
+              <MoveProductDialog
+                product={movingProduct}
+                stores={stores}
+                open={Boolean(movingProduct)}
+                onOpenChange={(open) => { if (!open) setMovingProduct(null); }}
               />
             </div>
           )}
