@@ -227,6 +227,7 @@ export function MomoApproveScreen({ isDark, reference, phone, amountLabel, initi
       try {
         const r = await fetchSameOriginJson<{ status: string; orderId?: string; orderIds?: string[]; displayText?: string }>(
           statusUrl, { cache: "no-store", headers: guestHeaders },
+          { timeoutMs: 30_000 },
         );
         if (stopped || done.current) return;
         if (r.status === "success" && (r.orderId || r.orderIds?.[0])) {
@@ -271,7 +272,7 @@ export function MomoApproveScreen({ isDark, reference, phone, amountLabel, initi
     try {
       const r = await fetchSameOriginJson<{ status: string; displayText?: string }>(otpUrl, {
         method: "POST", headers: { "Content-Type": "application/json", ...(guestHeaders || {}) }, body: JSON.stringify({ otp: code }),
-      });
+      }, { timeoutMs: 30_000 });
       if (r.status === "failed") {
         done.current = true;
         onFailedRef.current(r.displayText);

@@ -9,6 +9,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Loader2, ShoppingCart, CheckCircle2, AlertTriangle, Download, Share2, X, MapPin, Navigation, Phone, Mail, MessageSquare, Star } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
+import { PaystackInlineService, resetPaystackGuard, verifyPublicPaystackPayment } from "@/lib/paystackInline";
 import { usePlatformSettings } from "@/hooks/usePlatformSettings";
 import logoLight from "@assets/kiyumart_logo_light.png";
 import { loadImageAsPngDataUrl } from "@/lib/pdfReceipt";
@@ -341,7 +342,7 @@ export default function CartLinkCheckout() {
   const [mobileCheckoutOpen, setMobileCheckoutOpen] = useState(false);
   const [paymentSummary, setPaymentSummary] = useState<{
     subtotal: number; processingFee: number; finalTotal: number;
-    cfg: any; orderNumber: string;
+    cfg: any; orderId: string; orderNumber: string;
   } | null>(null);
   const [confirmingPay, setConfirmingPay] = useState(false);
 
@@ -461,7 +462,7 @@ export default function CartLinkCheckout() {
           : undefined,
         ...(momo ? { momo } : {}),
       }),
-    });
+    }, { timeoutMs: momo ? 70_000 : 30_000 });
   };
 
   const checkoutMutation = useMutation({
@@ -471,12 +472,17 @@ export default function CartLinkCheckout() {
         toast({ title: data.error, variant: "destructive" });
         return;
       }
+      if (!data?.paystackConfig || !data?.orderId || !data?.orderNumber) {
+        toast({ title: "Checkout returned incomplete payment details. Please try again.", variant: "destructive" });
+        return;
+      }
       // Show payment breakdown to user BEFORE opening Paystack
       setPaymentSummary({
         subtotal: parseFloat(data.subtotal ?? String(frontendSubtotal)),
         processingFee: parseFloat(data.processingFee ?? "0"),
         finalTotal: parseFloat(data.finalTotal ?? String(frontendSubtotal)),
         cfg: data.paystackConfig,
+        orderId: String(data.orderId),
         orderNumber: data.orderNumber || "N/A",
       });
     },
@@ -541,55 +547,54 @@ export default function CartLinkCheckout() {
   const handleConfirmPay = async () => {
     if (!paymentSummary) return;
     setConfirmingPay(true);
-    const { cfg, orderNumber, finalTotal } = paymentSummary;
-    const PaystackPop = (window as any).PaystackPop;
-    if (PaystackPop && cfg) {
-      const handler = PaystackPop.setup({
-        ...cfg,
-        onClose: () => {
-          toast({ title: "Payment cancelled", description: "You can try again.", variant: "destructive" });
-          setConfirmingPay(false);
-          setPaymentSummary(null);
-        },
-        callback: (response: any) => {
-          if (response.status === "success" || response.status === "completed") {
-            const items: CompletedOrder["items"] = isBrowseMode
-              ? selectedBrowseItems.map((e) => ({
-                  productId: e.product.id,
-                  name: e.product.name,
-                  price: e.product.price,
-                  image: e.product.image,
-                  quantity: e.qty,
-                }))
-              : cart?.items ?? [];
-            setPaymentSummary(null);
-            setCompletedOrder({
-              orderNumber,
-              storeName: cart?.storeName ?? "",
-              items,
-              subtotal: finalTotal,
-              address: address.trim(),
-              date: new Date().toLocaleDateString("en-GH", { year: "numeric", month: "short", day: "numeric" }),
-            });
-          }
-          setConfirmingPay(false);
-        },
+    const { cfg, orderId, orderNumber, finalTotal } = paymentSummary;
+    const reference = String(cfg?.reference || cfg?.ref || "");
+    try {
+      if (!reference || !(cfg?.key || cfg?.publicKey) || !(cfg?.accessCode || cfg?.access_code)) {
+        throw new Error("Payment details are incomplete. Please close this window and try again.");
+      }
+      resetPaystackGuard();
+      const paidReference = await PaystackInlineService.pay({
+        publicKey: cfg.key || cfg.publicKey,
+        email: cfg.email,
+        amount: cfg.amount,
+        reference,
+        currency: cfg.currency || "GHS",
+        accessCode: cfg.accessCode || cfg.access_code,
       });
-      handler.openIframe();
-    } else {
+      await verifyPublicPaystackPayment(paidReference, orderId);
+      const items: CompletedOrder["items"] = isBrowseMode
+        ? selectedBrowseItems.map((e) => ({
+            productId: e.product.id,
+            name: e.product.name,
+            price: e.product.price,
+            image: e.product.image,
+            quantity: e.qty,
+          }))
+        : cart?.items ?? [];
+      setPaymentSummary(null);
+      setCompletedOrder({
+        orderNumber,
+        storeName: cart?.storeName ?? "",
+        items,
+        subtotal: finalTotal,
+        address: address.trim(),
+        date: new Date().toLocaleDateString("en-GH", { year: "numeric", month: "short", day: "numeric" }),
+      });
+    } catch (error: any) {
+      const message = String(error?.message || "Payment could not be completed.");
+      if (
+        /could not load paystack payment tools|payment tools took too long to load/i.test(message) &&
+        cfg?.authorization_url
+      ) {
+        window.location.assign(cfg.authorization_url);
+        return;
+      }
+      toast({ title: "Payment not confirmed", description: message, variant: "destructive" });
+    } finally {
       setConfirmingPay(false);
     }
   };
-
-  useEffect(() => {
-    if (!document.getElementById("paystack-inline-js")) {
-      const script = document.createElement("script");
-      script.id = "paystack-inline-js";
-      script.src = "https://js.paystack.co/v2/inline.js";
-      script.async = true;
-      document.body.appendChild(script);
-    }
-  }, []);
 
   const handleUseLocation = useCallback(() => {
     if (!navigator.geolocation) {

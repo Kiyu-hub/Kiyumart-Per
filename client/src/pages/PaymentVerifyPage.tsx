@@ -3,7 +3,7 @@ import { clearPendingPayment } from "@/lib/pendingPayment";
 import PaymentStatusScreen from "@/components/mobile/PaymentStatusScreen";
 import { useLocation } from "wouter";
 import { useQuery } from "@tanstack/react-query";
-import { queryClient } from "@/lib/queryClient";
+import { fetchSameOriginJson, queryClient } from "@/lib/queryClient";
 import { useAuth } from "@/lib/auth";
 import { clearAllPersistedCheckoutCoupons } from "@/lib/checkoutCoupon";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -45,13 +45,11 @@ export default function PaymentVerifyPage() {
     queryFn: async () => {
       // Choose public or authenticated verify endpoint depending on auth state
       const url = isAuthenticated ? `/api/payments/verify/${reference}` : `/api/payments/verify-public/${reference}`;
-      const res = await fetch(url);
-      if (!res.ok) {
-        const errorData = await res.json().catch(() => ({}));
-        const errorMessage = errorData.userMessage || errorData.error || "Failed to verify payment. Please contact support with your payment reference.";
-        throw new Error(errorMessage);
-      }
-      const result = await res.json();
+      const result = await fetchSameOriginJson<VerificationResult>(
+        url,
+        { cache: "no-store" },
+        { timeoutMs: 30_000 },
+      );
       
       if (!result.verified && !result.message) {
         throw new Error("Payment verification returned unexpected result. Please contact support.");

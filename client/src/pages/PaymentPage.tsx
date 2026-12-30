@@ -148,7 +148,7 @@ export default function PaymentPage() {
               ? { channel: "card" }
               : {}),
         }),
-      });
+      }, { timeoutMs: choice?.method === "momo" ? 70_000 : 30_000 });
 
       if (choice?.method === "momo") {
         if (!data.momo || !data.reference) {
@@ -209,7 +209,8 @@ export default function PaymentPage() {
       try {
         const verification = await fetchSameOriginJson<PaymentVerificationResult>(
           `/api/payments/verify/${encodeURIComponent(reference)}`,
-          { cache: "no-store" }
+          { cache: "no-store" },
+          { timeoutMs: 30_000 },
         );
         const resolvedOrderId = verification.orderId || verification.transaction?.orderId;
         if (!verification.verified || !resolvedOrderId) {
@@ -224,7 +225,8 @@ export default function PaymentPage() {
 
         const verification = await fetchSameOriginJson<PaymentVerificationResult>(
           `/api/payments/verify-public/${encodeURIComponent(reference)}`,
-          { cache: "no-store" }
+          { cache: "no-store" },
+          { timeoutMs: 30_000 },
         );
         const resolvedOrderId = verification.orderId || verification.transaction?.orderId;
         if (!verification.verified || !resolvedOrderId) {

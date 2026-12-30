@@ -115,6 +115,7 @@ export default function GuestMobileCheckout({
       const result = await fetchSameOriginJson<{ verified?: boolean; orderId?: string }>(
         `/api/payments/verify-public/${encodeURIComponent(reference)}`,
         { cache: "no-store" },
+        { timeoutMs: 30_000 },
       );
       if (result.verified && String(result.orderId || "") === orderId) return;
       if (attempt < 3) await new Promise((resolve) => setTimeout(resolve, 1500));

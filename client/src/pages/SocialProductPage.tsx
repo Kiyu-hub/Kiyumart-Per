@@ -9,7 +9,12 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Loader2, ShoppingBag, ArrowLeft, ChevronLeft, ChevronRight, Star, Download, Share2, X, MapPin, Navigation, Phone, Mail, MessageSquare, CheckCircle2, Store, Truck } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
-import { loadPaystackInlineScript, PaystackInlineService } from "@/lib/paystackInline";
+import {
+  loadPaystackInlineScript,
+  PaystackInlineService,
+  resetPaystackGuard,
+  verifyPublicPaystackPayment,
+} from "@/lib/paystackInline";
 import { usePlatformSettings } from "@/hooks/usePlatformSettings";
 import { useMobileDevice } from "@/hooks/useMobileDevice";
 import { useSubpageDark } from "@/components/mobile/MobileSubpage";
@@ -35,6 +40,7 @@ interface SocialProduct {
   name: string;
   description: string;
   price: string;
+  discount?: number | null;
   images: string[];
   dynamicFields?: Record<string, unknown> | null;
   slug: string;
@@ -495,7 +501,8 @@ export default function SocialProductPage() {
     return total;
   }, 0);
 
-  const unitPrice = Math.max(0, basePrice + modifierAdjustment);
+  const discountedBase = basePrice * (1 - (Number(product?.discount) || 0) / 100);
+  const unitPrice = Math.max(0, discountedBase + modifierAdjustment);
   const totalAmount = unitPrice * quantity;
   const processingFeePercent = resolveProcessingFeePercent(platformSettings.processingFeePercent);
   const mobileProcessingFee = computeExactProcessingFee(totalAmount, processingFeePercent / 100);
@@ -602,7 +609,7 @@ export default function SocialProductPage() {
         amount: totalAmount,
         ...(momo ? { momo } : {}),
       }),
-    });
+    }, { timeoutMs: momo ? 70_000 : 30_000 });
   };
 
   const prepareMobileCardPayment = async (): Promise<GuestPaymentPrepared> => {
@@ -687,14 +694,20 @@ export default function SocialProductPage() {
     setConfirmingPay(true);
     const { cfg, orderId, orderNumber, finalTotal } = paymentSummary;
     try {
-      await PaystackInlineService.pay({
+      const reference = String(cfg?.reference || cfg?.ref || "");
+      if (!reference || !(cfg?.key || cfg?.publicKey) || !(cfg?.accessCode || cfg?.access_code)) {
+        throw new Error("Payment details are incomplete. Please close this window and try again.");
+      }
+      resetPaystackGuard();
+      const paidReference = await PaystackInlineService.pay({
         publicKey: cfg.key || cfg.publicKey,
         email: cfg.email,
         amount: cfg.amount,
-        reference: cfg.reference || cfg.ref,
-        currency: "GHS",
+        reference,
+        currency: cfg.currency || "GHS",
         accessCode: cfg.accessCode || cfg.access_code,
       });
+      await verifyPublicPaystackPayment(paidReference, String(orderId));
       setPaymentSummary(null);
       setCompletedOrder({
         orderId,
@@ -708,13 +721,16 @@ export default function SocialProductPage() {
           ? `Pickup at ${product.store?.location || product.store?.name || "the store"}`
           : address.trim(),
       });
-    } catch {
-      if (cfg.authorization_url) {
-        window.location.href = cfg.authorization_url;
-      } else {
-        toast({ title: "Payment cancelled" });
-        setPaymentSummary(null);
+    } catch (error: any) {
+      const message = String(error?.message || "Payment could not be completed.");
+      if (
+        /could not load paystack payment tools|payment tools took too long to load/i.test(message) &&
+        cfg?.authorization_url
+      ) {
+        window.location.assign(cfg.authorization_url);
+        return;
       }
+      toast({ title: "Payment not confirmed", description: message, variant: "destructive" });
     } finally {
       setConfirmingPay(false);
     }

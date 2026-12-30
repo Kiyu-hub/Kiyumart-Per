@@ -127,12 +127,16 @@ async function fetchWithApiFallback(url: string, init?: RequestInit): Promise<Re
   throw lastError || new Error(`API request failed for ${url}`);
 }
 
-export async function fetchSameOrigin(url: string, init?: RequestInit): Promise<Response> {
+export async function fetchSameOrigin(
+  url: string,
+  init?: RequestInit,
+  timeoutMs = SAME_ORIGIN_TIMEOUT_MS,
+): Promise<Response> {
   let timeoutId: ReturnType<typeof setTimeout> | undefined;
 
   try {
     const controller = new AbortController();
-    timeoutId = setTimeout(() => controller.abort(), SAME_ORIGIN_TIMEOUT_MS);
+    timeoutId = setTimeout(() => controller.abort(), timeoutMs);
     const signal =
       init?.signal && typeof AbortSignal !== "undefined" && "any" in AbortSignal
         ? AbortSignal.any([init.signal, controller.signal])
@@ -145,7 +149,7 @@ export async function fetchSameOrigin(url: string, init?: RequestInit): Promise<
     });
   } catch (error: any) {
     if (error instanceof Error && error.name === "AbortError") {
-      throw new Error(`Request timed out after ${SAME_ORIGIN_TIMEOUT_MS}ms for ${url}`);
+      throw new Error(`Request timed out after ${timeoutMs}ms for ${url}`);
     }
     throw error instanceof Error ? error : new Error(String(error));
   } finally {
@@ -170,8 +174,12 @@ function friendlyStatusMessage(status: number, fallback: string): string {
   return fallback;
 }
 
-export async function fetchSameOriginJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetchSameOrigin(url, init);
+export async function fetchSameOriginJson<T>(
+  url: string,
+  init?: RequestInit,
+  options?: { timeoutMs?: number },
+): Promise<T> {
+  const res = await fetchSameOrigin(url, init, options?.timeoutMs);
   const text = await res.text();
   const parsed = safeParseJson(text);
 

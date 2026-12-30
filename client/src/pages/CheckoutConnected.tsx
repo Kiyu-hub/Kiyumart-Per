@@ -729,7 +729,7 @@ export default function CheckoutConnected() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(paymentPayload),
-      });
+      }, { timeoutMs: choice?.method === "momo" ? 70_000 : 30_000 });
 
       // Mobile Money on our own screens: the request is on the buyer's phone now.
       if ((paymentData as any)?.momo && (paymentData as any)?.reference) {
@@ -785,12 +785,14 @@ export default function CheckoutConnected() {
       try {
         verification = await fetchSameOriginJson<PaymentVerificationResult>(
           `/api/payments/verify/${encodeURIComponent(reference)}`,
-          { cache: "no-store" }
+          { cache: "no-store" },
+          { timeoutMs: 30_000 },
         );
       } catch {
         verification = await fetchSameOriginJson<PaymentVerificationResult>(
           `/api/payments/verify-public/${encodeURIComponent(reference)}`,
-          { cache: "no-store" }
+          { cache: "no-store" },
+          { timeoutMs: 30_000 },
         );
       }
 

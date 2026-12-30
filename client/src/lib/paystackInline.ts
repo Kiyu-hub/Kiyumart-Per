@@ -29,6 +29,7 @@ export interface InlinePaystackConfig {
 }
 
 import { savePendingPayment, clearPendingPayment } from "@/lib/pendingPayment";
+import { fetchSameOriginJson } from "@/lib/queryClient";
 
 const LOAD_FAILED = "Could not load Paystack payment tools.";
 const LOAD_TIMEOUT_MS = 15_000;
@@ -56,6 +57,44 @@ export function loadPaystackInlineScript(): Promise<void> {
 
 export function resetPaystackGuard() {
   paystackPaymentInProgress = false;
+}
+
+export async function verifyPublicPaystackPayment(reference: string, expectedOrderId: string): Promise<void> {
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    let result: {
+      verified?: boolean;
+      orderId?: string;
+      message?: string;
+      transaction?: { orderId?: string };
+    };
+    try {
+      result = await fetchSameOriginJson<{
+        verified?: boolean;
+        orderId?: string;
+        message?: string;
+        transaction?: { orderId?: string };
+      }>(
+        `/api/payments/verify-public/${encodeURIComponent(reference)}`,
+        { cache: "no-store" },
+        { timeoutMs: 30_000 },
+      );
+    } catch {
+      if (attempt === 3) break;
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      continue;
+    }
+
+    if (result.verified) {
+      const verifiedOrderId = String(result.orderId || result.transaction?.orderId || "");
+      if (verifiedOrderId !== expectedOrderId) {
+        throw new Error("Payment confirmation did not match this order. Contact support before trying again.");
+      }
+      return;
+    }
+    if (attempt < 3) await new Promise((resolve) => setTimeout(resolve, 1500));
+  }
+
+  throw new Error("Payment was received, but confirmation is taking longer than expected. Please don't retry the payment yet; contact support with your payment reference.");
 }
 
 export class PaystackInlineService {

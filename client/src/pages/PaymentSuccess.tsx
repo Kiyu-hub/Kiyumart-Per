@@ -67,15 +67,21 @@ export default function PaymentSuccess() {
         if (reference) {
           const result = await fetchSameOriginJson<{ verified: boolean; order?: Order }>(
             `/api/payments/verify-public/${encodeURIComponent(reference)}`,
+            { cache: "no-store" },
+            { timeoutMs: 30_000 },
           );
           if (!result.verified || !result.order) {
             throw new Error("Payment confirmation is not available yet");
           }
           return result.order;
         }
-        return fetchSameOriginJson<Order>(`/api/orders/${encodeURIComponent(orderId!)}/payment-confirmation`);
+        return fetchSameOriginJson<Order>(
+          `/api/orders/${encodeURIComponent(orderId!)}/payment-confirmation`,
+          { cache: "no-store" },
+          { timeoutMs: 30_000 },
+        );
       }
-      return fetchSameOriginJson<Order>(`/api/orders/${orderId}`);
+      return fetchSameOriginJson<Order>(`/api/orders/${orderId}`, { cache: "no-store" }, { timeoutMs: 30_000 });
     },
     enabled: !!orderId && !authLoading,
     // Retry generously — the server may still be processing the payment when we land here
