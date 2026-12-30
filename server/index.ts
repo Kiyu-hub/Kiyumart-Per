@@ -1504,6 +1504,13 @@ app.use(cookieParser());
     console.warn('[BOOT] Could not start notification reminder worker:', (e as any)?.message ?? String(e));
   }
 
+  try {
+    const { runSellerSubaccountWorker } = await import('./workers/sellerSubaccountWorker');
+    runSellerSubaccountWorker();
+  } catch (e) {
+    console.warn('[BOOT] Could not start seller subaccount worker:', (e as any)?.message ?? String(e));
+  }
+
 })().catch((error) => {
   console.error("[BOOT] Fatal bootstrap error:", error?.stack || error?.message || error);
   process.exit(1);

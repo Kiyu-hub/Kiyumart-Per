@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import axios from "axios";
 import { paystackService } from "../paystack";
-import { upsertMomoSubaccount, verifyMomoSubaccount } from "../sellerSubaccount";
+import { isExactMomoSubaccountMatch, upsertMomoSubaccount, verifyMomoSubaccount } from "../sellerSubaccount";
 
 async function run() {
   const originalPost = axios.post;
@@ -12,6 +12,32 @@ async function run() {
   const originalFetch = globalThis.fetch;
 
   try {
+    const expectedWallet = { provider: "mtn", mobileNumber: "0241234567" };
+    assert.equal(isExactMomoSubaccountMatch({
+      active: true,
+      currency: "GHS",
+      account_number: "0241234567",
+      settlement_bank: "MTN",
+    }, expectedWallet), true);
+    assert.equal(isExactMomoSubaccountMatch({
+      active: true,
+      currency: "",
+      account_number: "0241234567",
+      settlement_bank: "MTN",
+    }, expectedWallet), true, "Paystack may omit currency");
+    assert.equal(isExactMomoSubaccountMatch({
+      active: false,
+      currency: "GHS",
+      account_number: "0241234567",
+      settlement_bank: "MTN",
+    }, expectedWallet), false);
+    assert.equal(isExactMomoSubaccountMatch({
+      active: true,
+      currency: "GHS",
+      account_number: "0241234567",
+      settlement_bank: "TVL",
+    }, expectedWallet), false);
+
     (axios as any).post = async () => ({ data: { status: false, message: "Invalid Mobile Money account" } });
     await assert.rejects(
       paystackService.createSubaccount({

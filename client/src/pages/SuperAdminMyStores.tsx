@@ -119,16 +119,26 @@ export default function SuperAdminMyStores() {
       const response = await apiRequest("DELETE", `/api/admin/my-stores/${storeId}`, { confirmStoreName });
       return response.json();
     },
-    onSuccess: async () => {
+    onSuccess: async (result) => {
       setStoreToRemove(null);
       setRemoveConfirmation("");
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["/api/admin/my-stores"] }),
         queryClient.invalidateQueries({ queryKey: ["/api/stores"] }),
       ]);
+      const failures = Array.isArray(result?.paystackDeactivationFailures) ? result.paystackDeactivationFailures : [];
+      const deactivatedCount = Number(result?.paystackSubaccountsDeactivated || 0);
+      const stillUsed = result?.paystackSubaccountStillUsedByActiveStore === true;
       toast({
-        title: "Store removed from the marketplace",
-        description: "Its products are inactive. Order, payment, payout, accounting, and seller-account history is preserved.",
+        title: failures.length ? "Store removed; Paystack cleanup will retry" : "Store removed from the marketplace",
+        description: failures.length
+          ? `Its products are inactive and financial history is preserved. ${failures.length} Paystack account(s) could not be disabled; background reconciliation will retry.`
+          : stillUsed
+            ? "Its products are inactive and financial history is preserved. The Paystack account remains active because another active store uses it."
+            : deactivatedCount
+              ? "Its products are inactive, its orphaned Paystack account was disabled, and financial history is preserved."
+              : "Its products are inactive. Order, payment, payout, accounting, and seller-account history is preserved.",
+        ...(failures.length ? { variant: "destructive" as const } : {}),
       });
     },
     onError: (error: any) => toast({

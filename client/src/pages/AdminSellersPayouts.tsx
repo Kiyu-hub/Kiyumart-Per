@@ -57,6 +57,8 @@ interface Seller {
   isApproved: boolean;
   hasPayoutSetup?: boolean;
   payoutType?: string | null;
+  hasActiveStore?: boolean;
+  storeName?: string | null;
   totalPaid: number | string;
   pendingAmount: number | string;
   payoutCount: number;
@@ -445,6 +447,7 @@ export default function AdminSellersPayouts() {
     const totalPaid = sellerRows.reduce((sum, seller) => sum + toNumber(seller.totalPaid), 0);
     const totalPending = sellerRows.reduce((sum, seller) => sum + toNumber(seller.pendingAmount), 0);
     const activeSellers = sellerRows.filter((seller) =>
+      (seller.hasActiveStore !== false || toNumber(seller.pendingAmount) > 0) &&
       seller.isApproved &&
       seller.hasPayoutSetup !== false &&
       (toNumber(seller.pendingAmount) > 0 || Number(seller.completedPayoutCount || 0) > 0)
@@ -485,7 +488,11 @@ export default function AdminSellersPayouts() {
   }, [pendingPayoutRows, sellerRows]);
 
   const filteredSellers = useMemo(() => {
-    let rows = sellerRows;
+    let rows = queueTab === "completed" || queueTab === "verified_paid"
+      ? sellerRows
+      : sellerRows.filter((seller) =>
+          seller.hasActiveStore !== false || toNumber(seller.pendingAmount) > 0
+        );
     const processingSellerIds = new Set(
       pendingPayoutRows
         .filter((payout) => payout.status === "processing")
@@ -513,7 +520,7 @@ export default function AdminSellersPayouts() {
     } else if (queueTab === "processing") {
       rows = rows.filter((seller) => processingSellerIds.has(seller.id));
     } else if (queueTab === "completed") {
-      rows = rows.filter((seller) => Number(seller.completedPayoutCount || 0) > 0 && seller.hasPayoutSetup !== false);
+      rows = rows.filter((seller) => Number(seller.completedPayoutCount || 0) > 0);
     } else if (queueTab === "verified_paid") {
       rows = rows.filter((seller) => Number(seller.completedPayoutCount || 0) > 0);
     } else if (queueTab === "audit_required") {
@@ -525,10 +532,10 @@ export default function AdminSellersPayouts() {
     return rows;
   }, [queueTab, pendingPayoutRows, searchQuery, sellerRows]);
   const tabCounts = useMemo(() => ({
-    all: sellerRows.length,
+    all: sellerRows.filter((seller) => seller.hasActiveStore !== false || toNumber(seller.pendingAmount) > 0).length,
     pending: sellerRows.filter((seller) => toNumber(seller.pendingAmount) > 0).length,
     processing: pendingPayoutRows.filter((payout) => payout.status === "processing").length,
-    completed: sellerRows.filter((seller) => Number(seller.completedPayoutCount || 0) > 0 && seller.hasPayoutSetup !== false).length,
+    completed: sellerRows.filter((seller) => Number(seller.completedPayoutCount || 0) > 0).length,
     verified_paid: sellerRows.filter((seller) => Number(seller.completedPayoutCount || 0) > 0).length,
     audit_required: new Set(
       pendingPayoutRows
@@ -536,7 +543,7 @@ export default function AdminSellersPayouts() {
         .map((payout) => payout.sellerId)
         .filter(Boolean)
     ).size,
-    missing_setup: sellerRows.filter((seller) => seller.isApproved && seller.hasPayoutSetup === false).length,
+    missing_setup: sellerRows.filter((seller) => seller.hasActiveStore !== false && seller.isApproved && seller.hasPayoutSetup === false).length,
   }), [pendingPayoutRows, sellerRows]);
 
   const filteredPayouts = useMemo(() => {
@@ -744,6 +751,7 @@ export default function AdminSellersPayouts() {
         <MobileSellerShell title={selectedSeller.name} testId="m-admin-seller-payout">
           <PayoutStatRow items={[{ value: ghs(selectedSeller.pendingAmount), label: "Pending" }, { value: ghs(selectedSeller.totalPaid), label: "Paid" }, { value: selectedSeller.payoutCount, label: "Payouts" }]} />
           <Muted>{methodOf(selectedSeller)}{selectedSeller.lastPayoutAt ? ` · last paid ${shortDate(selectedSeller.lastPayoutAt)}` : ""}</Muted>
+          {selectedSeller.hasActiveStore === false && <Muted>{selectedSeller.storeName ? `${selectedSeller.storeName} was removed. ` : "This seller has no active store. "}Unsettled balances and payout history are retained.</Muted>}
           <PaystackReconciliationPanel
             sellerId={selectedSeller.id}
             payoutReferences={sellerPayoutRows.flatMap((payout) => [
@@ -972,6 +980,12 @@ export default function AdminSellersPayouts() {
                   </Badge>
                 </div>
               </div>
+              {selectedSeller.hasActiveStore === false && (
+                <p className="text-sm text-muted-foreground">
+                  {selectedSeller.storeName ? `${selectedSeller.storeName} was removed. ` : "This seller has no active store. "}
+                  Unsettled balances and payout history are retained.
+                </p>
+              )}
               {payoutAutomation?.enabled && (
                 <p className="text-xs text-muted-foreground dark:text-white/70">
                   Paystack split settlements are verified separately and never transferred twice.

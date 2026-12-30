@@ -12,10 +12,19 @@ import {
   resolveGhanaMobileMoneyBankCode,
 } from "./paystack";
 import { isPaystackSubaccountCode } from "./sellerSplit";
+import { readPaystackBoolean } from "./paystackSubaccountStatus";
 
 export interface MomoDetails {
   provider: string;
   mobileNumber: string;
+}
+
+export function isExactMomoSubaccountMatch(account: Record<string, unknown>, details: MomoDetails): boolean {
+  const currency = String(account.currency || "").trim().toUpperCase();
+  return readPaystackBoolean(account.active) === true &&
+    (!currency || currency === "GHS") &&
+    normalizeGhanaMobileMoneyNumber(String(account.account_number || "")) === details.mobileNumber &&
+    normalizeGhanaMobileMoneyProvider(String(account.settlement_bank || "")) === details.provider;
 }
 
 export function normalizeMomoDetails(raw: any): MomoDetails | null {

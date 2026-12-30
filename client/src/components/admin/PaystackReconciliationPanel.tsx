@@ -396,7 +396,7 @@ export default function PaystackReconciliationPanel({
                 <Button variant="outline" size="sm" onClick={() => void reconcileSellerWallets()} disabled={reconcilingWallets}>
                   {reconcilingWallets ? "Checking Paystack..." : "Verify current seller wallets"}
                 </Button>
-                <Muted>Checks active status, GHS when reported, wallet number and network. Paystack's is_verified flag is informational.</Muted>
+                <Muted>Checks active status, GHS when reported, wallet number and network. Orphaned KiyuMart accounts are disabled automatically every 15 minutes; payout history is retained.</Muted>
                 {walletReconcileMessage && <Muted>{walletReconcileMessage}</Muted>}
               </div>
             )}
@@ -550,6 +550,7 @@ export default function PaystackReconciliationPanel({
              )}
            </div>
            {!sellerId && walletReconcileMessage && <p className="mb-2 text-xs text-muted-foreground">{walletReconcileMessage}</p>}
+           {!sellerId && <p className="mb-2 text-xs text-muted-foreground">Orphaned KiyuMart subaccounts are disabled automatically every 15 minutes; payout history is retained.</p>}
             {sellerAccounts.length === 0 && unmatchedAccounts.length === 0 ? <p className="py-3 text-sm text-muted-foreground">No payout accounts found.</p> : (
               <div className="divide-y border-y">
                 {sellerAccounts.map((account) => renderAccountDetails(account))}

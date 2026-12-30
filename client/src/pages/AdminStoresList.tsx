@@ -473,12 +473,27 @@ export default function AdminStoresList() {
 
   const deleteStoreMutation = useMutation({
     mutationFn: async ({ storeId, storeName }: { storeId: string; storeName: string }) => {
-      return apiRequest("DELETE", `/api/stores/${storeId}`, { confirmStoreName: storeName });
+      const response = await apiRequest("DELETE", `/api/stores/${storeId}`, { confirmStoreName: storeName });
+      return response.json();
     },
-    onSuccess: () => {
-      toast({ title: "Store removed", description: "Its storefront is hidden. Order and financial history remains available for audit." });
+    onSuccess: (result) => {
+      const failures = Array.isArray(result?.paystackDeactivationFailures) ? result.paystackDeactivationFailures : [];
+      const deactivatedCount = Number(result?.paystackSubaccountsDeactivated || 0);
+      const stillUsed = result?.paystackSubaccountStillUsedByActiveStore === true;
+      toast({
+        title: failures.length ? "Store removed; Paystack cleanup will retry" : "Store removed",
+        description: failures.length
+          ? `Its storefront is hidden and financial history is preserved. ${failures.length} Paystack account(s) could not be disabled; background reconciliation will retry.`
+          : stillUsed
+            ? "Its storefront is hidden and financial history is preserved. The Paystack account remains active because another active store uses it."
+            : deactivatedCount
+              ? "Its storefront is hidden, its orphaned Paystack account was disabled, and financial history is preserved."
+              : "Its storefront is hidden. Order and financial history remains available for audit.",
+        ...(failures.length ? { variant: "destructive" as const } : {}),
+      });
       queryClient.invalidateQueries({ queryKey: ["/api/admin/stores"] });
       queryClient.invalidateQueries({ queryKey: ["/api/stores"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/sellers"] });
     },
     onError: (error: any) => {
       toast({

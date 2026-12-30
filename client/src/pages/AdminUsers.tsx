@@ -100,11 +100,14 @@ export default function AdminUsers() {
       const failedDeactivations = Array.isArray(result?.paystackDeactivationFailures)
         ? result.paystackDeactivationFailures
         : [];
+      const stillUsedCount = Number(result?.paystackSubaccountsStillUsed || 0);
       toast({
         title: failedDeactivations.length ? "User deleted; Paystack cleanup needed" : "Success",
         description: failedDeactivations.length
-          ? `User was deleted, but ${failedDeactivations.length} Paystack subaccount(s) could not be deactivated. Deactivate them from the Paystack dashboard.`
-          : "User has been permanently deleted",
+          ? `User was deleted, but ${failedDeactivations.length} Paystack subaccount(s) could not be deactivated. Reconciliation will retry KiyuMart-managed accounts; verify older accounts in Paystack.`
+          : stillUsedCount
+            ? `User was deleted. ${stillUsedCount} Paystack subaccount(s) remain active because another active store still uses them.`
+            : "User has been permanently deleted",
         ...(failedDeactivations.length ? { variant: "destructive" as const } : {}),
       });
       queryClient.invalidateQueries({ queryKey: ["/api/users"] });

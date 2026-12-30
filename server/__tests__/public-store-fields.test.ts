@@ -128,11 +128,13 @@ async function run() {
   const stores = [
     fakeStore("store1", "seller1", { sellerName: "Seller One", averageRating: "4.50", totalOrders: 3, productCount: 7 }),
     fakeStore("store2", "seller2", { isListed: false, sellerName: "Seller Two", averageRating: "0", totalOrders: 0, productCount: 0 }),
+    fakeStore("store-deleted", "seller3", { isActive: false, isApproved: false, deletedAt: new Date(), sellerName: "Deleted Seller" }),
   ];
   let activeProductsForStore2: any[] = [];
   const usersById: Record<string, any> = {
     seller1: { id: "seller1", email: "seller1@example.invalid", role: "seller", isApproved: true, isActive: true, emailVerified: true, profileImage: "https://example.invalid/p1.png" },
     seller2: { id: "seller2", email: "seller2@example.invalid", role: "seller", isApproved: true, isActive: true, emailVerified: true, profileImage: null },
+    seller3: { id: "seller3", email: "seller3@example.invalid", role: "seller", isApproved: true, isActive: true, emailVerified: true, profileImage: null },
     buyer1: { id: "buyer1", email: "buyer1@example.invalid", role: "buyer", isApproved: true, isActive: true, emailVerified: true },
     super1: { id: "super1", email: "super1@example.invalid", role: "super_admin", isApproved: true, isActive: true, emailVerified: true },
   };
@@ -153,7 +155,11 @@ async function run() {
   s.getStore = async (id: string) => stores.find((st) => st.id === id);
   s.getStoreByPrimarySeller = async (sellerId: string) => stores.find((st) => st.primarySellerId === sellerId);
   s.getUser = async (id: string) => usersById[id];
-  s.ensureStoreForSeller = async (sellerId: string) => stores.find((st) => st.primarySellerId === sellerId);
+  s.ensureStoreForSeller = async (sellerId: string) => {
+    const store = stores.find((st) => st.primarySellerId === sellerId);
+    if (store?.deletedAt) throw new Error("This store was removed by an administrator. Contact support before creating another store.");
+    return store;
+  };
 
   // Block any accidental outbound network call during the test
   const realFetch = (globalThis as any).fetch.bind(globalThis);
@@ -188,7 +194,7 @@ async function run() {
     console.log("GET /api/admin/stores (protected listing management)");
     r = await fetch(`${base}/api/admin/stores`, { headers: auth("super1") });
     body = await r.json();
-    check(r.status === 200 && body.length === 2 && body.some((store: any) => store.id === "store2" && store.isListed === false), "admin can see hidden stores");
+    check(r.status === 200 && body.length === 3 && body.some((store: any) => store.id === "store2" && store.isListed === false), "admin can see hidden and archived stores");
     r = await fetch(`${base}/api/admin/stores/store2/listing`, {
       method: "PATCH",
       headers: { ...auth("super1"), "Content-Type": "application/json" },
@@ -235,6 +241,8 @@ async function run() {
     body = await r.json();
     check(r.status === 200, "returns 200");
     assertPublicShape("by-seller", body);
+    r = await fetch(`${base}/api/stores/by-seller/seller3`);
+    check(r.status === 404, "deleted store is not exposed by seller profile");
 
     console.log("Public response is identical for privileged callers (no role-based leakage)");
     r = await fetch(`${base}/api/stores/store1`, { headers: auth("super1") });
@@ -250,6 +258,9 @@ async function run() {
     check(r.status === 403, "buyer cannot use /api/stores/my-store (403)");
     r = await fetch(`${base}/api/stores/my-store`);
     check(r.status === 401, "anonymous cannot use /api/stores/my-store (401)");
+    r = await fetch(`${base}/api/stores/my-store`, { headers: auth("seller3") });
+    body = await r.json();
+    check(r.status === 410 && body.code === "STORE_REMOVED", "seller cannot recreate a store after an admin removal");
 
     console.log("Protected admin store dashboard gates unchanged");
     r = await fetch(`${base}/api/admin/stores/store1/dashboard`);

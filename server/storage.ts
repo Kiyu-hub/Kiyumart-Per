@@ -3419,6 +3419,8 @@ export class DbStorage implements IStorage {
     payoutCount: number;
     completedPayoutCount: number;
     lastPayoutAt: Date | null;
+    hasActiveStore: boolean;
+    storeName: string | null;
   }>> {
     await this.repairUnsafeSellerPayoutRecords(500);
 
@@ -3428,15 +3430,30 @@ export class DbStorage implements IStorage {
       email: users.email,
       phone: users.phone,
       isApproved: users.isApproved,
+    })
+      .from(users)
+      .where(eq(users.role, "seller"))
+      .orderBy(asc(users.name));
+    const storeRows = await db.select({
+      id: stores.id,
+      primarySellerId: stores.primarySellerId,
+      name: stores.name,
+      isActive: stores.isActive,
+      deletedAt: stores.deletedAt,
       payoutType: stores.payoutType,
       paystackSubaccountId: stores.paystackSubaccountId,
       payoutDetails: stores.payoutDetails,
       isPayoutVerified: stores.isPayoutVerified,
     })
-      .from(users)
-      .leftJoin(stores, eq(stores.primarySellerId, users.id))
-      .where(eq(users.role, "seller"))
-      .orderBy(asc(users.name));
+      .from(stores)
+      .orderBy(desc(stores.createdAt));
+    const storesBySellerId = new Map<string, typeof storeRows>();
+    for (const store of storeRows) {
+      if (!store.primarySellerId) continue;
+      const sellerStores = storesBySellerId.get(store.primarySellerId) || [];
+      sellerStores.push(store);
+      storesBySellerId.set(store.primarySellerId, sellerStores);
+    }
 
     const payoutRows = await db.select().from(sellerPayouts);
     const commissionRows = await db.select({
@@ -3447,7 +3464,10 @@ export class DbStorage implements IStorage {
     }).from(commissions);
 
     return sellerRows.map((seller) => {
-      const setupState = this.getSellerPayoutSetupState(seller);
+      const linkedStores = storesBySellerId.get(seller.id) || [];
+      const activeStore = linkedStores.find((store) => !store.deletedAt && store.isActive !== false);
+      const payoutStore = activeStore || linkedStores[0] || null;
+      const setupState = this.getSellerPayoutSetupState(payoutStore);
       const sellerPayoutRows = payoutRows
         .filter((payout) => payout.sellerId === seller.id)
         .map((payout) => this.normalizeSellerPayoutForDisplay(payout, setupState));
@@ -3483,6 +3503,8 @@ export class DbStorage implements IStorage {
         payoutCount: sellerPayoutRows.length,
         completedPayoutCount: verifiedCompletedPayouts.length,
         lastPayoutAt,
+        hasActiveStore: Boolean(activeStore),
+        storeName: payoutStore?.name || null,
       };
     });
   }
@@ -5922,6 +5944,14 @@ export class DbStorage implements IStorage {
       console.log(`[ensureStoreForSeller] Store ${existingStore.id} already exists for seller ${sellerId}`);
       return existingStore;
     }
+    const [deletedStore] = await db.select({ id: stores.id })
+      .from(stores)
+      .where(and(eq(stores.primarySellerId, sellerId), isNotNull(stores.deletedAt)))
+      .orderBy(desc(stores.deletedAt))
+      .limit(1);
+    if (deletedStore) {
+      throw new Error("This store was removed by an administrator. Contact support before creating another store.");
+    }
 
     // Get seller details
     const seller = await this.getUser(sellerId);
@@ -6065,7 +6095,8 @@ export class DbStorage implements IStorage {
   async getStoreByPrimarySeller(sellerId: string): Promise<Store | undefined> {
     const result = await db.select()
       .from(stores)
-      .where(eq(stores.primarySellerId, sellerId))
+      .where(and(eq(stores.primarySellerId, sellerId), isNull(stores.deletedAt)))
+      .orderBy(desc(stores.isActive), desc(stores.isApproved), desc(stores.createdAt))
       .limit(1);
     return result[0];
   }

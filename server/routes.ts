@@ -9,6 +9,10 @@ import path from "path";
 import fs from "fs/promises";
 import { randomUUID, randomInt } from "crypto";
 import { storage } from "./storage";
+import {
+  deactivateSubaccountIfOrphaned,
+  reconcileSellerSubaccounts,
+} from "./sellerAccountReconciliation";
 import { db } from "../db";
 import { toAdminProductCatalog } from "./adminProductCatalog";
 import { deleteCloudinaryAssetIfUnreferenced } from "./imageDeletion";
@@ -721,6 +725,23 @@ function resolvePaystackPublicKey(settings: { paystackPublicKey?: string | null 
 
 function resolvePaystackSecretKey(settings: { paystackSecretKey?: string | null } | null | undefined): string {
   return resolvePaystackKeyPair(settings as any).secretKey;
+}
+
+async function deactivateDeletedStoreSubaccount(rawCode: unknown) {
+  const code = String(rawCode || "").trim();
+  if (!code) return { deactivated: false, stillUsed: false, failures: [] as Array<{ code: string; error: string }> };
+  try {
+    const result = await deactivateSubaccountIfOrphaned(code);
+    return {
+      deactivated: result.deactivated,
+      stillUsed: Boolean(result.stillUsed),
+      failures: [] as Array<{ code: string; error: string }>,
+    };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Paystack subaccount deactivation failed.";
+    console.error(`[ADMIN] Deleted store subaccount ${code} could not be deactivated:`, message);
+    return { deactivated: false, stillUsed: false, failures: [{ code, error: message }] };
+  }
 }
 
 // Ensures the account configured via SUPER_ADMIN_EMAIL is a super_admin. If a
@@ -5642,42 +5663,16 @@ export async function registerRoutes(app: Express): Promise<Server> {
       console.info(`[ADMIN] Hard delete completed user ${req.params.id}`);
       const paystackDeactivationFailures: Array<{ code: string; error: string }> = [];
       let deactivatedSubaccountCount = 0;
-      if (sellerSubaccountCodes.length > 0) {
-        let settings: any;
+      let subaccountsStillInUse = 0;
+      for (const code of sellerSubaccountCodes) {
         try {
-          settings = await storage.getPlatformSettings();
-        } catch (settingsError: any) {
-          const reason = String(settingsError?.message || "Paystack settings could not be loaded.");
-          paystackDeactivationFailures.push(...sellerSubaccountCodes.map((code) => ({ code, error: reason })));
-        }
-        if (!settings && paystackDeactivationFailures.length === 0) {
-          paystackDeactivationFailures.push(...sellerSubaccountCodes.map((code) => ({
-            code,
-            error: "Paystack settings are unavailable.",
-          })));
-        }
-        if (settings) {
-          const secretKey = resolvePaystackSecretKey(settings);
-          if (!secretKey) {
-            paystackDeactivationFailures.push(...sellerSubaccountCodes.map((code) => ({
-              code,
-              error: "No usable Paystack secret key is configured.",
-            })));
-          } else {
-            for (const code of sellerSubaccountCodes) {
-              try {
-                const result = await paystackService.updateSubaccount(code, { active: false }, secretKey);
-                if (result.data.active !== false) {
-                  throw new Error("Paystack did not confirm that the subaccount is inactive.");
-                }
-                deactivatedSubaccountCount += 1;
-              } catch (deactivationError: any) {
-                const reason = String(deactivationError?.message || "Paystack subaccount deactivation failed.");
-                paystackDeactivationFailures.push({ code, error: reason });
-                console.error(`[ADMIN] Seller ${user.id} was deleted, but Paystack subaccount ${code} could not be deactivated:`, reason);
-              }
-            }
-          }
+          const result = await deactivateSubaccountIfOrphaned(code);
+          if (result.deactivated) deactivatedSubaccountCount += 1;
+          if (result.stillUsed) subaccountsStillInUse += 1;
+        } catch (deactivationError: any) {
+          const reason = String(deactivationError?.message || "Paystack subaccount deactivation failed.");
+          paystackDeactivationFailures.push({ code, error: reason });
+          console.error(`[ADMIN] Seller ${user.id} was deleted, but Paystack subaccount ${code} could not be deactivated:`, reason);
         }
       }
 
@@ -5685,6 +5680,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         success: true,
         message: "User and all related data deleted successfully",
         paystackSubaccountsDeactivated: deactivatedSubaccountCount,
+        paystackSubaccountsStillUsed: subaccountsStillInUse,
         paystackDeactivationFailures,
       });
     } catch (error: any) {
@@ -27637,10 +27633,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
           return res.status(409).json({ error: "This store has already been removed." });
         }
         clearProductListCache();
+        const paystackCleanup = await deactivateDeletedStoreSubaccount(store.paystackSubaccountId);
         res.json({
           success: true,
           archived: true,
           preserved: ["orders", "payments", "payouts", "accounting history", "seller account"],
+          paystackSubaccountsDeactivated: paystackCleanup.deactivated ? 1 : 0,
+          paystackSubaccountStillUsedByActiveStore: paystackCleanup.stillUsed,
+          paystackDeactivationFailures: paystackCleanup.failures,
         });
       } catch (error: any) {
         sendApiError(res, error);
@@ -27783,7 +27783,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         isApproved: isApproved === "true" ? true : isApproved === "false" ? false : undefined,
       });
       // KM-006: public endpoint — allowlisted fields only.
-      res.json(toPublicStores(stores.filter((store: any) => store.isListed !== false)));
+      res.json(toPublicStores(stores.filter((store: any) => !store.deletedAt && store.isListed !== false)));
     } catch (error: any) {
       sendApiError(res, error);
     }
@@ -27920,7 +27920,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
         console.warn(`[/api/stores/my-store] Failed to ensure store for seller ${req.user!.id}:`, storeError.message);
         
         // Return appropriate error based on issue
-        if (storeError.message.includes("not approved")) {
+        if (storeError.message.includes("removed by an administrator")) {
+          return res.status(410).json({
+            error: storeError.message,
+            code: "STORE_REMOVED",
+          });
+        } else if (storeError.message.includes("not approved")) {
           return res.status(403).json({ 
             error: "Your seller account is pending approval. Please wait for an admin to review your application.",
             code: "PENDING_APPROVAL"
@@ -27972,7 +27977,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.get("/api/stores/by-seller/:sellerId", async (req, res) => {
     try {
       const store = await storage.getStoreByPrimarySeller(req.params.sellerId);
-      if (!store) {
+      if (!store || store.deletedAt) {
         return res.status(404).json({ error: "Store not found" });
       }
       const seller = await storage.getUser(req.params.sellerId);
@@ -28115,10 +28120,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(409).json({ error: "Store has already been removed" });
       }
       clearProductListCache();
+      const paystackCleanup = await deactivateDeletedStoreSubaccount(store.paystackSubaccountId);
       res.json({
         success: true,
         archived: true,
         preserved: ["orders", "payments", "payouts", "accounting history", "seller account"],
+        paystackSubaccountsDeactivated: paystackCleanup.deactivated ? 1 : 0,
+        paystackSubaccountStillUsedByActiveStore: paystackCleanup.stillUsed,
+        paystackDeactivationFailures: paystackCleanup.failures,
       });
     } catch (error: any) {
       sendApiError(res, error);
@@ -29550,88 +29559,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (!secretKey) {
         return res.status(503).json({ error: "Paystack is not configured with a usable secret key." });
       }
-
-      const response = await fetch("https://api.paystack.co/subaccount?perPage=100&page=1", {
-        headers: { Authorization: `Bearer ${secretKey}`, Accept: "application/json" },
-        signal: AbortSignal.timeout(12000),
-      });
-      const firstPage: any = await response.json().catch(() => ({}));
-      if (!response.ok || firstPage?.status !== true || !Array.isArray(firstPage.data)) {
-        return res.status(502).json({ error: `Paystack subaccounts could not be loaded: ${firstPage?.message || response.status}` });
-      }
-
-      const total = Number(firstPage?.meta?.total ?? firstPage.data.length);
-      const pageCount = Math.ceil(total / 100);
-      if (pageCount > 20) {
-        return res.status(409).json({ error: "Paystack has more than 2,000 subaccounts. No local payout status was changed because the directory could not be checked completely." });
-      }
-      const remoteAccounts = [...firstPage.data];
-      for (let page = 2; page <= pageCount; page += 1) {
-        const pageResponse = await fetch(`https://api.paystack.co/subaccount?perPage=100&page=${page}`, {
-          headers: { Authorization: `Bearer ${secretKey}`, Accept: "application/json" },
-          signal: AbortSignal.timeout(12000),
-        });
-        const pageData: any = await pageResponse.json().catch(() => ({}));
-        if (!pageResponse.ok || pageData?.status !== true || !Array.isArray(pageData.data)) {
-          return res.status(502).json({ error: `Paystack subaccount directory page ${page} could not be loaded. No local payout status was changed.` });
-        }
-        remoteAccounts.push(...pageData.data);
-      }
-      if (remoteAccounts.length < total) {
-        return res.status(502).json({ error: "Paystack returned an incomplete subaccount directory. No local payout status was changed." });
-      }
-
-      const remoteByCode = new Map(
-        remoteAccounts.map((account: any) => [
-          normalizePaystackSubaccountCode(String(account?.subaccount_code || "")),
-          account,
-        ]),
-      );
-      const stores = (await storage.getStores({})).filter((store: any) => store.payoutType === "mobile_money");
-      let matched = 0;
-      let needsAttention = 0;
-      const results: Array<{ storeId: string; storeName: string; matched: boolean; reason?: string }> = [];
-      for (const store of stores) {
-        const code = normalizePaystackSubaccountCode(String(store.paystackSubaccountId || ""));
-        const account = code ? remoteByCode.get(code) : null;
-        const details = normalizeMomoDetails(store.payoutDetails);
-        const currency = String(account?.currency || "").trim().toUpperCase();
-        let reason: string | undefined;
-        if (!details) {
-          reason = "Saved Mobile Money details are incomplete or invalid.";
-        } else if (!account) {
-          reason = "Subaccount is not present under the configured Paystack keys.";
-        } else if (account.active !== true) {
-          reason = "Paystack subaccount is inactive.";
-        } else if (currency && currency !== "GHS") {
-          reason = `Paystack reports ${currency} instead of GHS.`;
-        } else if (normalizeGhanaMobileMoneyNumber(account.account_number) !== details.mobileNumber) {
-          reason = "Paystack wallet number does not match the saved seller number.";
-        } else if (normalizeGhanaMobileMoneyProvider(account.settlement_bank) !== details.provider) {
-          reason = "Paystack network does not match the saved seller network.";
-        }
-
-        const isMatched = !reason;
-        if (store.isPayoutVerified !== isMatched) {
-          await storage.updateStore(store.id, { isPayoutVerified: isMatched });
-        }
-        if (isMatched) matched += 1;
-        else needsAttention += 1;
-        results.push({
-          storeId: store.id,
-          storeName: String(store.name || "Unnamed store"),
-          matched: isMatched,
-          ...(reason ? { reason } : {}),
-        });
-      }
-
-      return res.json({
-        checked: stores.length,
-        matched,
-        needsAttention,
-        message: `Checked ${stores.length} Mobile Money store(s): ${matched} matched Paystack and ${needsAttention} need attention.`,
-        results,
-      });
+      const result = await reconcileSellerSubaccounts(secretKey);
+      return res.json(result);
     } catch (error: any) {
       console.error("[ADMIN-PAYSTACK-RECONCILIATION] Seller wallet check failed:", error?.message || error);
       return res.status(502).json({ error: "Could not reconcile seller accounts with Paystack." });
@@ -29675,7 +29604,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
           .where(requestedSellerId ? eq(commissions.sellerId, requestedSellerId) : sql`true`)
           .groupBy(commissions.sellerId),
       ]);
-      const activeStores = allStores.filter((store) => !store.deletedAt);
+      const activeStores = allStores.filter((store) =>
+        !store.deletedAt && store.isActive === true && store.isApproved === true,
+      );
       const sellersById = new Map(sellerUsers.map((seller) => [seller.id, seller]));
       const localPayoutDataByCode = new Map<string, any[]>();
       for (const store of activeStores) {
@@ -29986,6 +29917,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
             })),
         };
       });
+      const visiblePaystackSubaccounts = paystackSubaccounts.filter((account) =>
+        account.active !== false || account.stores.length > 0,
+      );
       const matchedCodes = new Set(paystackSubaccounts.map((account) => normalizePaystackSubaccountCode(account.code)));
       const unmatchedInternalAccounts = internalAccounts
         .filter((account) => !matchedCodes.has(normalizePaystackSubaccountCode(account.subaccountCode)))
@@ -30023,7 +29957,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         transactions: { ...transactionsPage, items: transactionsData },
         transfers: { ...transfersPage, items: transfersData },
         splits: { ...splitsPage, items: splitsData },
-        subaccounts: { ...subaccountsPage, items: paystackSubaccounts, unmatchedInternalAccounts },
+        subaccounts: { ...subaccountsPage, items: visiblePaystackSubaccounts, unmatchedInternalAccounts },
         internalLedger,
         defaultCommissionRatePercent: Number(settings?.defaultCommissionRate ?? 0),
       });
