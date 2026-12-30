@@ -13,6 +13,7 @@ const SECRETS = {
   paystackSecretKey: 'sk_test_SECRET_paystack_123',
   cloudinaryApiSecret: 'SECRET_cloudinary_456',
   smtpPass: 'SECRET smtp app pass',
+  geminiApiKey: 'SECRET_gemini_api_key',
   sentryAuthToken: 'SECRET_sentry_token_789',
   googleCredentialsJson: '{"private_key":"SECRET_google"}',
   renderDeployHookUrl: 'https://api.render.com/deploy/SECRET_hook',
@@ -51,6 +52,7 @@ async function run() {
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify({
       smtpPass: current.smtpPass,
+      geminiApiKey: current.geminiApiKey,
       sentryAuthToken: current.sentryAuthToken,
       googleCredentialsJson: current.googleCredentialsJson,
       renderDeployHookUrl: current.renderDeployHookUrl,
@@ -61,8 +63,24 @@ async function run() {
   if (patch.status !== 200) throw new Error(`PATCH /api/settings returned ${patch.status}: ${patchText.slice(0, 200)}`);
   const patchLeaks = leaks(patchText);
   if (patchLeaks.length) throw new Error(`PATCH response leaked: ${patchLeaks.join(', ')}`);
-  for (const key of ['smtpPass', 'sentryAuthToken', 'googleCredentialsJson', 'renderDeployHookUrl'] as const) {
+  for (const key of ['smtpPass', 'geminiApiKey', 'sentryAuthToken', 'googleCredentialsJson', 'renderDeployHookUrl'] as const) {
     if (stored[key] !== SECRETS[key]) throw new Error(`Saving the masked form overwrote ${key} (now ${JSON.stringify(lastUpdate?.[key])})`);
+  }
+
+  const encryptionKey = process.env.SETTINGS_ENCRYPTION_KEY;
+  delete process.env.SETTINGS_ENCRYPTION_KEY;
+  try {
+    const newKeyResponse = await fetch(base + '/api/settings', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ geminiApiKey: 'new-gemini-secret' }),
+    });
+    if (newKeyResponse.status !== 503 || stored.geminiApiKey !== SECRETS.geminiApiKey) {
+      throw new Error('A new Gemini key was stored without settings encryption being configured');
+    }
+  } finally {
+    if (encryptionKey === undefined) delete process.env.SETTINGS_ENCRYPTION_KEY;
+    else process.env.SETTINGS_ENCRYPTION_KEY = encryptionKey;
   }
 
   console.log('✅ platform-settings-secrets.test passed');

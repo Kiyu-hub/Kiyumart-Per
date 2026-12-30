@@ -4087,6 +4087,7 @@ export class DbStorage implements IStorage {
           sentryDsn: null,
           ga4PropertyId: null,
           googleCredentialsJson: null,
+          geminiApiKey: null,
           sentryAuthToken: null,
           sentryOrg: null,
           sentryProject: null,

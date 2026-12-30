@@ -15,7 +15,7 @@ import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { PageLoadingState } from "@/components/ui/loading-state";
-import { Loader2, Search, Edit, Eye, ArrowLeft, Package, EyeOff, MessageCircle, Store, Layers3, Boxes, Plus, FileSpreadsheet, ArrowRightLeft, ImagePlus } from "lucide-react";
+import { Loader2, Search, Edit, Eye, ArrowLeft, Package, EyeOff, MessageCircle, Store, Layers3, Boxes, Plus, FileSpreadsheet, ArrowRightLeft, ImagePlus, Star } from "lucide-react";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { apiRequest, fetchApiJson, queryClient } from "@/lib/queryClient";
 import { isFoodVendorStore } from "@/lib/foodVendors";
@@ -36,6 +36,7 @@ interface Product {
   sellerId: string;
   storeId?: string | null;
   storeName?: string | null;
+  dynamicFields?: Record<string, unknown> | null;
 }
 
 interface StoreRecord {
@@ -128,6 +129,9 @@ function ProductPreviewDialog({
   onOpenChange,
   onEdit,
   onMove,
+  onToggleFeatured,
+  isFeatured,
+  isUpdatingFeatured,
   canMove,
   formatPrice,
 }: {
@@ -136,6 +140,9 @@ function ProductPreviewDialog({
   onOpenChange: (open: boolean) => void;
   onEdit: () => void;
   onMove: () => void;
+  onToggleFeatured: () => void;
+  isFeatured: boolean;
+  isUpdatingFeatured: boolean;
   canMove: boolean;
   formatPrice: (amount: number) => string;
 }) {
@@ -180,6 +187,15 @@ function ProductPreviewDialog({
               </div>
               <div className="flex flex-wrap justify-end gap-2 border-t pt-4">
                 {canMove && <Button variant="outline" onClick={onMove}><ArrowRightLeft className="mr-2 h-4 w-4" />Move product</Button>}
+                <Button
+                  variant={isFeatured ? "default" : "outline"}
+                  onClick={onToggleFeatured}
+                  disabled={isUpdatingFeatured}
+                  data-testid={`button-homepage-feature-${product.id}`}
+                >
+                  {isUpdatingFeatured ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Star className="mr-2 h-4 w-4" />}
+                  {isFeatured ? "Remove featured" : "Feature on homepage"}
+                </Button>
                 <Button variant="outline" onClick={onEdit}>Edit product</Button>
                 <HideProductDialog product={product} onUpdated={() => onOpenChange(false)} />
               </div>
@@ -202,6 +218,29 @@ export default function AdminProducts() {
   const [phoneFilter, setPhoneFilter] = useState<"all" | "visible" | "hidden" | "low">("all");
   const [previewProduct, setPreviewProduct] = useState<Product | null>(null);
   const [movingProduct, setMovingProduct] = useState<Product | null>(null);
+  const homepageFeatureMutation = useMutation({
+    mutationFn: async (product: Product) => {
+      const response = await apiRequest("PATCH", `/api/admin/products/${product.id}/homepage-featured`, {
+        featured: !Boolean(product.dynamicFields?.adminHomepageFeatured),
+      });
+      return await response.json() as Product;
+    },
+    onSuccess: (updatedProduct) => {
+      const featured = Boolean(updatedProduct.dynamicFields?.adminHomepageFeatured);
+      toast({ title: featured ? "Featured product updated" : "Product removed from homepage features" });
+      queryClient.setQueryData<Product[]>(["/api/admin/products"], (current) =>
+        current?.map((item) => item.id === updatedProduct.id ? { ...item, ...updatedProduct } : item),
+      );
+      setPreviewProduct(updatedProduct);
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/products"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/homepage/featured-products"] });
+    },
+    onError: (error: any) => toast({
+      title: "Couldn't update homepage feature",
+      description: error.message || "Please try again.",
+      variant: "destructive",
+    }),
+  });
   // Phone "shown in shop" switch: same call as the desktop Hide / Restore button.
   const visibilityMutation = useMutation({
     mutationFn: async (product: Product) => {
@@ -439,6 +478,9 @@ export default function AdminProducts() {
         <ProductPreviewDialog
           product={previewProduct}
           storeName={previewProduct ? resolveStoreMeta(previewProduct).storeName : ""}
+          isFeatured={Boolean(previewProduct?.dynamicFields?.adminHomepageFeatured)}
+          isUpdatingFeatured={homepageFeatureMutation.isPending}
+          onToggleFeatured={() => { if (previewProduct) homepageFeatureMutation.mutate(previewProduct); }}
           onOpenChange={(open) => { if (!open) setPreviewProduct(null); }}
           canMove={Boolean(previewProduct && stores.some((store) =>
             store.id !== previewProduct.storeId &&
@@ -850,6 +892,9 @@ export default function AdminProducts() {
               <ProductPreviewDialog
                 product={previewProduct}
                 storeName={previewProduct ? resolveStoreMeta(previewProduct).storeName : ""}
+                isFeatured={Boolean(previewProduct?.dynamicFields?.adminHomepageFeatured)}
+                isUpdatingFeatured={homepageFeatureMutation.isPending}
+                onToggleFeatured={() => { if (previewProduct) homepageFeatureMutation.mutate(previewProduct); }}
                 onOpenChange={(open) => { if (!open) setPreviewProduct(null); }}
                 canMove={Boolean(previewProduct && stores.some((store) =>
                   store.id !== previewProduct.storeId &&

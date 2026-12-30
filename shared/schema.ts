@@ -334,6 +334,7 @@ export const platformSettings = pgTable("platform_settings", {
   // GA4 Data API credentials (for server-side GA4 reporting dashboard)
   ga4PropertyId: text("ga4_property_id"),
   googleCredentialsJson: text("google_credentials_json"),
+  geminiApiKey: text("gemini_api_key"),
   // Sentry REST API credentials (for Sentry Issues dashboard)
   sentryAuthToken: text("sentry_auth_token"),
   sentryOrg: text("sentry_org"),

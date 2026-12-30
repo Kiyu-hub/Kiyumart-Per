@@ -157,6 +157,7 @@ const settingsSchema = z.object({
   // GA4 Data API credentials
   ga4PropertyId: z.string().optional().or(z.literal("")),
   googleCredentialsJson: z.string().optional().or(z.literal("")),
+  geminiApiKey: z.string().max(512, "Gemini API key is too long").optional().or(z.literal("")),
   // Sentry REST API credentials
   sentryAuthToken: z.string().optional().or(z.literal("")),
   sentryOrg: z.string().optional().or(z.literal("")),
@@ -236,6 +237,7 @@ interface PlatformSettings extends SettingsFormData {
   updatedAt: string;
   paystackPublicKeySource?: string;
   paystackSecretKeySource?: string;
+  geminiApiKeySource?: string;
   smtpHostSource?: string;
   smtpPortSource?: string;
   smtpUserSource?: string;
@@ -1464,6 +1466,7 @@ export default function AdminSettings() {
       frontendUrl: "",
       paystackPublicKey: "",
       paystackSecretKey: "",
+      geminiApiKey: "",
       processingFeePercent: "1.95",
       defaultCommissionRate: "3",
       smtpHost: "",
@@ -1659,6 +1662,7 @@ export default function AdminSettings() {
         sentryDsn: (mergedData as any).sentryDsn || "",
         ga4PropertyId: (mergedData as any).ga4PropertyId || "",
         googleCredentialsJson: (mergedData as any).googleCredentialsJson || "",
+        geminiApiKey: (mergedData as any).geminiApiKey || "",
         sentryAuthToken: (mergedData as any).sentryAuthToken || "",
         sentryOrg: (mergedData as any).sentryOrg || "",
         sentryProject: (mergedData as any).sentryProject || "",
@@ -1847,6 +1851,7 @@ export default function AdminSettings() {
         sentryDsn: (settings as any).sentryDsn || "",
         ga4PropertyId: (settings as any).ga4PropertyId || "",
         googleCredentialsJson: (settings as any).googleCredentialsJson || "",
+        geminiApiKey: (settings as any).geminiApiKey || "",
         sentryAuthToken: (settings as any).sentryAuthToken || "",
         sentryOrg: (settings as any).sentryOrg || "",
         sentryProject: (settings as any).sentryProject || "",
@@ -2204,38 +2209,36 @@ export default function AdminSettings() {
                   </div>
 
                   {user?.role === "super_admin" && (
-                    <>
-                      <div className="flex items-center justify-between p-3 border rounded-lg">
-                        <div className="space-y-0.5">
-                          <Label htmlFor="showHomepageFeaturedSection">Show Featured Products On Homepage</Label>
-                          <p className="text-sm text-muted-foreground">
-                            Turn the homepage featured products section on or off.
-                          </p>
-                        </div>
-                        <Switch
-                          id="showHomepageFeaturedSection"
-                          checked={form.watch("showHomepageFeaturedSection")}
-                          onCheckedChange={(checked) => form.setValue("showHomepageFeaturedSection", checked)}
-                          data-testid="switch-show-homepage-featured-section"
-                        />
+                    <div className="flex items-center justify-between p-3 border rounded-lg">
+                      <div className="space-y-0.5">
+                        <Label htmlFor="showHomepageFeaturedSection">Show Featured Products On Homepage</Label>
+                        <p className="text-sm text-muted-foreground">
+                          Turn the homepage featured products section on or off.
+                        </p>
                       </div>
-
-                      <div className="flex items-center justify-between p-3 border rounded-lg">
-                        <div className="space-y-0.5">
-                          <Label htmlFor="showHomepageNewArrivalSection">Show New Arrivals On Homepage</Label>
-                          <p className="text-sm text-muted-foreground">
-                            Turn the homepage new arrivals section on or off.
-                          </p>
-                        </div>
-                        <Switch
-                          id="showHomepageNewArrivalSection"
-                          checked={form.watch("showHomepageNewArrivalSection")}
-                          onCheckedChange={(checked) => form.setValue("showHomepageNewArrivalSection", checked)}
-                          data-testid="switch-show-homepage-new-arrival-section"
-                        />
-                      </div>
-                    </>
+                      <Switch
+                        id="showHomepageFeaturedSection"
+                        checked={form.watch("showHomepageFeaturedSection")}
+                        onCheckedChange={(checked) => form.setValue("showHomepageFeaturedSection", checked)}
+                        data-testid="switch-show-homepage-featured-section"
+                      />
+                    </div>
                   )}
+
+                  <div className="flex items-center justify-between p-3 border rounded-lg">
+                    <div className="space-y-0.5">
+                      <Label htmlFor="showHomepageNewArrivalSection">Show New Arrivals On Homepage</Label>
+                      <p className="text-sm text-muted-foreground">
+                        Turn the homepage new arrivals section on or off.
+                      </p>
+                    </div>
+                    <Switch
+                      id="showHomepageNewArrivalSection"
+                      checked={form.watch("showHomepageNewArrivalSection")}
+                      onCheckedChange={(checked) => form.setValue("showHomepageNewArrivalSection", checked)}
+                      data-testid="switch-show-homepage-new-arrival-section"
+                    />
+                  </div>
 
                   {!form.watch("isExternalRiderSystemEnabled") ? (
                     <div className="flex items-center justify-between p-3 border rounded-lg">
@@ -4530,6 +4533,27 @@ export default function AdminSettings() {
                               className="w-full font-mono text-xs rounded-md border border-input bg-background px-3 py-2 min-h-[80px] resize-y focus:outline-none focus:ring-1 focus:ring-ring"
                             />
                             <p className="text-xs text-muted-foreground">Service account JSON from Google Cloud Console. Grant Viewer access to GA4 property. Paste the full JSON here.</p>
+                          </div>
+                        </div>
+                        <div className="space-y-3 rounded-xl border p-4">
+                          <div>
+                            <p className="font-semibold text-sm">AI Product Image Separator</p>
+                            <p className="text-xs text-muted-foreground">Configure Gemini detection for product photos uploaded by administrators.</p>
+                          </div>
+                          <div className="space-y-2">
+                            <Label htmlFor="geminiApiKey">Gemini API Key</Label>
+                            <Input
+                              id="geminiApiKey"
+                              type="password"
+                              autoComplete="new-password"
+                              {...form.register("geminiApiKey")}
+                              placeholder="••••••••••••••••"
+                              className="font-mono text-sm"
+                              data-testid="input-gemini-api-key"
+                            />
+                            <p className="text-xs text-muted-foreground">
+                              Source: <span className="font-medium">{settings?.geminiApiKeySource || "none"}</span>. Requires server SETTINGS_ENCRYPTION_KEY for encrypted storage; leave blank to keep the current key.
+                            </p>
                           </div>
                         </div>
                         {/* Microsoft Clarity */}

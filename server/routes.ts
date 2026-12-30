@@ -524,6 +524,7 @@ const PLATFORM_SECRET_FIELDS = [
   "paystackSecretKey",
   "cloudinaryApiSecret",
   "smtpPass",
+  "geminiApiKey",
   "sentryAuthToken",
   "googleCredentialsJson",
   "renderDeployHookUrl",
@@ -6878,7 +6879,18 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const { job, buffer } = await getSeparatorSource(jobId);
       const prepared = await prepareProductImage(buffer);
       await storage.updateProductImageSeparatorJob(jobId, { status: "processing", stage: "detecting", error: null });
-      const detections = await detectProductsInImage(prepared, job.requestedProductCount);
+      const settings = await storage.getPlatformSettings();
+      const storedGeminiKey = String((settings as any)?.geminiApiKey || "").trim();
+      const decryptedGeminiKey = decryptField(storedGeminiKey);
+      if (isEncrypted(storedGeminiKey) && (!decryptedGeminiKey || isEncrypted(decryptedGeminiKey))) {
+        throw new Error("The saved Gemini API key cannot be decrypted. Check SETTINGS_ENCRYPTION_KEY and re-enter the key in Superadmin Settings.");
+      }
+      const detections = await detectProductsInImage(
+        prepared,
+        job.requestedProductCount,
+        fetch,
+        decryptedGeminiKey || process.env.GEMINI_API_KEY || "",
+      );
       await storage.updateProductImageSeparatorJob(jobId, {
         status: "processing",
         stage: "separating",
@@ -8182,6 +8194,40 @@ export async function registerRoutes(app: Express): Promise<Server> {
         }
 
         const updated = await storage.updateProduct(req.params.id, { isActive: req.body.isActive });
+        clearProductListCache();
+        res.json(updated);
+      } catch (error: any) {
+        sendApiError(res, error);
+      }
+    },
+  );
+
+  app.patch(
+    "/api/admin/products/:id/homepage-featured",
+    requireAuth,
+    requireRole("admin", "super_admin"),
+    requirePermissionIfAdmin("manage_products"),
+    async (req: AuthRequest, res) => {
+      try {
+        if (typeof req.body?.featured !== "boolean") {
+          return res.status(400).json({ error: "Featured status must be a boolean value." });
+        }
+        const product = await storage.getProduct(req.params.id);
+        if (!product) return res.status(404).json({ error: "Product not found." });
+
+        const currentFields = product.dynamicFields && typeof product.dynamicFields === "object" && !Array.isArray(product.dynamicFields)
+          ? { ...product.dynamicFields as Record<string, any> }
+          : {};
+        if (req.body.featured) {
+          currentFields.adminHomepageFeatured = true;
+          currentFields.adminHomepageFeaturedAt = Date.now();
+        } else {
+          delete currentFields.adminHomepageFeatured;
+          delete currentFields.adminHomepageFeaturedAt;
+        }
+
+        const updated = await storage.updateProduct(product.id, { dynamicFields: currentFields });
+        if (!updated) return res.status(404).json({ error: "Product not found." });
         clearProductListCache();
         res.json(updated);
       } catch (error: any) {
@@ -9494,15 +9540,23 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       const featuredProducts = Array.from(productsByShop.values())
         .map((productsForShop) => {
+          const adminFeatured = productsForShop
+            .filter((product: any) => Boolean(product?.dynamicFields?.adminHomepageFeatured))
+            .sort((a: any, b: any) => {
+              const aSelectedAt = Number(a?.dynamicFields?.adminHomepageFeaturedAt || 0);
+              const bSelectedAt = Number(b?.dynamicFields?.adminHomepageFeaturedAt || 0);
+              if (aSelectedAt !== bSelectedAt) return bSelectedAt - aSelectedAt;
+              return compareProducts(a, b);
+            });
           const explicitlyFeatured = productsForShop
             .filter((product: any) => Boolean(product?.dynamicFields?.homepageFeatured))
             .sort(compareProducts);
-          return explicitlyFeatured[0] || [...productsForShop].sort(compareProducts)[0];
+          return adminFeatured[0] || explicitlyFeatured[0] || [...productsForShop].sort(compareProducts)[0];
         })
         .filter(Boolean)
         .sort((a: any, b: any) => {
-          const aFeatured = Boolean(a?.dynamicFields?.homepageFeatured);
-          const bFeatured = Boolean(b?.dynamicFields?.homepageFeatured);
+          const aFeatured = Boolean(a?.dynamicFields?.adminHomepageFeatured || a?.dynamicFields?.homepageFeatured);
+          const bFeatured = Boolean(b?.dynamicFields?.adminHomepageFeatured || b?.dynamicFields?.homepageFeatured);
           if (aFeatured !== bFeatured) return aFeatured ? -1 : 1;
           const ratingDiff = Number(b?.ratings || 0) - Number(a?.ratings || 0);
           if (ratingDiff !== 0) return ratingDiff;
@@ -18817,9 +18871,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
         cloudinaryApiSecret: settings.cloudinaryApiSecret ? "••••••••••••••••" : "",
         paystackSecretKey: settings.paystackSecretKey ? "••••••••••••••••" : "",
         smtpPass: settings.smtpPass ? "********************************" : "",
+        geminiApiKey: settings.geminiApiKey || process.env.GEMINI_API_KEY ? "••••••••••••••••" : "",
         cloudinaryApiSecretSource: getSource(settings.cloudinaryApiSecret ?? undefined, process.env.CLOUDINARY_API_SECRET),
         cloudinaryApiKeySource: getSource(settings.cloudinaryApiKey ?? undefined, process.env.CLOUDINARY_API_KEY),
         cloudinaryCloudNameSource: getSource(settings.cloudinaryCloudName ?? undefined, process.env.CLOUDINARY_CLOUD_NAME),
+        geminiApiKeySource: getSource(settings.geminiApiKey ?? undefined, process.env.GEMINI_API_KEY),
         paystackSecretKeySource: getSource(settings.paystackSecretKey ?? undefined, process.env.PAYSTACK_SECRET_KEY),
         paystackPublicKeySource: getSource(settings.paystackPublicKey ?? undefined, process.env.PAYSTACK_PUBLIC_KEY),
         smtpHostSource: getSource(settings.smtpHost ?? undefined, process.env.SMTP_HOST),
@@ -18913,9 +18969,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
         showCheckoutDeliveryMap: settings.showCheckoutDeliveryMap !== false,
         cloudinaryApiSecret: settings.cloudinaryApiSecret ? "••••••••••••••••" : "",
         paystackSecretKey: settings.paystackSecretKey ? "••••••••••••••••" : "",
+        geminiApiKey: settings.geminiApiKey || process.env.GEMINI_API_KEY ? "••••••••••••••••" : "",
         cloudinaryApiSecretSource: getSource(settings.cloudinaryApiSecret ?? undefined, process.env.CLOUDINARY_API_SECRET),
         cloudinaryApiKeySource: getSource(settings.cloudinaryApiKey ?? undefined, process.env.CLOUDINARY_API_KEY),
         cloudinaryCloudNameSource: getSource(settings.cloudinaryCloudName ?? undefined, process.env.CLOUDINARY_CLOUD_NAME),
+        geminiApiKeySource: getSource(settings.geminiApiKey ?? undefined, process.env.GEMINI_API_KEY),
         paystackSecretKeySource: getSource(settings.paystackSecretKey ?? undefined, process.env.PAYSTACK_SECRET_KEY),
         paystackPublicKeySource: getSource(settings.paystackPublicKey ?? undefined, process.env.PAYSTACK_PUBLIC_KEY),
         mapboxPublicTokenSource: getSource(
@@ -18942,10 +19000,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
         showCheckoutDeliveryMap: true,
         cloudinaryApiSecret: "",
         paystackSecretKey: "",
+        geminiApiKey: process.env.GEMINI_API_KEY ? "••••••••••••••••" : "",
         cloudinaryApiSecretSource: "none",
         cloudinaryApiKeySource: "none",
         cloudinaryCloudNameSource: "none",
         paystackSecretKeySource: "none",
+        geminiApiKeySource: process.env.GEMINI_API_KEY ? "env-only" : "none",
         paystackPublicKeySource: "none",
         mapboxPublicTokenSource: "none",
         mapboxStyleUrlSource: "db",
@@ -19908,7 +19968,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         delete updateData.showCheckoutDeliveryMap;
         delete updateData.allowPickupAgentAdminChat;
         delete updateData.showHomepageFeaturedSection;
-        delete updateData.showHomepageNewArrivalSection;
+        delete updateData.geminiApiKey;
         delete updateData.smtpHost;
         delete updateData.smtpPort;
         delete updateData.smtpUser;
@@ -19920,6 +19980,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
         delete updateData.maxProductsPerSeller;
         delete updateData.orderAutoCancelHours;
         delete updateData.inviteOnlyRegistration;
+      }
+
+      const submittedGeminiKey = typeof req.body?.geminiApiKey === "string" ? req.body.geminiApiKey.trim() : "";
+      if (
+        req.user?.role === "super_admin" &&
+        submittedGeminiKey &&
+        !isMaskedSecretValue(submittedGeminiKey) &&
+        String(process.env.SETTINGS_ENCRYPTION_KEY || "").length < 16
+      ) {
+        return res.status(503).json({
+          error: "Secure settings encryption is not configured.",
+          userMessage: "Set SETTINGS_ENCRYPTION_KEY on the server before saving the Gemini API key.",
+        });
       }
 
       // Preserve sensitive fields when placeholders or empty values are submitted
@@ -19934,6 +20007,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
       if (!updateData.smtpPass || isMaskedSecretValue(updateData.smtpPass)) {
         updateData.smtpPass = previousSettings.smtpPass;
+      }
+      if (typeof updateData.geminiApiKey !== "string" || !updateData.geminiApiKey.trim() || isMaskedSecretValue(updateData.geminiApiKey)) {
+        updateData.geminiApiKey = previousSettings.geminiApiKey;
+      } else {
+        updateData.geminiApiKey = updateData.geminiApiKey.trim();
+        if (updateData.geminiApiKey.length > 512) {
+          return res.status(400).json({ error: "Gemini API key must be 512 characters or fewer." });
+        }
       }
       for (const key of ["sentryAuthToken", "googleCredentialsJson", "renderDeployHookUrl"] as const) {
         if (key in updateData && isMaskedSecretValue((updateData as any)[key])) {
@@ -20084,6 +20165,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (updateData.cloudinaryApiSecret && typeof updateData.cloudinaryApiSecret === "string" && !isEncrypted(updateData.cloudinaryApiSecret)) {
         updateData.cloudinaryApiSecret = encryptField(updateData.cloudinaryApiSecret);
       }
+      if (updateData.geminiApiKey && typeof updateData.geminiApiKey === "string" && !isEncrypted(updateData.geminiApiKey)) {
+        updateData.geminiApiKey = encryptField(updateData.geminiApiKey);
+      }
 
       let settings;
       try {
@@ -20200,6 +20284,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
         previousSettings.cloudinaryCloudName !== settings.cloudinaryCloudName
       ) {
         resetCloudinaryConfigCache();
+      }
+
+      if (
+        previousSettings.showHomepageFeaturedSection !== settings.showHomepageFeaturedSection ||
+        previousSettings.showHomepageNewArrivalSection !== settings.showHomepageNewArrivalSection
+      ) {
+        clearProductListCache();
       }
 
       // Commission changed: update every seller's percentage on Paystack in the

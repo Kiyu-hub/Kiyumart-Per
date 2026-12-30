@@ -137,6 +137,12 @@ async function run() {
     };
     if (index === 0) {
       return [
+        {
+          ...base,
+          id: 'admin-featured',
+          ratings: '1',
+          dynamicFields: { ...base.dynamicFields, adminHomepageFeatured: true, adminHomepageFeaturedAt: 123 },
+        },
         { ...base, id: 'manual-featured', ratings: '3', dynamicFields: { ...base.dynamicFields, homepageFeatured: true } },
         { ...base, id: 'higher-rated-auto', ratings: '5' },
       ];
@@ -145,6 +151,12 @@ async function run() {
       return [
         { ...base, id: 'best-rated-store-two', ratings: '4' },
         { ...base, id: 'lower-rated-store-two', ratings: '2' },
+      ];
+    }
+    if (index === 2) {
+      return [
+        { ...base, id: 'manual-featured-store-three', ratings: '1', dynamicFields: { ...base.dynamicFields, homepageFeatured: true } },
+        { ...base, id: 'higher-rated-auto-store-three', ratings: '5' },
       ];
     }
     return [{ ...base, id: `auto-featured-${index + 1}`, ratings: '0' }];
@@ -162,8 +174,11 @@ async function run() {
   if (new Set(featuredJson.map((item: any) => item.storeId)).size !== multiShopStores.length) {
     throw new Error('Homepage featured feed returned multiple products from a shop or omitted a shop');
   }
-  if (!featuredJson.some((item: any) => item.id === 'manual-featured')) {
-    throw new Error('Homepage featured feed did not prioritize a shop’s explicitly featured product');
+  if (!featuredJson.some((item: any) => item.id === 'admin-featured')) {
+    throw new Error('Homepage featured feed did not prioritize an admin-selected product');
+  }
+  if (!featuredJson.some((item: any) => item.id === 'manual-featured-store-three')) {
+    throw new Error('Homepage featured feed did not prioritize a seller-selected product when no admin choice exists');
   }
   if (!featuredJson.some((item: any) => item.id === 'best-rated-store-two')) {
     throw new Error('Homepage featured feed did not automatically select the best-rated product for a shop');
@@ -245,6 +260,34 @@ async function run() {
   };
   const sellerToken = generateToken(seller);
   const superAdminToken = generateToken(superAdmin);
+  const sellerFeatureResponse = await fetch(`http://localhost:${port}/api/admin/products/${product.id}/homepage-featured`, {
+    method: 'PATCH',
+    headers: {
+      authorization: `Bearer ${sellerToken}`,
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify({ featured: true }),
+  });
+  if (sellerFeatureResponse.status !== 403) {
+    throw new Error('Seller was allowed to change the admin homepage feature selection');
+  }
+  const adminFeatureResponse = await fetch(`http://localhost:${port}/api/admin/products/${product.id}/homepage-featured`, {
+    method: 'PATCH',
+    headers: {
+      authorization: `Bearer ${superAdminToken}`,
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify({ featured: true }),
+  });
+  const adminFeatureJson = await adminFeatureResponse.json();
+  if (
+    !adminFeatureResponse.ok ||
+    !adminFeatureJson.dynamicFields?.adminHomepageFeatured ||
+    lastProductUpdate?.dynamicFields?.homepageFeatured !== true ||
+    lastProductUpdate?.dynamicFields?.internalSupplierNotes !== 'private'
+  ) {
+    throw new Error(`Admin could not feature a product without losing existing product metadata: ${JSON.stringify(adminFeatureJson)}`);
+  }
   savedVariant = {
     id: 'variant-green',
     productId: product.id,

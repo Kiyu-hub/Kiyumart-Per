@@ -41,7 +41,7 @@ async function run() {
       create: { width: 300, height: 400, channels: 3, background: "#bfaa88" },
     }).png().toBuffer();
     const prepared = await prepareProductImage(sourceBuffer);
-    const detections = await detectProductsInImage(prepared, 2, fakeFetcher);
+    const detections = await detectProductsInImage(prepared, 2, fakeFetcher, "stored-gemini-key");
 
     assert.equal(detections.length, 1);
     assert.equal(detections[0].label, "Watch");
@@ -51,9 +51,12 @@ async function run() {
     assert.match(detections[0].reviewReason || "", /2 were expected/);
     assert.deepEqual(detections[0].detailCrops, []);
     assert.equal(capturedUrl.includes("test-key"), false);
-    assert.equal(capturedHeaders["x-goog-api-key"], "test-key");
+    assert.equal(capturedHeaders["x-goog-api-key"], "stored-gemini-key");
     assert.equal(capturedRequest.contents[0].parts[1].inlineData.mimeType, "image/png");
     assert.ok(capturedRequest.contents[0].parts[1].inlineData.data.length > 0);
+
+    await detectProductsInImage(prepared, 2, fakeFetcher);
+    assert.equal(capturedHeaders["x-goog-api-key"], "test-key");
 
     assert.equal(isValidProductCropBox({ x: 900, y: 0, width: 200, height: 100 }), false);
     assert.equal(isValidProductCropBox({ x: 0, y: 0, width: 1000, height: 1000 }), true);
@@ -75,7 +78,7 @@ async function run() {
         null,
         (async () => { throw new Error("The AI request must not run without a key."); }) as typeof fetch,
       ),
-      /Set GEMINI_API_KEY/,
+      /Gemini API key in Superadmin Settings/,
     );
   } finally {
     if (restoredKey === undefined) delete process.env.GEMINI_API_KEY;

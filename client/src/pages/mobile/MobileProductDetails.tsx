@@ -151,7 +151,7 @@ function MobileProductReviews({
 
 // Seller-entered product facts for the details list. Uses the labels the seller
 // saw on the product form; internal flags (homepage picks, demo tags) are hidden.
-const HIDDEN_DYNAMIC_KEYS = new Set(["storeType", "storeSpecific", "measurementGuide", "sizeGuide", "variantSummary", "devSeed", "homepageFeatured", "homepageNewArrival", "archived", "modifiers", "variantOptions", "availabilityType", "preOrderDeliveryTime"]);
+const HIDDEN_DYNAMIC_KEYS = new Set(["storeType", "storeSpecific", "measurementGuide", "sizeGuide", "variantSummary", "devSeed", "homepageFeatured", "homepageNewArrival", "adminHomepageFeatured", "adminHomepageFeaturedAt", "archived", "modifiers", "variantOptions", "availabilityType", "preOrderDeliveryTime"]);
 const humanizeKey = (k: string) => k.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").replace(/^./, c => c.toUpperCase());
 const formatSpecValue = (v: unknown): string => {
   if (v == null) return "";

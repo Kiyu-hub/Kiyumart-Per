@@ -59,10 +59,11 @@ export async function detectProductsInImage(
   image: PreparedProductImage,
   requestedCount: number | null,
   fetcher: typeof fetch = fetch,
+  configuredApiKey?: string,
 ): Promise<ProductImageDetection[]> {
-  const apiKey = String(process.env.GEMINI_API_KEY || "").trim();
+  const apiKey = String(configuredApiKey || process.env.GEMINI_API_KEY || "").trim();
   if (!apiKey) {
-    throw new Error("AI image separation is not configured. Set GEMINI_API_KEY on the server and retry.");
+    throw new Error("AI image separation is not configured. Add a Gemini API key in Superadmin Settings or set GEMINI_API_KEY on the server.");
   }
 
   const countInstruction = requestedCount
