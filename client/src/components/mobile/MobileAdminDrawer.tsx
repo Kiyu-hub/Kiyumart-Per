@@ -17,7 +17,7 @@ const F = '-apple-system,"SF Pro Text","SF Pro",system-ui,"Segoe UI",Roboto,sans
 type Group = { title: string; ids: string[] };
 const ADMIN_GROUPS: Group[] = [
   { title: "", ids: ["dashboard"] },
-  { title: "Marketplace", ids: ["orders", "products", "categories", "media-library", "promotions", "pickup-verify", "pickup-stations", "zones", "delivery-tracking", "manual-rider-assignment"] },
+  { title: "Marketplace", ids: ["orders", "products", "categories", "all-stores", "media-library", "promotions", "pickup-verify", "pickup-stations", "zones", "delivery-tracking", "manual-rider-assignment"] },
   { title: "People", ids: ["sellers", "applications", "users", "riders", "permissions"] },
   { title: "Money", ids: ["platform-earnings", "sellers-payouts", "riders-payouts"] },
   { title: "Support", ids: ["notifications", "messages", "staff-chat", "seller-chat", "rider-chat", "live-support", "support", "reported-cases", "admin-suggestions"] },

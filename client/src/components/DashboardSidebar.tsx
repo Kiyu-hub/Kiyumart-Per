@@ -167,6 +167,7 @@ const menuItems: Record<string, MenuItem[]> = {
     { icon: ShoppingBag, label: "Orders", id: "orders", adminPermission: "canManageOrders" },
     { icon: Users, label: "Users", id: "users", adminPermission: "canManageUsers" },
     { icon: UserCog, label: "Sellers", id: "sellers", adminPermission: "canManageUsers" },
+    { icon: Store, label: "All Stores", id: "all-stores", adminPermission: "canManageStores" },
     { icon: Store, label: "My stores", id: "my-stores", adminPermission: "canManageStores" },
     { icon: Truck, label: "Riders", id: "riders", adminPermission: "canManageUsers" },
     { icon: UserCheck, label: "Assign Riders", id: "manual-rider-assignment", badge: "assignments_dynamic", adminPermission: "canManageOrders" },

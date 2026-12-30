@@ -93,14 +93,24 @@ export default function AdminUsers() {
 
   const deleteUserMutation = useMutation({
     mutationFn: async (userId: string) => {
-      return apiRequest("DELETE", `/api/users/${userId}`);
+      const response = await apiRequest("DELETE", `/api/users/${userId}`);
+      return response.json();
     },
-    onSuccess: () => {
+    onSuccess: (result) => {
+      const failedDeactivations = Array.isArray(result?.paystackDeactivationFailures)
+        ? result.paystackDeactivationFailures
+        : [];
       toast({
-        title: "Success",
-        description: "User has been permanently deleted",
+        title: failedDeactivations.length ? "User deleted; Paystack cleanup needed" : "Success",
+        description: failedDeactivations.length
+          ? `User was deleted, but ${failedDeactivations.length} Paystack subaccount(s) could not be deactivated. Deactivate them from the Paystack dashboard.`
+          : "User has been permanently deleted",
+        ...(failedDeactivations.length ? { variant: "destructive" as const } : {}),
       });
       queryClient.invalidateQueries({ queryKey: ["/api/users"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/sellers"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/payouts/pending"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/riders-payouts"] });
       setConfirmDeleteUser(null);
       setDeleteConfirmText("");
     },

@@ -1,4 +1,8 @@
 import { storage } from '../storage';
+import {
+  calculateSellerPayoutTransferAmounts,
+  normalizeSellerPayoutType,
+} from '@shared/payoutTransfer';
 import { resolvePaystackSecret } from "../paystackKeys";
 import {
   isValidGhanaMobileMoneyNumber,
@@ -69,7 +73,9 @@ export async function runPayoutWorker(io?: any) {
               await notifySellerSettlementSuccess(storage, io, {
                 sellerId: payout.sellerId,
                 payoutId: payout.id,
-                sellerAmount: String(payout.amount),
+                sellerAmount: String(payoutBankDetails.amountSent || payout.amount),
+                sellerShare: String(payoutBankDetails.sellerShare || payout.amount),
+                transferFee: String(payoutBankDetails.transferFee || payoutBankDetails.transferFeeDeducted || "0.00"),
                 orderId: 'seller-payout',
                 destinationLabel,
               });
@@ -239,22 +245,24 @@ export async function runPayoutWorker(io?: any) {
             continue;
           }
 
-          // Initiate transfer. Paystack charges KiyuMart GH₵1 per Mobile Money
-          // transfer (GH₵8 to a bank); the seller bears it, so it comes off the
-          // amount sent and KiyuMart never pays it. Split payouts never get here.
-          const shareKobo = Math.round(parseFloat(payout.amount) * 100);
-          const feeKobo = Math.round(
-            (Number.isFinite(parseFloat(String(payoutBankDetails.transferFee)))
-              ? parseFloat(String(payoutBankDetails.transferFee))
-              : store.payoutType === 'mobile_money' ? 1 : 8) * 100,
-          );
-          const amountKobo = shareKobo - Math.max(0, feeKobo);
-          if (amountKobo <= 0) {
-            console.warn(`[PAYOUT-WORKER] Payout ${payout.id} is too small to cover the transfer fee; holding it`);
+          const payoutType = normalizeSellerPayoutType(store.payoutType);
+          if (!payoutType) {
+            console.warn(`[PAYOUT-WORKER] Payout ${payout.id} has an unsupported payout type; holding it`);
+            continue;
+          }
+          let transferAmounts: ReturnType<typeof calculateSellerPayoutTransferAmounts>;
+          try {
+            transferAmounts = calculateSellerPayoutTransferAmounts(
+              payout.amount,
+              payoutType,
+              payoutBankDetails.transferFee,
+            );
+          } catch (error: any) {
+            console.warn(`[PAYOUT-WORKER] Payout ${payout.id} cannot cover the transfer fee:`, error?.message || error);
             continue;
           }
           const transferRes = await paystackService.initiateTransfer({
-            amountKobo,
+            amountKobo: transferAmounts.amountKobo,
             recipient: recipientCode,
             reason: payout.notes || 'Seller payout',
             reference: transferReference || payout.reference || undefined,
@@ -263,9 +271,10 @@ export async function runPayoutWorker(io?: any) {
 
           await storage.updateSellerPayoutDetails(payout.id, {
             transferReference: transferReference || payout.reference,
-            sellerShare: (shareKobo / 100).toFixed(2),
-            transferFeeDeducted: (Math.max(0, feeKobo) / 100).toFixed(2),
-            amountSent: (amountKobo / 100).toFixed(2),
+            sellerShare: transferAmounts.shareGhs,
+            transferFee: transferAmounts.feeGhs,
+            transferFeeDeducted: transferAmounts.feeGhs,
+            amountSent: transferAmounts.amountSentGhs,
             transferCode: transferRes?.data?.transfer_code,
             transferStatus: transferStatus || 'requested',
             recipientCode,
@@ -282,7 +291,9 @@ export async function runPayoutWorker(io?: any) {
             await notifySellerSettlementSuccess(storage, io, {
               sellerId: payout.sellerId,
               payoutId: payout.id,
-              sellerAmount: String(payout.amount),
+              sellerAmount: transferAmounts.amountSentGhs,
+              sellerShare: transferAmounts.shareGhs,
+              transferFee: transferAmounts.feeGhs,
               orderId: 'seller-payout',
               destinationLabel,
             });

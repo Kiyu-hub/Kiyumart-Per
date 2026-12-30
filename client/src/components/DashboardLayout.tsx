@@ -106,6 +106,8 @@ export function dashboardPathFor(role: string, id: string): string {
       return ("/wishlist");
     } else if (id === "support") {
       return (normalizedRole === "pickup_agent" ? "/pickup-agent/support" : "/support");
+    } else if (id === "all-stores") {
+      return "/admin/stores";
     } else if (id === "referral") {
       return ("/referral");
     } else if (id === "staff-chat") {
@@ -142,6 +144,7 @@ const routeToMenuId: Record<string, string> = {
   "/admin/orders": "orders",
   "/admin/users": "users",
   "/admin/sellers": "sellers",
+  "/admin/stores": "all-stores",
   "/admin/my-stores": "my-stores",
   "/admin/riders": "riders",
   "/admin/applications": "applications",

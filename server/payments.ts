@@ -6,6 +6,8 @@ export async function notifySellerSettlementSuccess(
     sellerId,
     payoutId,
     sellerAmount,
+    sellerShare,
+    transferFee,
     orderId,
     orderNumber,
     destinationLabel,
@@ -13,20 +15,31 @@ export async function notifySellerSettlementSuccess(
     sellerId: string;
     payoutId: string;
     sellerAmount: string;
+    sellerShare?: string;
+    transferFee?: string;
     orderId: string;
     orderNumber?: string;
     destinationLabel: string;
   },
 ) {
+  const fee = Number(transferFee || 0);
+  const feeMessage = Number.isFinite(fee) && fee > 0 && sellerShare
+    ? ` (GHS ${transferFee} transfer fee deducted from the GHS ${sellerShare} payout)`
+    : "";
+  const payoutContext = orderId === "seller-payout"
+    ? ` for payout ${payoutId}`
+    : ` for order ${orderNumber || orderId}`;
+
   await storage.createNotification({
     userId: sellerId,
     type: "payout",
     title: "Money sent to you",
-    message: `We sent ${sellerAmount} to your ${destinationLabel} for order ${orderNumber || orderId}.`,
+    message: `We sent GHS ${sellerAmount} to your ${destinationLabel}${payoutContext}${feeMessage}.`,
     metadata: {
       payoutId,
       orderId,
       orderNumber,
+      transferFee: transferFee || "0.00",
     },
   });
 
@@ -38,19 +51,20 @@ export async function notifySellerSettlementSuccess(
         userId: admin.id,
         type: "payout",
         title: "Seller paid",
-        message: `${sellerAmount} was sent to the seller for order ${orderNumber || orderId}.`,
+        message: `GHS ${sellerAmount} was sent to the seller${payoutContext}${feeMessage}.`,
         metadata: {
           payoutId,
           orderId,
           orderNumber,
           sellerId,
+          transferFee: transferFee || "0.00",
         },
       })
     )
   );
 
   if (io) {
-    io.to(sellerId).emit("payout_completed", { payoutId, amount: sellerAmount, orderId, orderNumber });
+    io.to(sellerId).emit("payout_completed", { payoutId, amount: sellerAmount, orderId, orderNumber, transferFee: transferFee || "0.00" });
   }
 }
 

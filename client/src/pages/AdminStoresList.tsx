@@ -35,6 +35,11 @@ interface StoreType {
   isApproved: boolean;
   isListed: boolean;
   productCount?: number;
+  totalProductCount?: number;
+  totalOrders?: number;
+  sellerName?: string | null;
+  sellerEmail?: string | null;
+  location?: string | null;
   deletedAt?: string | null;
   commissionEnabled?: boolean;
   createdAt: string;
@@ -438,7 +443,7 @@ function VerificationReviewDialog({ store, onClose }: { store: StoreType; onClos
 export default function AdminStoresList() {
   const [searchQuery, setSearchQuery] = useState("");
   const { isMobile } = useMobileDevice();
-  const [activeKind, setActiveKind] = useState<StoreKind>("general");
+  const [activeKind, setActiveKind] = useState<"all" | StoreKind>("all");
   const [reviewingStore, setReviewingStore] = useState<StoreType | null>(null);
   const [, navigate] = useLocation();
   const { user, isAuthenticated, isLoading: authLoading } = useAuth();
@@ -524,6 +529,7 @@ export default function AdminStoresList() {
   // Treat a store as "food" if its storeType is food_beverages/restaurant OR its
   // businessType is local_vendor/restaurant. Anything else is general.
   const matchesActiveKind = (s: StoreType) => {
+    if (activeKind === "all") return true;
     const food = isFoodStoreType(s.storeType) || s.businessType === "local_vendor" || s.businessType === "restaurant";
     return activeKind === "food" ? food : !food;
   };
@@ -547,8 +553,8 @@ export default function AdminStoresList() {
   if (isMobile) {
     const verText = (v?: string | null) => v === "approved" ? { t: "Verified", tone: "ok" as const } : v === "pending" ? { t: "Waiting for review", tone: "act" as const } : v === "rejected" ? { t: "Not verified", tone: "no" as const } : null;
     return (
-      <MobileSellerShell title="Shops" testId="m-admin-stores">
-        <Pills items={[{ value: "general", label: "Shops", count: generalCount }, { value: "food", label: "Food", count: foodCount }]} value={activeKind} onChange={(v) => setActiveKind(v as StoreKind)} />
+      <MobileSellerShell title="All Stores" testId="m-admin-stores">
+        <Pills items={[{ value: "all", label: "All Stores", count: stores.length }, { value: "general", label: "Shops", count: generalCount }, { value: "food", label: "Food", count: foodCount }]} value={activeKind} onChange={(v) => setActiveKind(v as "all" | StoreKind)} />
         <PhoneSearch value={searchQuery} onChange={setSearchQuery} placeholder="Search shops" />
         <div style={{ padding: "4px 24px 0" }}><CreateStoreDialog sellers={sellers} /></div>
         {storesLoading ? <Spinner /> : filteredStores.length === 0 ? <EmptyState icon={MI.store} title={searchQuery ? "No shops found" : "No shops yet"} /> : (
@@ -559,11 +565,11 @@ export default function AdminStoresList() {
                 <ListRow key={st.id} last={i === filteredStores.length - 1} onClick={() => navigate(`/admin/stores/${st.id}`)} testId={`m-store-${st.id}`}
                   lead={st.logo ? <Thumb src={st.logo} size={44} /> : <Initial name={st.name} />}
                   title={st.name}
-                  sub={<>{st.isActive ? "Open" : "Closed"} · Added {new Date(st.createdAt).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}</>}
+                  sub={<>{st.sellerName || "No seller assigned"}{st.sellerEmail ? ` · ${st.sellerEmail}` : ""}<br />{(st.storeType || st.businessType || "store").replace(/_/g, " ")} · {st.location || "Location unavailable"}<br />{st.productCount || 0} active / {st.totalProductCount || 0} products · {st.totalOrders || 0} orders · {st.isActive ? "Open" : "Closed"} · {st.isListed ? "Listed" : "Hidden"}<br />{st.description || "No description"}</>}
                   right={
                     <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 6 }}>
                       {v ? <StatusBadge tone={v.tone}>{v.t}</StatusBadge> : null}
-                      {!st.deletedAt && (
+                      {user?.role === "super_admin" && !st.deletedAt && (!st.isListed || (st.productCount || 0) === 0) && (
                         <button
                           type="button"
                           onClick={(event) => {
@@ -624,14 +630,22 @@ export default function AdminStoresList() {
               <ArrowLeft className="h-5 w-5" />
             </Button>
             <div className="flex-1">
-              <h1 className="text-3xl font-bold text-foreground" data-testid="heading-stores">Stores Management</h1>
-              <p className="text-muted-foreground mt-1">Manage all stores on the platform</p>
+              <h1 className="text-3xl font-bold text-foreground" data-testid="heading-stores">All Stores</h1>
+              <p className="text-muted-foreground mt-1">Store profiles, sellers, product activity, orders, visibility and verification in one place.</p>
             </div>
             <CreateStoreDialog sellers={sellers} />
           </div>
 
           {/* Business-kind tabs — general stores and food businesses never mix. */}
-          <div data-fashion-only="hidden" className="!hidden mb-4 flex flex-wrap gap-2" data-testid="store-kind-tabs">
+          <div className="mb-4 flex flex-wrap gap-2" data-testid="store-kind-tabs">
+            <Button
+              variant={activeKind === "all" ? "default" : "outline"}
+              size="sm"
+              onClick={() => setActiveKind("all")}
+              data-testid="store-kind-tab-all"
+            >
+              All Stores ({stores.length})
+            </Button>
             <Button
               variant={activeKind === "general" ? "default" : "outline"}
               size="sm"
@@ -654,7 +668,7 @@ export default function AdminStoresList() {
             <div className="relative">
               <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
               <Input
-                placeholder={activeKind === "food" ? "Search restaurants & local vendors..." : "Search general stores..."}
+                placeholder={activeKind === "food" ? "Search restaurants & local vendors..." : activeKind === "general" ? "Search general stores..." : "Search all stores..."}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className="pl-10"
@@ -673,8 +687,13 @@ export default function AdminStoresList() {
                 <TableHeader>
                   <TableRow>
                     <TableHead>Store Name</TableHead>
-                    <TableHead>Description</TableHead>
+                    <TableHead>Seller</TableHead>
+                    <TableHead>Type</TableHead>
+                    <TableHead>Location</TableHead>
+                    <TableHead>Products</TableHead>
+                    <TableHead>Orders</TableHead>
                     <TableHead>Status</TableHead>
+                    <TableHead>Marketplace</TableHead>
                     <TableHead>Verification</TableHead>
                     <TableHead>Created</TableHead>
                     <TableHead className="text-right">Actions</TableHead>
@@ -695,9 +714,21 @@ export default function AdminStoresList() {
                           <span data-testid={`text-name-${store.id}`}>{store.name}</span>
                         </div>
                       </TableCell>
-                      <TableCell className="max-w-xs truncate" data-testid={`text-description-${store.id}`}>
-                        {store.description || "No description"}
+                      <TableCell>
+                        <p className="font-medium">{store.sellerName || "No seller assigned"}</p>
+                        <p className="max-w-[220px] truncate text-xs text-muted-foreground">{store.sellerEmail || store.primarySellerId || "—"}</p>
                       </TableCell>
+                      <TableCell>
+                        <div className="capitalize">{(store.storeType || store.businessType || "store").replace(/_/g, " ")}</div>
+                        <p className="max-w-[220px] truncate text-xs text-muted-foreground" title={store.description || undefined}>{store.description || "No description"}</p>
+                      </TableCell>
+                      <TableCell>{store.location || "—"}</TableCell>
+                      <TableCell>
+                        <span className="font-medium">{store.productCount || 0}</span>
+                        <span className="text-xs text-muted-foreground"> active</span>
+                        <p className="text-xs text-muted-foreground">{store.totalProductCount || 0} total</p>
+                      </TableCell>
+                      <TableCell>{store.totalOrders || 0}</TableCell>
                       <TableCell>
                         {store.deletedAt ? (
                           <Badge variant="secondary" data-testid={`badge-status-${store.id}`}>Removed · history retained</Badge>
@@ -706,6 +737,9 @@ export default function AdminStoresList() {
                         ) : (
                           <Badge variant="secondary" data-testid={`badge-status-${store.id}`}>Inactive</Badge>
                         )}
+                      </TableCell>
+                      <TableCell>
+                        <Badge variant={store.isListed ? "default" : "secondary"}>{store.isListed ? "Listed" : "Hidden"}</Badge>
                       </TableCell>
                       <TableCell>
                         {store.verificationStatus === 'approved' ? (
@@ -739,7 +773,7 @@ export default function AdminStoresList() {
                               <ShieldAlert className="h-3.5 w-3.5" /> Review
                             </Button>
                           )}
-                          {!store.deletedAt && (
+                          {user?.role === "super_admin" && !store.deletedAt && (!store.isListed || (store.productCount || 0) === 0) && (
                             <Button
                               variant={store.isListed ? "outline" : "default"}
                               size="sm"

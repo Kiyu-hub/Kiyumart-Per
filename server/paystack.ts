@@ -9,6 +9,7 @@ const GHANA_MOBILE_MONEY_PROVIDER_MAP: Record<string, string> = {
   telecel: 'vod',
   telecel_cash: 'vod',
   vodafone_cash: 'vod',
+  tvl: 'vod',
   atl: 'atl',
   atm: 'atl',
   airteltigo: 'atl',
@@ -74,6 +75,7 @@ interface PaystackSubaccountData {
   description?: string;
   primary_contact_email?: string;
   primary_contact_name?: string;
+  active?: boolean;
 }
 
 // Build headers dynamically using provided secret or environment variable
@@ -95,6 +97,7 @@ interface PaystackSubaccountResponse {
     percentage_charge: number;
     settlement_bank: string;
     currency: string;
+    active?: boolean;
     id: number;
   };
 }
@@ -331,7 +334,7 @@ export class PaystackService {
   async verifyTransfer(reference: string, secret?: string) {
     try {
       const response = await axios.get(
-        `${PAYSTACK_BASE_URL}/transfer/verify/${reference}`,
+        `${PAYSTACK_BASE_URL}/transfer/verify/${encodeURIComponent(reference)}`,
         { headers: buildHeaders(secret), timeout: 20000 }
       );
       return response.data;

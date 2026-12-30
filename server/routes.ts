@@ -3406,8 +3406,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         // allowPendingPromotion=true bypasses the role gate — the user is still
         // "buyer" at this point and will be promoted to "seller" just below.
         try {
-          const store = await storage.ensureStoreForSeller(user.id, { requireApproval: false, allowPendingPromotion: true });
-          await storage.updateStore(store.id, { isListed: false });
+          await storage.ensureStoreForSeller(user.id, { requireApproval: false, allowPendingPromotion: true });
         } catch (storeError: any) {
           console.error(`[Approval] CRITICAL: Failed to ensure store for seller ${user.id}:`, storeError.message);
           // Store creation failed - DO NOT approve user, return error so admin can retry
@@ -5300,6 +5299,17 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(404).json({ error: "User not found" });
       }
 
+      if (user.role === "seller" && user.isApproved) {
+        try {
+          await storage.ensureStoreForSeller(user.id, { requireApproval: true });
+        } catch (storeCreationError: any) {
+          console.error(`[ADMIN] Approved seller ${user.id} has no store and automatic creation failed:`, storeCreationError?.message || storeCreationError);
+          return res.status(500).json({
+            error: "Seller account was updated, but its store could not be created. Retry the seller update after correcting the store setup.",
+          });
+        }
+      }
+
       // Keep seller profile fields in sync with the seller store record.
       if (user.role === "seller") {
         try {
@@ -5423,6 +5433,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
           });
         }
       }
+
+      const sellerSubaccountCodes = (await storage.getSellerPaystackSubaccountCodes(user.id))
+        .filter((code) => /^ACCT_[A-Za-z0-9]+$/.test(code));
 
       console.info(`[ADMIN] Hard delete started user ${req.params.id} (${user.role})`);
       
@@ -5597,7 +5610,53 @@ export async function registerRoutes(app: Express): Promise<Server> {
       });
       
       console.info(`[ADMIN] Hard delete completed user ${req.params.id}`);
-      res.json({ success: true, message: "User and all related data deleted successfully" });
+      const paystackDeactivationFailures: Array<{ code: string; error: string }> = [];
+      let deactivatedSubaccountCount = 0;
+      if (sellerSubaccountCodes.length > 0) {
+        let settings: any;
+        try {
+          settings = await storage.getPlatformSettings();
+        } catch (settingsError: any) {
+          const reason = String(settingsError?.message || "Paystack settings could not be loaded.");
+          paystackDeactivationFailures.push(...sellerSubaccountCodes.map((code) => ({ code, error: reason })));
+        }
+        if (!settings && paystackDeactivationFailures.length === 0) {
+          paystackDeactivationFailures.push(...sellerSubaccountCodes.map((code) => ({
+            code,
+            error: "Paystack settings are unavailable.",
+          })));
+        }
+        if (settings) {
+          const secretKey = resolvePaystackSecretKey(settings);
+          if (!secretKey) {
+            paystackDeactivationFailures.push(...sellerSubaccountCodes.map((code) => ({
+              code,
+              error: "No usable Paystack secret key is configured.",
+            })));
+          } else {
+            for (const code of sellerSubaccountCodes) {
+              try {
+                const result = await paystackService.updateSubaccount(code, { active: false }, secretKey);
+                if (result.data.active !== false) {
+                  throw new Error("Paystack did not confirm that the subaccount is inactive.");
+                }
+                deactivatedSubaccountCount += 1;
+              } catch (deactivationError: any) {
+                const reason = String(deactivationError?.message || "Paystack subaccount deactivation failed.");
+                paystackDeactivationFailures.push({ code, error: reason });
+                console.error(`[ADMIN] Seller ${user.id} was deleted, but Paystack subaccount ${code} could not be deactivated:`, reason);
+              }
+            }
+          }
+        }
+      }
+
+      res.json({
+        success: true,
+        message: "User and all related data deleted successfully",
+        paystackSubaccountsDeactivated: deactivatedSubaccountCount,
+        paystackDeactivationFailures,
+      });
     } catch (error: any) {
       console.error("Error deleting user:", error);
       const detail = error?.detail ? ` (${error.detail})` : "";
@@ -9799,6 +9858,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
     } catch (error: any) {
       sendApiError(res, error);
     }
+  });
+
+  app.get("/api/admin/payouts/automation-status", requireAuth, requireRole("admin", "super_admin"), requirePermission("view_analytics"), (_req: AuthRequest, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    res.json({ enabled: String(process.env.AUTO_TRANSFER_PAYOUTS || "").toLowerCase() === "true" });
   });
 
   // ===== Rider Payout Routes =====
@@ -24002,6 +24066,133 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  app.post("/api/admin/payouts/:id/manual-transfer", requireAuth, requireRole("admin", "super_admin"), requirePermission("manage_orders"), async (req: AuthRequest, res) => {
+    try {
+      const transferReference = String(req.body?.transferReference || "").trim();
+      if (!transferReference || transferReference.length > 200) {
+        return res.status(400).json({ error: "Enter the Paystack transfer reference (up to 200 characters)." });
+      }
+
+      const payout = await storage.getSellerPayoutById(req.params.id);
+      if (!payout) {
+        return res.status(404).json({ error: "Payout not found." });
+      }
+
+      const details = (payout.bankDetails || {}) as Record<string, any>;
+      const priorTransferStatus = String(details.transferStatus || "").toLowerCase().trim();
+      if (
+        payout.status === "completed" ||
+        details.paidBySplit === true ||
+        String(details.settlementMode || "").toLowerCase().trim() === "split" ||
+        ["success", "successful", "completed"].includes(priorTransferStatus)
+      ) {
+        return res.status(409).json({ error: "This payout is already settled or was paid by Paystack split." });
+      }
+      if (["pending", "requested", "processing", "in_progress"].includes(priorTransferStatus)) {
+        return res.status(409).json({ error: "A Paystack transfer is already in progress for this payout." });
+      }
+      if (payout.status !== "failed" && details.heldForOwner !== true) {
+        return res.status(409).json({ error: "This payout is not held for manual transfer." });
+      }
+
+      const store = await storage.getStoreByPrimarySeller(payout.sellerId);
+      const { normalizeSellerPayoutType, calculateSellerPayoutTransferAmounts } = await import("@shared/payoutTransfer");
+      const payoutType = normalizeSellerPayoutType(payout.method) ||
+        normalizeSellerPayoutType(store?.payoutType);
+      if (!payoutType) {
+        return res.status(409).json({ error: "The payout method is unavailable, so its transfer fee cannot be calculated safely." });
+      }
+      if (!store || store.isPayoutVerified !== true) {
+        return res.status(409).json({ error: "The seller's payout account is not verified. Verify the wallet before sending a manual transfer." });
+      }
+      if (payoutType === "mobile_money" && !normalizeMomoDetails(store.payoutDetails)) {
+        return res.status(409).json({ error: "The seller's verified Mobile Money details are incomplete. Correct payout setup before sending." });
+      }
+      const transferAmounts = calculateSellerPayoutTransferAmounts(payout.amount, payoutType);
+      const settings = await storage.getPlatformSettings();
+      const secretKey = resolvePaystackSecretKey(settings as any);
+      if (!secretKey) {
+        return res.status(503).json({ error: "Paystack is not configured, so the transfer cannot be verified." });
+      }
+
+      let verifiedTransfer: any;
+      try {
+        verifiedTransfer = await paystackService.verifyTransfer(transferReference, secretKey);
+      } catch (verificationError: any) {
+        return res.status(502).json({
+          error: `Paystack could not verify this transfer reference: ${String(verificationError?.message || "verification failed")}`,
+        });
+      }
+      const transfer = verifiedTransfer?.data;
+      const transferStatus = String(transfer?.status || "").toLowerCase().trim();
+      if (!["success", "successful", "completed"].includes(transferStatus)) {
+        return res.status(409).json({
+          error: `Paystack reports this transfer as ${transferStatus || "unconfirmed"}. Wait for a successful status before recording it.`,
+        });
+      }
+      if (Number(transfer?.amount) !== transferAmounts.amountKobo) {
+        return res.status(409).json({
+          error: `Paystack confirms a different transfer amount. Send exactly GHS ${transferAmounts.amountSentGhs} after the seller-side fee deduction.`,
+        });
+      }
+      const transferCurrency = String(transfer?.currency || "").trim().toUpperCase();
+      if (transferCurrency && transferCurrency !== "GHS") {
+        return res.status(409).json({ error: `Paystack reports this transfer in ${transferCurrency}, not GHS.` });
+      }
+      const recipient = transfer?.recipient;
+      const recipientCode = typeof recipient === "string"
+        ? recipient
+        : String(recipient?.recipient_code || recipient?.code || "");
+      const updated = await storage.recordManualSellerPayout(
+        payout.id,
+        req.user!.id,
+        transferReference,
+        payoutType,
+        Number(transferAmounts.feeGhs),
+        String(transfer?.transfer_code || "") || null,
+        recipientCode || null,
+      );
+      if (!updated) {
+        return res.status(404).json({ error: "Payout not found." });
+      }
+
+      const destinationLabel = payoutType === "mobile_money"
+        ? `mobile money ${details.mobileNumber || store?.payoutDetails?.mobileNumber || ""}`.trim()
+        : details.accountNumber
+          ? `bank account ${details.accountNumber}`
+          : "configured payout account";
+      try {
+        const { notifySellerSettlementSuccess } = await import("./payments");
+        await notifySellerSettlementSuccess(storage, io, {
+          sellerId: payout.sellerId,
+          payoutId: payout.id,
+          sellerAmount: transferAmounts.amountSentGhs,
+          sellerShare: transferAmounts.shareGhs,
+          transferFee: transferAmounts.feeGhs,
+          orderId: "seller-payout",
+          destinationLabel,
+        });
+      } catch (notificationError: any) {
+        console.error("[ADMIN-PAYOUT] Manual payout was recorded, but notification failed:", notificationError?.message || notificationError);
+      }
+
+      return res.json({
+        success: true,
+        payout: updated,
+        message: `Manual transfer recorded: GHS ${transferAmounts.amountSentGhs} sent; GHS ${transferAmounts.feeGhs} fee deducted from the seller payout.`,
+      });
+    } catch (error: any) {
+      if (["MANUAL_PAYOUT_ALREADY_SETTLED", "MANUAL_PAYOUT_INVALID_STATUS"].includes(error?.code)) {
+        return res.status(409).json({ error: error.message });
+      }
+      if (/too small to cover|must be greater than zero/i.test(String(error?.message || ""))) {
+        return res.status(400).json({ error: error.message });
+      }
+      console.error("[ADMIN-PAYOUT] Error recording manual seller transfer:", error);
+      return res.status(500).json({ error: "Failed to record manual transfer." });
+    }
+  });
+
   // ============ Analytics Routes ============
   app.get("/api/analytics", requireAuth, async (req: AuthRequest, res) => {
     try {
@@ -27530,7 +27721,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const storeData = {
         ...req.body,
         primarySellerId: req.user!.role === "seller" ? req.user!.id : req.body.primarySellerId,
-        isListed: false,
+        isListed: true,
       };
       const store = await storage.createStore(storeData);
       res.json(store);
@@ -27842,7 +28033,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.patch(
     "/api/admin/stores/:id/listing",
     requireAuth,
-    requireRole("admin", "super_admin"),
+    requireRole("super_admin"),
     requirePermission("manage_stores"),
     async (req: AuthRequest, res) => {
       try {
@@ -27853,18 +28044,17 @@ export async function registerRoutes(app: Express): Promise<Server> {
         if (!store || store.deletedAt) {
           return res.status(404).json({ error: "Store not found." });
         }
+        const products = await storage.getProducts({ storeId: store.id, isActive: true });
+        const hasActiveProducts = products.some((product: any) => !product?.dynamicFields?.archived);
         if (req.body.isListed) {
           if (store.isActive === false || store.isApproved === false) {
             return res.status(409).json({ error: "Only active, approved stores can be listed." });
           }
-          const products = await storage.getProducts({ storeId: store.id, isActive: true });
-          const hasActiveProducts = products.some((product: any) => !product?.dynamicFields?.archived);
-          if (!hasActiveProducts) {
-            return res.status(400).json({
-              error: "Add at least one active product before listing this store.",
-              userMessage: "This store needs at least one active product before it can appear in the marketplace.",
-            });
-          }
+        } else if (hasActiveProducts) {
+          return res.status(409).json({
+            error: "Stores with active products cannot be hidden from the marketplace.",
+            userMessage: "This store has active products and must remain listed.",
+          });
         }
         const updated = await storage.updateStore(store.id, { isListed: req.body.isListed });
         if (!updated) return res.status(404).json({ error: "Store not found." });
@@ -29173,6 +29363,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     normalizeGhanaMobileMoneyProvider,
     paystackService,
   } = await import("./paystack");
+  const { normalizeMomoDetails } = await import("./sellerSubaccount");
 
   // Get Ghana banks list
   // Super admin: read-only Paystack check. Shows whether the keys work, which
@@ -29265,10 +29456,24 @@ export async function registerRoutes(app: Express): Promise<Server> {
           result.sellersConfiguredForSplit = configured.length;
           result.sellersReadyForSplit = configured.filter((store: any) => {
             const account = accountsByCode.get(String(store.paystackSubaccountId));
+            const details = normalizeMomoDetails(store.payoutDetails);
+            const currency = String(account?.currency || "").trim().toUpperCase();
             return store.isPayoutVerified === true &&
               account?.active === true &&
-              account?.is_verified === true &&
-              String(account?.currency || "").toUpperCase() === "GHS";
+              (!currency || currency === "GHS") &&
+              Boolean(details) &&
+              normalizeGhanaMobileMoneyNumber(account?.account_number) === details?.mobileNumber &&
+              normalizeGhanaMobileMoneyProvider(account?.settlement_bank) === details?.provider;
+          }).length;
+          result.sellersMismatchedPaystackSubaccount = configured.filter((store: any) => {
+            const account = accountsByCode.get(String(store.paystackSubaccountId));
+            if (!account) return false;
+            const details = normalizeMomoDetails(store.payoutDetails);
+            const currency = String(account?.currency || "").trim().toUpperCase();
+            return !details ||
+              (currency !== "" && currency !== "GHS") ||
+              normalizeGhanaMobileMoneyNumber(account?.account_number) !== details.mobileNumber ||
+              normalizeGhanaMobileMoneyProvider(account?.settlement_bank) !== details.provider;
           }).length;
           result.sellersMissingPaystackSubaccount = configured.filter(
             (store: any) => !accountsByCode.has(String(store.paystackSubaccountId)),
@@ -29284,7 +29489,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
             result.problems.push(`${unverifiedSetupCount} Mobile Money seller payout setup(s) have not passed wallet verification.`);
           }
           if (result.sellersReadyForSplit < configured.length) {
-            result.problems.push(`${configured.length - result.sellersReadyForSplit} configured subaccount(s) are inactive, unverified, or not in GHS.`);
+            result.problems.push(`${configured.length - result.sellersReadyForSplit} configured subaccount(s) are inactive, missing, or do not match the saved Mobile Money wallet/network.`);
           }
         } else {
           result.problems.push(`Could not verify seller subaccounts from Paystack: ${sub?.message || subRes.status}.`);
@@ -29305,6 +29510,101 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.json(result);
     } catch (error: any) {
       res.status(500).json({ error: error?.message || "Paystack check failed" });
+    }
+  });
+
+  app.post("/api/admin/paystack/reconcile-seller-accounts", requireAuth, requireRole("super_admin", "admin"), requirePermission("view_analytics"), async (_req: AuthRequest, res) => {
+    try {
+      const settings = await storage.getPlatformSettings();
+      const secretKey = resolvePaystackSecretKey(settings as any);
+      if (!secretKey) {
+        return res.status(503).json({ error: "Paystack is not configured with a usable secret key." });
+      }
+
+      const response = await fetch("https://api.paystack.co/subaccount?perPage=100&page=1", {
+        headers: { Authorization: `Bearer ${secretKey}`, Accept: "application/json" },
+        signal: AbortSignal.timeout(12000),
+      });
+      const firstPage: any = await response.json().catch(() => ({}));
+      if (!response.ok || firstPage?.status !== true || !Array.isArray(firstPage.data)) {
+        return res.status(502).json({ error: `Paystack subaccounts could not be loaded: ${firstPage?.message || response.status}` });
+      }
+
+      const total = Number(firstPage?.meta?.total ?? firstPage.data.length);
+      const pageCount = Math.ceil(total / 100);
+      if (pageCount > 20) {
+        return res.status(409).json({ error: "Paystack has more than 2,000 subaccounts. No local payout status was changed because the directory could not be checked completely." });
+      }
+      const remoteAccounts = [...firstPage.data];
+      for (let page = 2; page <= pageCount; page += 1) {
+        const pageResponse = await fetch(`https://api.paystack.co/subaccount?perPage=100&page=${page}`, {
+          headers: { Authorization: `Bearer ${secretKey}`, Accept: "application/json" },
+          signal: AbortSignal.timeout(12000),
+        });
+        const pageData: any = await pageResponse.json().catch(() => ({}));
+        if (!pageResponse.ok || pageData?.status !== true || !Array.isArray(pageData.data)) {
+          return res.status(502).json({ error: `Paystack subaccount directory page ${page} could not be loaded. No local payout status was changed.` });
+        }
+        remoteAccounts.push(...pageData.data);
+      }
+      if (remoteAccounts.length < total) {
+        return res.status(502).json({ error: "Paystack returned an incomplete subaccount directory. No local payout status was changed." });
+      }
+
+      const remoteByCode = new Map(
+        remoteAccounts.map((account: any) => [
+          normalizePaystackSubaccountCode(String(account?.subaccount_code || "")),
+          account,
+        ]),
+      );
+      const stores = (await storage.getStores({})).filter((store: any) => store.payoutType === "mobile_money");
+      let matched = 0;
+      let needsAttention = 0;
+      const results: Array<{ storeId: string; storeName: string; matched: boolean; reason?: string }> = [];
+      for (const store of stores) {
+        const code = normalizePaystackSubaccountCode(String(store.paystackSubaccountId || ""));
+        const account = code ? remoteByCode.get(code) : null;
+        const details = normalizeMomoDetails(store.payoutDetails);
+        const currency = String(account?.currency || "").trim().toUpperCase();
+        let reason: string | undefined;
+        if (!details) {
+          reason = "Saved Mobile Money details are incomplete or invalid.";
+        } else if (!account) {
+          reason = "Subaccount is not present under the configured Paystack keys.";
+        } else if (account.active !== true) {
+          reason = "Paystack subaccount is inactive.";
+        } else if (currency && currency !== "GHS") {
+          reason = `Paystack reports ${currency} instead of GHS.`;
+        } else if (normalizeGhanaMobileMoneyNumber(account.account_number) !== details.mobileNumber) {
+          reason = "Paystack wallet number does not match the saved seller number.";
+        } else if (normalizeGhanaMobileMoneyProvider(account.settlement_bank) !== details.provider) {
+          reason = "Paystack network does not match the saved seller network.";
+        }
+
+        const isMatched = !reason;
+        if (store.isPayoutVerified !== isMatched) {
+          await storage.updateStore(store.id, { isPayoutVerified: isMatched });
+        }
+        if (isMatched) matched += 1;
+        else needsAttention += 1;
+        results.push({
+          storeId: store.id,
+          storeName: String(store.name || "Unnamed store"),
+          matched: isMatched,
+          ...(reason ? { reason } : {}),
+        });
+      }
+
+      return res.json({
+        checked: stores.length,
+        matched,
+        needsAttention,
+        message: `Checked ${stores.length} Mobile Money store(s): ${matched} matched Paystack and ${needsAttention} need attention.`,
+        results,
+      });
+    } catch (error: any) {
+      console.error("[ADMIN-PAYSTACK-RECONCILIATION] Seller wallet check failed:", error?.message || error);
+      return res.status(502).json({ error: "Could not reconcile seller accounts with Paystack." });
     }
   });
 
@@ -29347,6 +29647,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
       ]);
       const activeStores = allStores.filter((store) => !store.deletedAt);
       const sellersById = new Map(sellerUsers.map((seller) => [seller.id, seller]));
+      const localPayoutDataByCode = new Map<string, any[]>();
+      for (const store of activeStores) {
+        const code = normalizePaystackSubaccountCode(String(store.paystackSubaccountId || ""));
+        if (!code) continue;
+        const rows = localPayoutDataByCode.get(code) || [];
+        rows.push(store);
+        localPayoutDataByCode.set(code, rows);
+      }
       const internalAccounts = activeStores
         .filter((store) => Boolean(store.paystackSubaccountId))
         .map((store) => {
@@ -29605,7 +29913,20 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const paystackSubaccounts = subaccountsPage.items.map((item) => {
         const row = asRecord(item);
         const code = asText(row.subaccount_code) || "";
-        const linkedAccounts = accountsByCode.get(normalizePaystackSubaccountCode(code)) || [];
+        const normalizedCode = normalizePaystackSubaccountCode(code);
+        const linkedAccounts = accountsByCode.get(normalizedCode) || [];
+        const linkedStores = localPayoutDataByCode.get(normalizedCode) || [];
+        const currency = asText(row.currency)?.toUpperCase() || "";
+        const destinationMatch = linkedStores.length
+          ? linkedStores.every((store: any) => {
+              const details = normalizeMomoDetails(store.payoutDetails);
+              return store.payoutType === "mobile_money" &&
+                (!currency || currency === "GHS") &&
+                Boolean(details) &&
+              normalizeGhanaMobileMoneyNumber(asText(row.account_number)) === details?.mobileNumber &&
+              normalizeGhanaMobileMoneyProvider(asText(row.settlement_bank)) === details?.provider;
+            })
+          : null;
         return {
           code,
           businessName: asText(row.business_name) || "Unnamed seller account",
@@ -29618,6 +29939,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           payoutSetupVerified: linkedAccounts.length
             ? linkedAccounts.every((account) => account.verified)
             : null,
+          destinationMatch,
           sellerId: linkedAccounts.length === 1 ? linkedAccounts[0].sellerId : null,
           sellerIds: linkedAccounts.map((account) => account.sellerId).filter((id): id is string => Boolean(id)),
           sellerName: linkedAccounts.map((account) => account.sellerName).filter(Boolean).join(", ") || null,

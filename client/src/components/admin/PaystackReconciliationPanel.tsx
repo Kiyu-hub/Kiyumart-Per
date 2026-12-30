@@ -72,6 +72,7 @@ interface ReconciliationData {
     sellerIds: string[];
     sellerName: string | null;
     payoutSetupVerified: boolean | null;
+    destinationMatch: boolean | null;
     stores: Array<{ id: string; name: string; commissionEnabled: boolean }>;
     sellerLedgers: Array<{
       sellerId: string;
@@ -123,6 +124,8 @@ export default function PaystackReconciliationPanel({
 }) {
   const { isMobile } = useMobileDevice();
   const [historyPage, setHistoryPage] = useState(1);
+  const [reconcilingWallets, setReconcilingWallets] = useState(false);
+  const [walletReconcileMessage, setWalletReconcileMessage] = useState<string | null>(null);
   useEffect(() => setHistoryPage(1), [sellerId]);
   const { data, error, isLoading, isFetching, refetch } = useQuery<ReconciliationData>({
     queryKey: ["/api/admin/paystack/reconciliation", historyPage, sellerId],
@@ -140,6 +143,30 @@ export default function PaystackReconciliationPanel({
     refetchOnWindowFocus: true,
     retry: 1,
   });
+
+  const reconcileSellerWallets = async () => {
+    if (reconcilingWallets) return;
+    setReconcilingWallets(true);
+    setWalletReconcileMessage(null);
+    try {
+      const response = await fetch("/api/admin/paystack/reconcile-seller-accounts", {
+        method: "POST",
+        credentials: "include",
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(payload?.error || `Seller wallet check failed (${response.status})`);
+      }
+      setWalletReconcileMessage(payload?.message || "Seller wallet reconciliation completed.");
+      await refetch();
+    } catch (reconcileError) {
+      setWalletReconcileMessage(
+        reconcileError instanceof Error ? reconcileError.message : "Could not reconcile seller wallets.",
+      );
+    } finally {
+      setReconcilingWallets(false);
+    }
+  };
 
   const sellerAccounts = (data?.subaccounts.items ?? []).filter((account) =>
     !sellerId || account.sellerId === sellerId || account.sellerIds.includes(sellerId),
@@ -193,15 +220,19 @@ export default function PaystackReconciliationPanel({
       Boolean(sellerId && account.sellerIds.includes(sellerId) && sellerPayoutReferences.has(transfer.reference)),
     );
     const status = account.active === null ? "Status unavailable" : account.active ? "Active" : "Inactive";
-    const verification = account.verified === null ? "Verification unavailable" : account.verified ? "Verified" : "Unverified";
+    const verification = account.verified === null ? "Unavailable" : account.verified ? "Verified" : "Not verified";
     const setupStatus = account.payoutSetupVerified === null ? "Unavailable" : account.payoutSetupVerified ? "Complete" : "Not complete";
+    const destinationStatus = account.destinationMatch === null ? "Not linked" : account.destinationMatch ? "Matched" : "Mismatch";
+    const ready = account.active === true &&
+      account.payoutSetupVerified === true &&
+      account.destinationMatch === true;
 
     return (
       <details key={account.code} className="border-b last:border-b-0">
         <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-3 py-3 [&::-webkit-details-marker]:hidden">
           <span className="min-w-0 truncate text-sm font-medium">{account.businessName}</span>
-          <span className={`shrink-0 text-xs ${account.active === true && account.verified === true ? "text-emerald-700 dark:text-emerald-300" : "text-amber-700 dark:text-amber-300"}`}>
-            {status} · {verification}
+          <span className={`shrink-0 text-xs ${ready ? "text-emerald-700 dark:text-emerald-300" : "text-amber-700 dark:text-amber-300"}`}>
+            {status} · {ready ? "Wallet matched" : "Setup needs attention"}
           </span>
         </summary>
         <div className="space-y-4 px-3 pb-4">
@@ -210,7 +241,9 @@ export default function PaystackReconciliationPanel({
             <div><dt className="text-xs text-muted-foreground">Subaccount</dt><dd className="mt-1 break-all">{account.code}</dd></div>
             <div><dt className="text-xs text-muted-foreground">Settlement</dt><dd className="mt-1">{account.settlementBank || "Unavailable"}{account.accountNumberLast4 ? ` ···· ${account.accountNumberLast4}` : ""}</dd></div>
             <div><dt className="text-xs text-muted-foreground">Currency</dt><dd className="mt-1">{account.currency}</dd></div>
-            <div><dt className="text-xs text-muted-foreground">KiyuMart setup</dt><dd className="mt-1">{setupStatus}</dd></div>
+            <div><dt className="text-xs text-muted-foreground">KiyuMart wallet check</dt><dd className="mt-1">{setupStatus}</dd></div>
+            <div><dt className="text-xs text-muted-foreground">Wallet/network match</dt><dd className="mt-1">{destinationStatus}</dd></div>
+            <div><dt className="text-xs text-muted-foreground">Paystack verification flag</dt><dd className="mt-1">{verification} (informational)</dd></div>
             <div><dt className="text-xs text-muted-foreground">Fallback commission</dt><dd className="mt-1">{account.percentageCharge === null ? "Unavailable" : `${account.percentageCharge}%`}</dd></div>
             <div><dt className="text-xs text-muted-foreground">Linked stores</dt><dd className="mt-1 break-words">{account.stores.map((store) => `${store.name}${store.commissionEnabled ? "" : " (commission off)"}`).join(", ") || "None"}</dd></div>
           </dl>
@@ -358,6 +391,15 @@ export default function PaystackReconciliationPanel({
             {data.transfers.error && <Muted>Transfer history failed: {data.transfers.error}</Muted>}
 
             <SectionLabel>Seller payout accounts</SectionLabel>
+            {!sellerId && (
+              <div className="space-y-2 px-3 pb-3">
+                <Button variant="outline" size="sm" onClick={() => void reconcileSellerWallets()} disabled={reconcilingWallets}>
+                  {reconcilingWallets ? "Checking Paystack..." : "Verify current seller wallets"}
+                </Button>
+                <Muted>Checks active status, GHS when reported, wallet number and network. Paystack's is_verified flag is informational.</Muted>
+                {walletReconcileMessage && <Muted>{walletReconcileMessage}</Muted>}
+              </div>
+            )}
             {sellerAccounts.length === 0 && unmatchedAccounts.length === 0
               ? <Muted>No payout accounts found.</Muted>
               : <div className="divide-y border-y">
@@ -499,7 +541,15 @@ export default function PaystackReconciliationPanel({
             </div>
           )}
           <section>
-            <h3 className="mb-2 text-sm font-semibold">Seller payout accounts</h3>
+           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+             <h3 className="text-sm font-semibold">Seller payout accounts</h3>
+             {!sellerId && (
+               <Button variant="outline" size="sm" onClick={() => void reconcileSellerWallets()} disabled={reconcilingWallets}>
+                 {reconcilingWallets ? "Checking Paystack..." : "Verify current seller wallets"}
+               </Button>
+             )}
+           </div>
+           {!sellerId && walletReconcileMessage && <p className="mb-2 text-xs text-muted-foreground">{walletReconcileMessage}</p>}
             {sellerAccounts.length === 0 && unmatchedAccounts.length === 0 ? <p className="py-3 text-sm text-muted-foreground">No payout accounts found.</p> : (
               <div className="divide-y border-y">
                 {sellerAccounts.map((account) => renderAccountDetails(account))}

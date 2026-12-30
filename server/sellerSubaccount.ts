@@ -29,7 +29,7 @@ export type MomoSubaccountVerification =
   | { verified: true }
   | {
       verified: false;
-      issue: "not_found" | "inactive" | "unverified" | "currency" | "wallet" | "network" | "key" | "unavailable";
+      issue: "not_found" | "inactive" | "currency" | "wallet" | "network" | "key" | "unavailable";
       reason: string;
     };
 
@@ -89,14 +89,8 @@ export async function verifyMomoSubaccount(
         reason: "Paystack has this payout account marked inactive. Review the wallet details or contact support.",
       };
     }
-    if (account.is_verified !== true) {
-      return {
-        verified: false,
-        issue: "unverified",
-        reason: "Paystack has not verified this payout account yet. Confirm the wallet details and try again later.",
-      };
-    }
-    if (String(account.currency || "").toUpperCase() !== "GHS") {
+    const currency = String(account.currency || "").trim().toUpperCase();
+    if (currency && currency !== "GHS") {
       return {
         verified: false,
         issue: "currency",
@@ -110,8 +104,8 @@ export async function verifyMomoSubaccount(
         reason: "The wallet number Paystack has on this payout account doesn't match the number you entered. Save the correct number again.",
       };
     }
-    const expectedNetwork = resolveGhanaMobileMoneyBankCode(details.provider).toUpperCase();
-    if (String(account.settlement_bank || "").trim().toUpperCase() !== expectedNetwork) {
+    const actualNetwork = normalizeGhanaMobileMoneyProvider(account.settlement_bank);
+    if (actualNetwork !== details.provider) {
       return {
         verified: false,
         issue: "network",
@@ -163,7 +157,15 @@ export async function upsertMomoSubaccount(params: {
   if (existingStatus !== false) {
     const prev = normalizeMomoDetails(store?.payoutDetails);
     const unchanged = prev && prev.provider === details.provider && prev.mobileNumber === details.mobileNumber;
-    if (unchanged && existingStatus === true) return existing;
+    if (unchanged && existingStatus === true) {
+      const currentVerification = await verifyMomoSubaccount(existing, details, params.secretKey);
+      if (
+        currentVerification.verified ||
+        (currentVerification.issue !== "wallet" && currentVerification.issue !== "network")
+      ) {
+        return existing;
+      }
+    }
     const updated = await paystackService.updateSubaccount(existing, payload, params.secretKey);
     if (updated?.status !== true || String(updated.data?.subaccount_code || "").trim() !== existing) {
       throw new Error("Paystack did not confirm the seller payout account. Please try again.");
@@ -182,7 +184,9 @@ export async function upsertMomoSubaccount(params: {
 
 /**
  * For legacy sellers without a subaccount, create one at checkout. Returns
- * null unless Paystack confirms the wallet is active, verified, and GHS-ready.
+ * null unless Paystack confirms the wallet is active and matches the saved
+ * Mobile Money destination. Paystack may omit currency and report
+ * `is_verified: false` for an otherwise valid subaccount.
  */
 export async function ensureStoreSubaccountForCheckout(store: any, settings: any): Promise<string | null> {
   try {

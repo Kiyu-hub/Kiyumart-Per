@@ -82,13 +82,37 @@ async function run() {
     );
 
     fetchWithAccount({ ...mtnAccount, is_verified: false });
-    const unverified = await verifyMomoSubaccount(
-      "ACCT_unverified456",
+    const paystackFlagNotVerified = await verifyMomoSubaccount(
+      "ACCT_flag456",
       { provider: "mtn", mobileNumber: "0241234567" },
       "sk_live_verify",
     );
-    assert.equal(unverified.verified, false);
-    if (!unverified.verified) assert.equal(unverified.issue, "unverified");
+    assert.deepEqual(paystackFlagNotVerified, { verified: true });
+
+    const { currency: _currency, ...accountWithoutCurrency } = mtnAccount;
+    fetchWithAccount(accountWithoutCurrency);
+    assert.deepEqual(
+      await verifyMomoSubaccount(
+        "ACCT_withoutcurrency456",
+        { provider: "mtn", mobileNumber: "0241234567" },
+        "sk_live_verify",
+      ),
+      { verified: true },
+    );
+
+    fetchWithAccount({
+      ...mtnAccount,
+      account_number: "0201234567",
+      settlement_bank: "TVL",
+    });
+    assert.deepEqual(
+      await verifyMomoSubaccount(
+        "ACCT_telecel456",
+        { provider: "vod", mobileNumber: "0201234567" },
+        "sk_live_verify",
+      ),
+      { verified: true },
+    );
 
     fetchWithAccount({ ...mtnAccount, account_number: "0501234567" });
     const wrongWallet = await verifyMomoSubaccount(
@@ -107,6 +131,39 @@ async function run() {
     );
     assert.equal(wrongCurrency.verified, false);
     if (!wrongCurrency.verified) assert.equal(wrongCurrency.issue, "currency");
+
+    process.env.NODE_ENV = "development";
+    globalThis.fetch = (async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        status: true,
+        data: {
+          active: true,
+          is_verified: false,
+          currency: "GHS",
+          account_number: "0501234567",
+          settlement_bank: "MTN",
+        },
+      }),
+    })) as typeof fetch;
+    let mismatchUpdateCalls = 0;
+    (paystackService as any).updateSubaccount = async () => {
+      mismatchUpdateCalls += 1;
+      return { status: true, data: { subaccount_code: "ACCT_mismatch457" } };
+    };
+    await upsertMomoSubaccount({
+      store: {
+        id: "store-3",
+        name: "Mismatch Store",
+        paystackSubaccountId: "ACCT_mismatch457",
+        payoutDetails: { provider: "mtn", mobileNumber: "0241234567" },
+      },
+      details: { provider: "mtn", mobileNumber: "0241234567" },
+      commissionRatePercent: 3,
+      secretKey: "sk_live_mismatch",
+    });
+    assert.equal(mismatchUpdateCalls, 1, "saving unchanged local details should repair a Paystack wallet/network mismatch");
   } finally {
     (axios as any).post = originalPost;
     (axios as any).put = originalPut;

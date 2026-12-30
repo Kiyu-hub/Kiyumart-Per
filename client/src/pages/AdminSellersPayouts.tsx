@@ -9,6 +9,10 @@ import { useAuth } from "@/lib/auth";
 import { apiRequest } from "@/lib/queryClient";
 import { DataExportButtons } from "@/components/DataExportButtons";
 import PaystackReconciliationPanel from "@/components/admin/PaystackReconciliationPanel";
+import {
+  calculateSellerPayoutTransferAmounts,
+  normalizeSellerPayoutType,
+} from "@shared/payoutTransfer";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -76,6 +80,11 @@ interface Payout {
     transferCode?: string;
     recipientCode?: string;
     transferStatus?: string;
+    transferFeeDeducted?: string;
+    amountSent?: string;
+    heldForOwner?: boolean;
+    manualTransfer?: boolean;
+    paidBySplit?: boolean;
     setupRequired?: boolean;
     needsAudit?: boolean;
     auditReason?: string;
@@ -153,6 +162,9 @@ export default function AdminSellersPayouts() {
   const [reconcileResult, setReconcileResult] = useState<string | null>(null);
   const [triggeringPayouts, setTriggeringPayouts] = useState(false);
   const [triggerResult, setTriggerResult] = useState<string | null>(null);
+  const [manualTransferPayoutId, setManualTransferPayoutId] = useState<string | null>(null);
+  const [manualTransferReference, setManualTransferReference] = useState("");
+  const [recordingManualTransfer, setRecordingManualTransfer] = useState(false);
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   const [lastGoodSellers, setLastGoodSellers] = useState<Seller[]>([]);
@@ -311,6 +323,21 @@ export default function AdminSellersPayouts() {
     refetchIntervalInBackground: false,
     retry: 1,
     refetchInterval: 60000,
+  });
+
+  const { data: payoutAutomation } = useQuery<{ enabled: boolean }>({
+    queryKey: ["/api/admin/payouts/automation-status"],
+    queryFn: async () => {
+      const response = await apiRequest("GET", "/api/admin/payouts/automation-status");
+      const payload = await response.json();
+      if (typeof payload?.enabled !== "boolean") {
+        throw new Error("Invalid payout automation status response");
+      }
+      return payload;
+    },
+    staleTime: 30000,
+    refetchOnWindowFocus: true,
+    retry: 1,
   });
 
   const {
@@ -552,6 +579,57 @@ export default function AdminSellersPayouts() {
     }
   };
 
+  const manualTransferAmounts = (payout: Payout) => {
+    const payoutType = normalizeSellerPayoutType(payout.method) ||
+      normalizeSellerPayoutType(payout.paymentMethod) ||
+      normalizeSellerPayoutType(selectedSeller?.payoutType);
+    if (!payoutType) return null;
+    try {
+      return calculateSellerPayoutTransferAmounts(payout.amount, payoutType);
+    } catch {
+      return null;
+    }
+  };
+
+  const canRecordManualTransfer = (payout: Payout) => {
+    const transferStatus = String(payout.bankDetails?.transferStatus || "").toLowerCase().trim();
+    const settlementMode = String(payout.bankDetails?.settlementMode || "").toLowerCase().trim();
+    return payout.status !== "completed" &&
+      settlementMode !== "split" &&
+      payout.bankDetails?.paidBySplit !== true &&
+      !["success", "successful", "completed"].includes(transferStatus) &&
+    !["pending", "requested", "processing", "in_progress"].includes(transferStatus) &&
+    payout.bankDetails?.setupRequired !== true &&
+    selectedSeller?.hasPayoutSetup !== false &&
+      (payout.bankDetails?.heldForOwner === true || payout.status === "failed" || transferStatus === "failed") &&
+      manualTransferAmounts(payout) !== null;
+  };
+
+  const recordManualTransfer = async (payout: Payout) => {
+    const reference = manualTransferReference.trim();
+    if (!reference || recordingManualTransfer) {
+      setTriggerResult("Enter the Paystack transfer reference before recording the payment.");
+      return;
+    }
+
+    setRecordingManualTransfer(true);
+    setTriggerResult(null);
+    try {
+      const response = await apiRequest("POST", `/api/admin/payouts/${payout.id}/manual-transfer`, {
+        transferReference: reference,
+      });
+      const result = await response.json();
+      setTriggerResult(result.message || "Manual transfer recorded.");
+      setManualTransferPayoutId(null);
+      setManualTransferReference("");
+      await refreshAll();
+    } catch (error) {
+      setTriggerResult(error instanceof Error ? error.message : "Could not record the manual transfer.");
+    } finally {
+      setRecordingManualTransfer(false);
+    }
+  };
+
   const setQuickDateRange = (range: "all" | "today" | "this_month") => {
     if (range === "all") {
       setDateFrom("");
@@ -573,7 +651,7 @@ export default function AdminSellersPayouts() {
     processed_at: payout.processedAt || "",
     reference: payout.bankDetails?.transferReference || payout.reference || "",
     transfer_status: payout.bankDetails?.transferStatus || "",
-    transfer_fee: toNumber(payout.bankDetails?.transferFee),
+    transfer_fee: toNumber(payout.bankDetails?.transferFee ?? payout.bankDetails?.transferFeeDeducted),
     notes: payout.notes || "",
   }));
   const ledgerExportRows = filteredLedger.map((row) => ({
@@ -676,13 +754,15 @@ export default function AdminSellersPayouts() {
             ].filter((reference): reference is string => Boolean(reference)))}
             transactionReferences={payoutLedger.map((row) => row.paymentReference).filter((reference): reference is string => Boolean(reference))}
           />
-          <div style={{ padding: "12px 24px 0" }}>
-            <SmallButton onClick={() => void triggerEligiblePayouts()} disabled={triggeringPayouts}>
-              {triggeringPayouts ? "Queueing…" : "Trigger eligible payouts"}
-            </SmallButton>
-            <Muted>Transfers require AUTO_TRANSFER_PAYOUTS=true on the server. Split-settled bank payouts are not transferred again.</Muted>
-            {triggerResult && <Muted>{triggerResult}</Muted>}
-          </div>
+          {payoutAutomation?.enabled && (
+            <div style={{ padding: "12px 24px 0" }}>
+              <SmallButton onClick={() => void triggerEligiblePayouts()} disabled={triggeringPayouts}>
+                {triggeringPayouts ? "Queueing…" : "Trigger eligible payouts"}
+              </SmallButton>
+              <Muted>Split-settled payouts are not transferred again.</Muted>
+              {triggerResult && <Muted>{triggerResult}</Muted>}
+            </div>
+          )}
           <Pills items={[{ value: "all", label: "All" }, { value: "pending", label: "Pending" }, { value: "processing", label: "Processing" }, { value: "completed", label: "Completed" }]} value={historyTab} onChange={(v) => setHistoryTab(v as HistoryTab)} />
           <div style={{ padding: "8px 24px 0" }}>
             <DataExportButtons
@@ -707,10 +787,42 @@ export default function AdminSellersPayouts() {
               </div>
             ) : filteredPayouts.length === 0 ? <EmptyState icon={MI.wallet} title="No payouts here" /> : filteredPayouts.map((po, i) => {
               const st = getPayoutDisplayStatus(po);
+              const transferAmounts = manualTransferAmounts(po);
               return (
-                <ListRow key={po.id} last={i === filteredPayouts.length - 1} title={ghs(po.amount)}
-                  sub={<>{shortDate(po.createdAt)}{po.bankDetails?.transferReference || po.reference ? ` · ref ${String(po.bankDetails?.transferReference || po.reference).slice(0, 18)}` : ""}{po.bankDetails?.needsAudit ? " · needs audit" : ""}{po.notes ? ` · ${po.notes}` : ""}</>}
-                  right={<StatusBadge tone={st === "completed" ? "ok" : st === "failed" ? "no" : st === "processing" ? "info" : "wait"}>{String(st).replace(/_/g, " ")}</StatusBadge>} />
+                <div key={po.id}>
+                  <ListRow last={!canRecordManualTransfer(po) && i === filteredPayouts.length - 1} title={ghs(po.amount)}
+                    sub={<>{shortDate(po.createdAt)}{po.bankDetails?.transferReference || po.reference ? ` · ref ${String(po.bankDetails?.transferReference || po.reference).slice(0, 18)}` : ""}{po.bankDetails?.needsAudit ? " · needs audit" : ""}{po.notes ? ` · ${po.notes}` : ""}</>}
+                    right={<StatusBadge tone={st === "completed" ? "ok" : st === "failed" ? "no" : st === "processing" ? "info" : "wait"}>{String(st).replace(/_/g, " ")}</StatusBadge>} />
+                  {canRecordManualTransfer(po) && transferAmounts && (
+                    <div className="space-y-2 border-b border-gray-100 px-3 py-3">
+                      <Muted>
+                        Send GHS {transferAmounts.amountSentGhs} to {po.bankDetails?.provider || "the seller's"} {po.bankDetails?.mobileNumber || "verified Mobile Money wallet"}, then record the reference. GHS {transferAmounts.feeGhs} is deducted from the seller payout; Paystack must confirm the exact amount before this is marked paid.
+                      </Muted>
+                      {manualTransferPayoutId === po.id ? (
+                        <>
+                          <Input
+                            aria-label="Paystack manual transfer reference"
+                            value={manualTransferReference}
+                            onChange={(event) => setManualTransferReference(event.target.value)}
+                            placeholder="Paystack transfer reference"
+                          />
+                          <SmallButton onClick={() => void recordManualTransfer(po)} disabled={recordingManualTransfer}>
+                            {recordingManualTransfer ? "Recording..." : `I sent GHS ${transferAmounts.amountSentGhs} · Record`}
+                          </SmallButton>
+                          <SmallButton onClick={() => setManualTransferPayoutId(null)} disabled={recordingManualTransfer}>Cancel</SmallButton>
+                        </>
+                      ) : (
+                        <SmallButton onClick={() => {
+                          setManualTransferPayoutId(po.id);
+                          setManualTransferReference("");
+                          setTriggerResult(null);
+                        }}>
+                          Record manual transfer
+                        </SmallButton>
+                      )}
+                    </div>
+                  )}
+                </div>
               );
             })}
           </div>
@@ -797,7 +909,7 @@ export default function AdminSellersPayouts() {
             ))}
           </div>
         )}
-        <Muted>Paystack split settlements are verified automatically. Transfers require AUTO_TRANSFER_PAYOUTS=true. Tap a shop for its payout history and order ledger.</Muted>
+        <Muted>Paystack split settlements are verified automatically. Held payouts can be transferred manually and verified by reference. Tap a shop for payout history.</Muted>
         {<div style={{ padding: "12px 24px 0" }}><SmallButton onClick={reconcileCommissions} disabled={isReconciling}>{isReconciling ? "Checking…" : "Check commissions"}</SmallButton>{reconcileResult && <Muted>{reconcileResult}</Muted>}</div>}
       </MobileSellerShell>
     );
@@ -812,10 +924,12 @@ export default function AdminSellersPayouts() {
               <ArrowLeft className="mr-2 h-4 w-4" />
               Back to Sellers
             </Button>
-            <Button variant="outline" size="sm" onClick={() => void triggerEligiblePayouts()} disabled={triggeringPayouts}>
-              <DollarSign className="mr-2 h-4 w-4" />
-              {triggeringPayouts ? "Queueing..." : "Trigger Eligible Payouts"}
-            </Button>
+            {payoutAutomation?.enabled && (
+              <Button variant="outline" size="sm" onClick={() => void triggerEligiblePayouts()} disabled={triggeringPayouts}>
+                <DollarSign className="mr-2 h-4 w-4" />
+                {triggeringPayouts ? "Queueing..." : "Trigger Eligible Payouts"}
+              </Button>
+            )}
             <Button variant="outline" size="sm" onClick={refreshAll} disabled={isRefreshing}>
               <RefreshCw className={`mr-2 h-4 w-4 ${isRefreshing ? "animate-spin" : ""}`} />
               {isRefreshing ? "Refreshing..." : "Refresh History"}
@@ -858,9 +972,11 @@ export default function AdminSellersPayouts() {
                   </Badge>
                 </div>
               </div>
-              <p className="text-xs text-muted-foreground dark:text-white/70">
-                Transfers are only initiated when AUTO_TRANSFER_PAYOUTS=true on the server. Paystack split settlements are verified separately and never transferred twice.
-              </p>
+              {payoutAutomation?.enabled && (
+                <p className="text-xs text-muted-foreground dark:text-white/70">
+                  Paystack split settlements are verified separately and never transferred twice.
+                </p>
+              )}
               {triggerResult && <p role="status" className="text-sm text-muted-foreground dark:text-white/80">{triggerResult}</p>}
 
                 <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
@@ -944,7 +1060,9 @@ export default function AdminSellersPayouts() {
                 </div>
               ) : (
                 <div className="grid gap-4 xl:grid-cols-2">
-                  {filteredPayouts.map((payout) => (
+                  {filteredPayouts.map((payout) => {
+                    const transferAmounts = manualTransferAmounts(payout);
+                    return (
                     <Card key={payout.id} className="border-border/60 bg-muted/20">
                       <CardContent className="space-y-4 p-5">
                         <div className="flex items-start justify-between gap-3">
@@ -999,7 +1117,7 @@ export default function AdminSellersPayouts() {
                           </div>
                           <div className="rounded-xl border p-3">
                             <p className="text-xs text-muted-foreground">Transfer Cost</p>
-                            <p className="mt-2 text-sm font-medium">{formatCurrency(payout.bankDetails?.transferFee || 0)}</p>
+                            <p className="mt-2 text-sm font-medium">{formatCurrency(payout.bankDetails?.transferFee ?? payout.bankDetails?.transferFeeDeducted ?? 0)}</p>
                           </div>
                           <div className="rounded-xl border p-3">
                             <p className="text-xs text-muted-foreground">Settlement Path</p>
@@ -1011,10 +1129,42 @@ export default function AdminSellersPayouts() {
                           <p className="text-xs text-muted-foreground">Notes</p>
                           <p className="mt-2 text-sm">{payout.notes || "No notes attached to this payout."}</p>
                         </div>
+                        {canRecordManualTransfer(payout) && transferAmounts && (
+                          <div className="space-y-3 rounded-xl border border-amber-300/60 bg-amber-50/50 p-4 dark:bg-amber-950/10">
+                            <p className="text-sm">
+                              Send <strong>{formatCurrency(transferAmounts.amountSentGhs)}</strong> to {payout.bankDetails?.provider || "the seller's"} {payout.bankDetails?.mobileNumber || "verified Mobile Money wallet"}. The <strong>{formatCurrency(transferAmounts.feeGhs)}</strong> transfer fee is deducted from the seller payout, and Paystack must confirm the exact amount before this is marked paid.
+                            </p>
+                            {manualTransferPayoutId === payout.id ? (
+                              <div className="flex flex-col gap-2 sm:flex-row">
+                                <Input
+                                  aria-label="Paystack manual transfer reference"
+                                  value={manualTransferReference}
+                                  onChange={(event) => setManualTransferReference(event.target.value)}
+                                  placeholder="Paystack transfer reference"
+                                />
+                                <Button onClick={() => void recordManualTransfer(payout)} disabled={recordingManualTransfer}>
+                                  {recordingManualTransfer ? "Recording..." : `I sent ${formatCurrency(transferAmounts.amountSentGhs)}`}
+                                </Button>
+                                <Button variant="outline" onClick={() => setManualTransferPayoutId(null)} disabled={recordingManualTransfer}>
+                                  Cancel
+                                </Button>
+                              </div>
+                            ) : (
+                              <Button variant="outline" onClick={() => {
+                                setManualTransferPayoutId(payout.id);
+                                setManualTransferReference("");
+                                setTriggerResult(null);
+                              }}>
+                                Record manual transfer
+                              </Button>
+                            )}
+                          </div>
+                        )}
                       </CardContent>
                     </Card>
 
-                  ))}
+                    );
+                  })}
                 </div>
               )}
               <div className="mt-8 space-y-4 border-t pt-6">

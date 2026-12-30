@@ -1,4 +1,8 @@
 import { cleanNoticeText, cleanNoticeTitle } from "@shared/noticeText";
+import {
+  calculateSellerPayoutTransferAmounts,
+  type SellerPayoutType,
+} from "@shared/payoutTransfer";
 import { db } from "../db/index";
 import { splitOrderIdsFromTransaction } from "./sellerSplit";
 import { 
@@ -651,8 +655,18 @@ export interface IStorage {
   }>>;
   activateEligibleSellerPayoutsForSeller(sellerId: string): Promise<{ releasedCount: number; releasedAmount: number }>;
   getAllPendingPayouts(): Promise<SellerPayout[]>;
+  getSellerPayoutById(payoutId: string): Promise<SellerPayout | undefined>;
   updateSellerPayoutDetails(payoutId: string, bankDetailsPatch: Record<string, any>, notes?: string): Promise<SellerPayout | undefined>;
   updatePayoutStatus(payoutId: string, status: string, processedBy?: string): Promise<SellerPayout | undefined>;
+  recordManualSellerPayout(
+    payoutId: string,
+    processedBy: string,
+    transferReference: string,
+    payoutType: SellerPayoutType,
+    transferFee: number,
+    transferCode?: string | null,
+    recipientCode?: string | null,
+  ): Promise<SellerPayout | undefined>;
   
   // Rider Payout operations
   createRiderPayout(data: InsertRiderPayout): Promise<RiderPayout>;
@@ -719,6 +733,7 @@ export interface IStorage {
   getStore(id: string): Promise<any | undefined>;
   getStores(filters?: { isActive?: boolean; isApproved?: boolean }): Promise<any[]>;
   getStoreByPrimarySeller(sellerId: string): Promise<any | undefined>;
+  getSellerPaystackSubaccountCodes(sellerId: string): Promise<string[]>;
   updateStore(id: string, data: any): Promise<any | undefined>;
   deleteStore(id: string): Promise<boolean>;
   
@@ -1327,9 +1342,26 @@ export class DbStorage implements IStorage {
 
   // Product operations
   async createProduct(product: InsertProduct & { sellerId: string }): Promise<Product> {
-    const result = await db.insert(products).values(product).returning();
+    const created = await db.transaction(async (tx) => {
+      const [inserted] = await tx.insert(products).values(product).returning();
+      if (
+        inserted?.storeId &&
+        inserted.isActive !== false &&
+        inserted.dynamicFields?.archived !== true
+      ) {
+        await tx.update(stores)
+          .set({ isListed: true })
+          .where(and(
+            eq(stores.id, inserted.storeId),
+            eq(stores.isActive, true),
+            eq(stores.isApproved, true),
+            isNull(stores.deletedAt),
+          ));
+      }
+      return inserted;
+    });
     this.invalidateCache("getProducts");
-    return result[0];
+    return created;
   }
 
   async getProduct(id: string): Promise<Product | undefined> {
@@ -1396,10 +1428,30 @@ export class DbStorage implements IStorage {
   }
 
   async updateProduct(id: string, data: Partial<Product>): Promise<Product | undefined> {
-    const result = await db.update(products).set({ ...data, updatedAt: new Date() }).where(eq(products.id, id)).returning();
+    const result = await db.transaction(async (tx) => {
+      const [updated] = await tx.update(products)
+        .set({ ...data, updatedAt: new Date() })
+        .where(eq(products.id, id))
+        .returning();
+      if (
+        updated?.storeId &&
+        updated.isActive !== false &&
+        updated.dynamicFields?.archived !== true
+      ) {
+        await tx.update(stores)
+          .set({ isListed: true })
+          .where(and(
+            eq(stores.id, updated.storeId),
+            eq(stores.isActive, true),
+            eq(stores.isApproved, true),
+            isNull(stores.deletedAt),
+          ));
+      }
+      return updated;
+    });
     this.invalidateCache(`getProduct:${id}`);
     this.invalidateCache("getProducts");
-    return result[0];
+    return result;
   }
 
   async deleteProduct(id: string): Promise<boolean> {
@@ -3729,6 +3781,14 @@ export class DbStorage implements IStorage {
       .orderBy(desc(sellerPayouts.createdAt));
   }
 
+  async getSellerPayoutById(payoutId: string): Promise<SellerPayout | undefined> {
+    const [payout] = await db.select()
+      .from(sellerPayouts)
+      .where(eq(sellerPayouts.id, payoutId))
+      .limit(1);
+    return payout;
+  }
+
   async updateSellerPayoutDetails(
     payoutId: string,
     bankDetailsPatch: Record<string, any>,
@@ -3842,6 +3902,94 @@ export class DbStorage implements IStorage {
         }
       }
 
+      return updated;
+    });
+  }
+
+  async recordManualSellerPayout(
+    payoutId: string,
+    processedBy: string,
+    transferReference: string,
+    payoutType: SellerPayoutType,
+    transferFee: number,
+    transferCode?: string | null,
+    recipientCode?: string | null,
+  ): Promise<SellerPayout | undefined> {
+    return await db.transaction(async (tx) => {
+      const [payout] = await tx.select()
+        .from(sellerPayouts)
+        .where(eq(sellerPayouts.id, payoutId))
+        .limit(1);
+      if (!payout) return undefined;
+
+      const details = ((payout.bankDetails as Record<string, any> | null) || {}) as Record<string, any>;
+      const transferStatus = String(details.transferStatus || "").toLowerCase().trim();
+      if (payout.status === "completed" ||
+          details.paidBySplit === true ||
+          String(details.settlementMode || "").toLowerCase().trim() === "split" ||
+          ["success", "successful", "completed"].includes(transferStatus)) {
+        const error = new Error("This payout is already settled or was paid by Paystack split.");
+        (error as any).code = "MANUAL_PAYOUT_ALREADY_SETTLED";
+        throw error;
+      }
+      if (["pending", "requested", "processing", "in_progress"].includes(transferStatus)) {
+        const error = new Error("A Paystack transfer is already in progress for this payout.");
+        (error as any).code = "MANUAL_PAYOUT_INVALID_STATUS";
+        throw error;
+      }
+      if (payout.status !== "failed" && details.heldForOwner !== true) {
+        const error = new Error("This payout is not held for manual transfer.");
+        (error as any).code = "MANUAL_PAYOUT_INVALID_STATUS";
+        throw error;
+      }
+      if (!["pending", "processing", "failed"].includes(String(payout.status || "").toLowerCase())) {
+        const error = new Error("Only pending, processing, or failed payouts can be recorded as manual transfers.");
+        (error as any).code = "MANUAL_PAYOUT_INVALID_STATUS";
+        throw error;
+      }
+
+      const amount = calculateSellerPayoutTransferAmounts(payout.amount, payoutType, transferFee);
+      const normalizedReference = transferReference.trim();
+      if (!normalizedReference) {
+        throw new Error("A Paystack transfer reference is required.");
+      }
+      const processedAt = new Date();
+      const [updated] = await tx.update(sellerPayouts)
+        .set({
+          status: "completed",
+          processedBy,
+          processedAt,
+          bankDetails: {
+            ...details,
+            settlementMode: "manual",
+            manualTransfer: true,
+            sellerShare: amount.shareGhs,
+            transferFee: amount.feeGhs,
+            transferFeeDeducted: amount.feeGhs,
+            amountSent: amount.amountSentGhs,
+            transferReference: normalizedReference,
+            transferCode: transferCode || null,
+            recipientCode: recipientCode || null,
+            transferStatus: "success",
+          },
+          notes: [
+            String(payout.notes || "").trim(),
+            `Manual transfer recorded: GHS ${amount.amountSentGhs} sent after deducting GHS ${amount.feeGhs} transfer fee from the seller payout.`,
+          ].filter(Boolean).join(" "),
+        } as any)
+        .where(eq(sellerPayouts.id, payoutId))
+        .returning();
+
+      const commissionIds: string[] = Array.isArray(payout.commissionIds)
+        ? payout.commissionIds.filter(Boolean)
+        : (typeof payout.commissionIds === "string" && payout.commissionIds)
+          ? [String(payout.commissionIds).replace(/[{}"]/g, "").trim()].filter(Boolean)
+          : [];
+      for (const commissionId of commissionIds) {
+        await tx.update(commissions)
+          .set({ status: "processed", processedAt })
+          .where(eq(commissions.id, commissionId));
+      }
       return updated;
     });
   }
@@ -5819,7 +5967,7 @@ export class DbStorage implements IStorage {
       longitude: (seller as any).storeLongitude || null,
       isActive: true,
       isApproved: true,
-      isListed: false,
+      isListed: true,
     };
 
     console.log(`[ensureStoreForSeller] Creating new store for seller ${sellerId}:`, {
@@ -5894,10 +6042,17 @@ export class DbStorage implements IStorage {
         createdAt: stores.createdAt,
         updatedAt: stores.updatedAt,
         sellerName: users.name,
+        sellerEmail: users.email,
         verificationStatus: (stores as any).verificationStatus,
         averageRating: sql<string>`COALESCE((SELECT AVG(p.ratings::numeric)::numeric(3,2)::text FROM products p WHERE p.store_id = ${stores.id} AND p.is_active = true), '0')`,
         totalOrders: sql<number>`(SELECT COUNT(*)::integer FROM orders o WHERE o.store_id = ${stores.id})`,
-        productCount: sql<number>`(SELECT COUNT(*)::integer FROM products p WHERE p.store_id = ${stores.id} AND p.is_active = true)`,
+        productCount: sql<number>`(
+          SELECT COUNT(*)::integer FROM products p
+          WHERE p.store_id = ${stores.id}
+            AND p.is_active = true
+            AND COALESCE(p.dynamic_fields->>'archived', 'false') <> 'true'
+        )`,
+        totalProductCount: sql<number>`(SELECT COUNT(*)::integer FROM products p WHERE p.store_id = ${stores.id})`,
       })
       .from(stores)
       .leftJoin(users, eq(stores.primarySellerId, users.id))
@@ -5913,6 +6068,13 @@ export class DbStorage implements IStorage {
       .where(eq(stores.primarySellerId, sellerId))
       .limit(1);
     return result[0];
+  }
+
+  async getSellerPaystackSubaccountCodes(sellerId: string): Promise<string[]> {
+    const rows = await db.select({ code: stores.paystackSubaccountId })
+      .from(stores)
+      .where(eq(stores.primarySellerId, sellerId));
+    return Array.from(new Set(rows.map((row) => String(row.code || "").trim()).filter(Boolean)));
   }
 
   async updateStore(id: string, data: any): Promise<Store | undefined> {

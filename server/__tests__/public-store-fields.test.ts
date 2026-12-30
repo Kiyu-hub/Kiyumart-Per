@@ -194,15 +194,29 @@ async function run() {
       headers: { ...auth("super1"), "Content-Type": "application/json" },
       body: JSON.stringify({ isListed: true }),
     });
-    check(r.status === 400 && stores[1].isListed === false, "an empty store cannot be listed");
+    body = await r.json();
+    check(r.status === 200 && body.isListed === true, "super admin can list an empty store by default");
+    r = await fetch(`${base}/api/admin/stores/store2/listing`, {
+      method: "PATCH",
+      headers: { ...auth("super1"), "Content-Type": "application/json" },
+      body: JSON.stringify({ isListed: false }),
+    });
+    check(r.status === 200 && stores[1].isListed === false, "super admin can hide an empty store");
     activeProductsForStore2 = [{ id: "product2", dynamicFields: {} }];
+    r = await fetch(`${base}/api/admin/stores/store2/listing`, {
+      method: "PATCH",
+      headers: { ...auth("super1"), "Content-Type": "application/json" },
+      body: JSON.stringify({ isListed: false }),
+    });
+    body = await r.json();
+    check(r.status === 409 && stores[1].isListed === false, "a store with active products cannot be hidden");
     r = await fetch(`${base}/api/admin/stores/store2/listing`, {
       method: "PATCH",
       headers: { ...auth("super1"), "Content-Type": "application/json" },
       body: JSON.stringify({ isListed: true }),
     });
     body = await r.json();
-    check(r.status === 200 && body.isListed === true, "admin can list a store with active products");
+    check(r.status === 200 && body.isListed === true, "super admin can restore a store listing");
     r = await fetch(`${base}/api/stores`);
     body = await r.json();
     check(body.length === 2 && body.some((store: any) => store.id === "store2"), "listing makes the store visible publicly");
