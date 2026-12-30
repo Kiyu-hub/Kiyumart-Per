@@ -193,6 +193,7 @@ import { normalizeRequestedCouponCodes } from "./couponRequest";
 import { computeDeliveryFees } from "./deliveryFees";
 import { splitOrderIdsFromMetadata } from "./sellerSplit";
 import { encryptField, decryptField, isEncrypted } from "./utils/sensitiveEncrypt";
+import { parseRenderEnvVarPage, upsertRenderEnvVar, type RenderEnvVar } from "./renderEnvVars";
 import {
   recordReferralSignup,
   checkAndCompleteReferral,
@@ -1208,6 +1209,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
           error: "Missing required fields: renderApiKey, renderServiceId, envKey, envValue",
         });
       }
+      if (envKey !== "SETTINGS_ENCRYPTION_KEY") {
+        return res.status(400).json({ error: "Only SETTINGS_ENCRYPTION_KEY can be updated through this action." });
+      }
 
       const renderBase = "https://api.render.com/v1";
       const headers: Record<string, string> = {
@@ -1217,21 +1221,39 @@ export async function registerRoutes(app: Express): Promise<Server> {
       };
 
       try {
-        // 1. Fetch all existing env vars so we preserve them
-        const listRes = await fetch(`${renderBase}/services/${renderServiceId}/env-vars`, { headers });
-        if (!listRes.ok) {
-          const errText = await listRes.text().catch(() => listRes.statusText);
-          return res.status(400).json({
-            error: `Render API error fetching env vars (${listRes.status}): ${errText.substring(0, 300)}`,
-          });
-        }
-        const existing: Array<{ key: string; value: string }> = await listRes.json();
+        const existing: RenderEnvVar[] = [];
+        let cursor: string | null = null;
+        const seenCursors = new Set<string>();
+        do {
+          const envVarsUrl = new URL(`${renderBase}/services/${encodeURIComponent(renderServiceId)}/env-vars`);
+          envVarsUrl.searchParams.set("limit", "100");
+          if (cursor) envVarsUrl.searchParams.set("cursor", cursor);
 
-        // 2. Upsert the target env var
-        const updated = existing.filter((e) => e.key !== envKey);
-        updated.push({ key: envKey, value: envValue });
+          const listRes = await fetch(envVarsUrl, { headers });
+          if (!listRes.ok) {
+            const errText = await listRes.text().catch(() => listRes.statusText);
+            return res.status(400).json({
+              error: `Render API error fetching env vars (${listRes.status}): ${errText.substring(0, 300)}`,
+            });
+          }
 
-        // 3. PUT the full updated env var list back
+          let pagePayload: unknown;
+          try {
+            pagePayload = await listRes.json();
+          } catch {
+            return res.status(502).json({ error: "Render returned an unreadable environment variable list. No changes were submitted." });
+          }
+          const page = parseRenderEnvVarPage(pagePayload);
+          existing.push(...page.envVars);
+
+          if (page.nextCursor && seenCursors.has(page.nextCursor)) {
+            return res.status(502).json({ error: "Render returned a repeated pagination cursor. No environment changes were submitted." });
+          }
+          cursor = page.envVars.length === 100 ? page.nextCursor : null;
+          if (cursor) seenCursors.add(cursor);
+        } while (cursor);
+
+        const updated = upsertRenderEnvVar(existing, envKey, envValue);
         const putRes = await fetch(`${renderBase}/services/${renderServiceId}/env-vars`, {
           method: "PUT",
           headers,
@@ -1250,7 +1272,15 @@ export async function registerRoutes(app: Express): Promise<Server> {
           headers,
           body: JSON.stringify({ clearCache: "do_not_clear" }),
         });
-        const deployData = deployRes.ok ? await deployRes.json().catch(() => null) : null;
+        if (!deployRes.ok) {
+          const errText = await deployRes.text().catch(() => deployRes.statusText);
+          return res.status(502).json({
+            error: `"${envKey}" was saved to Render, but the redeploy request failed (${deployRes.status}): ${errText.substring(0, 300)}`,
+            envUpdated: true,
+            deployTriggered: false,
+          });
+        }
+        const deployData = await deployRes.json().catch(() => null);
 
         return res.json({
           success: true,

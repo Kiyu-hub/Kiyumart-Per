@@ -83,6 +83,67 @@ async function run() {
     else process.env.SETTINGS_ENCRYPTION_KEY = encryptionKey;
   }
 
+  const originalFetch = globalThis.fetch;
+  const renderRequests: Array<{ url: string; method: string; body?: any }> = [];
+  const firstPage = Array.from({ length: 100 }, (_, index) => ({
+    envVar: { key: `EXISTING_${index}`, value: `value-${index}` },
+    cursor: `cursor-${index}`,
+  }));
+  firstPage[firstPage.length - 1].cursor = 'next-page';
+  globalThis.fetch = async (input, init) => {
+    const url = String(input);
+    if (!url.startsWith('https://api.render.com/v1/')) return originalFetch(input, init);
+
+    const method = init?.method || 'GET';
+    const body = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
+    renderRequests.push({ url, method, body });
+    if (method === 'GET') {
+      const cursor = new URL(url).searchParams.get('cursor');
+      return new Response(JSON.stringify(cursor
+        ? [{ envVar: { key: 'SETTINGS_ENCRYPTION_KEY', value: 'old-key' }, cursor: 'last-page' }]
+        : firstPage), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    if (method === 'PUT') {
+      return new Response('[]', { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    if (method === 'POST') {
+      return new Response(JSON.stringify({ id: 'deploy-1' }), { status: 201, headers: { 'Content-Type': 'application/json' } });
+    }
+    return new Response('Unexpected Render request', { status: 405 });
+  };
+  try {
+    const renderPush = await fetch(base + '/api/admin/push-to-render', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        renderApiKey: 'render-test-key',
+        renderServiceId: 'srv-test',
+        envKey: 'SETTINGS_ENCRYPTION_KEY',
+        envValue: 'new-encryption-key',
+      }),
+    });
+    if (renderPush.status !== 200) {
+      throw new Error(`Render environment update returned ${renderPush.status}: ${await renderPush.text()}`);
+    }
+    const getRequests = renderRequests.filter((request) => request.method === 'GET');
+    const putRequest = renderRequests.find((request) => request.method === 'PUT');
+    if (getRequests.length !== 2 || !getRequests[1].url.includes('cursor=next-page')) {
+      throw new Error('Render environment update did not fetch every page');
+    }
+    if (!Array.isArray(putRequest?.body) || putRequest.body.length !== 101) {
+      throw new Error('Render environment update did not preserve all existing variables');
+    }
+    if (putRequest.body.some((envVar: any) => typeof envVar.key !== 'string' || !envVar.key)) {
+      throw new Error('Render environment update submitted an environment variable without a key');
+    }
+    if (putRequest.body.filter((envVar: any) => envVar.key === 'SETTINGS_ENCRYPTION_KEY').length !== 1 ||
+        putRequest.body.find((envVar: any) => envVar.key === 'SETTINGS_ENCRYPTION_KEY')?.value !== 'new-encryption-key') {
+      throw new Error('Render environment update did not correctly replace SETTINGS_ENCRYPTION_KEY');
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+
   console.log('✅ platform-settings-secrets.test passed');
   server.close(() => process.exit(0));
 }
