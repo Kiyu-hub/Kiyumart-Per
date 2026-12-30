@@ -6,6 +6,7 @@ import {
   chatMessages, transactions, platformSettings, cart, wishlist, reviews, riderReviews,
   productVariants, heroBanners, promotionalAds, promotionPricing, promotionApplications, coupons, bannerCollections, marketplaceBanners,
   stores, categoryFields, categories, notifications, mediaLibrary, footerPages,
+  productImageCollections, productImageSeparatorJobs, productImageSeparatorItems,
   idempotencyKeys,
   commissions, platformEarnings, sellerPayouts, riderPayouts, roleFeatures, cartLinks, customOrderRequests, wholesaleQuoteRequests, emailOtpVerifications,
   type User, type InsertUser, type Product, type InsertProduct,
@@ -17,6 +18,7 @@ import {
   type MarketplaceBanner, type InsertMarketplaceBanner, type Store, type CategoryField,
   type Category, type Notification, type InsertNotification, type MediaLibrary,
   type InsertMediaLibrary, type FooterPage, type InsertFooterPage,
+  type ProductImageCollection, type ProductImageSeparatorJob, type ProductImageSeparatorItem,
   type Commission, type InsertCommission, type PlatformEarning, type InsertPlatformEarning,
   type SellerPayout, type InsertSellerPayout,
   type RiderPayout, type InsertRiderPayout,
@@ -749,6 +751,21 @@ export interface IStorage {
   
   // Analytics
   getAnalytics(userId?: string, role?: string): Promise<any>;
+
+  // Admin product image separator operations
+  createProductImageCollection(data: typeof productImageCollections.$inferInsert): Promise<ProductImageCollection>;
+  getProductImageCollections(): Promise<ProductImageCollection[]>;
+  getProductImageCollection(id: string): Promise<ProductImageCollection | undefined>;
+  createProductImageSeparatorJob(data: typeof productImageSeparatorJobs.$inferInsert): Promise<ProductImageSeparatorJob>;
+  getProductImageSeparatorJobs(limit?: number): Promise<ProductImageSeparatorJob[]>;
+  getProductImageSeparatorJob(id: string): Promise<ProductImageSeparatorJob | undefined>;
+  updateProductImageSeparatorJob(id: string, data: Partial<ProductImageSeparatorJob>): Promise<ProductImageSeparatorJob | undefined>;
+  createProductImageSeparatorItem(data: typeof productImageSeparatorItems.$inferInsert): Promise<ProductImageSeparatorItem>;
+  getProductImageSeparatorItem(id: string): Promise<ProductImageSeparatorItem | undefined>;
+  getProductImageSeparatorItems(jobId: string): Promise<ProductImageSeparatorItem[]>;
+  getProductImageSeparatorItemsByCollection(collectionId: string): Promise<ProductImageSeparatorItem[]>;
+  updateProductImageSeparatorItem(id: string, data: Partial<ProductImageSeparatorItem>): Promise<ProductImageSeparatorItem | undefined>;
+  deleteProductImageSeparatorItem(id: string): Promise<ProductImageSeparatorItem | undefined>;
   
   // Banner Collection operations
   createBannerCollection(collection: InsertBannerCollection): Promise<BannerCollection>;
@@ -6093,6 +6110,90 @@ export class DbStorage implements IStorage {
       .orderBy(categories.displayOrder, categories.name);
 
     return categoriesWithProducts;
+  }
+
+  // Media Library operations
+  async createProductImageCollection(data: typeof productImageCollections.$inferInsert): Promise<ProductImageCollection> {
+    const [collection] = await db.insert(productImageCollections).values(data).returning();
+    return collection;
+  }
+
+  async getProductImageCollections(): Promise<ProductImageCollection[]> {
+    return db.select().from(productImageCollections).orderBy(desc(productImageCollections.createdAt));
+  }
+
+  async getProductImageCollection(id: string): Promise<ProductImageCollection | undefined> {
+    const [collection] = await db.select().from(productImageCollections).where(eq(productImageCollections.id, id)).limit(1);
+    return collection;
+  }
+
+  async createProductImageSeparatorJob(data: typeof productImageSeparatorJobs.$inferInsert): Promise<ProductImageSeparatorJob> {
+    const [job] = await db.insert(productImageSeparatorJobs).values(data).returning();
+    return job;
+  }
+
+  async getProductImageSeparatorJobs(limit = 30): Promise<ProductImageSeparatorJob[]> {
+    return db.select().from(productImageSeparatorJobs)
+      .orderBy(desc(productImageSeparatorJobs.createdAt))
+      .limit(Math.max(1, Math.min(100, Math.floor(limit))));
+  }
+
+  async getProductImageSeparatorJob(id: string): Promise<ProductImageSeparatorJob | undefined> {
+    const [job] = await db.select().from(productImageSeparatorJobs).where(eq(productImageSeparatorJobs.id, id)).limit(1);
+    return job;
+  }
+
+  async updateProductImageSeparatorJob(
+    id: string,
+    data: Partial<ProductImageSeparatorJob>,
+  ): Promise<ProductImageSeparatorJob | undefined> {
+    const [job] = await db.update(productImageSeparatorJobs)
+      .set({ ...data, updatedAt: new Date() })
+      .where(eq(productImageSeparatorJobs.id, id))
+      .returning();
+    return job;
+  }
+
+  async createProductImageSeparatorItem(
+    data: typeof productImageSeparatorItems.$inferInsert,
+  ): Promise<ProductImageSeparatorItem> {
+    const [item] = await db.insert(productImageSeparatorItems).values(data).returning();
+    return item;
+  }
+
+  async getProductImageSeparatorItem(id: string): Promise<ProductImageSeparatorItem | undefined> {
+    const [item] = await db.select().from(productImageSeparatorItems).where(eq(productImageSeparatorItems.id, id)).limit(1);
+    return item;
+  }
+
+  async getProductImageSeparatorItems(jobId: string): Promise<ProductImageSeparatorItem[]> {
+    return db.select().from(productImageSeparatorItems)
+      .where(eq(productImageSeparatorItems.jobId, jobId))
+      .orderBy(asc(productImageSeparatorItems.createdAt));
+  }
+
+  async getProductImageSeparatorItemsByCollection(collectionId: string): Promise<ProductImageSeparatorItem[]> {
+    return db.select().from(productImageSeparatorItems)
+      .where(eq(productImageSeparatorItems.collectionId, collectionId))
+      .orderBy(desc(productImageSeparatorItems.createdAt));
+  }
+
+  async updateProductImageSeparatorItem(
+    id: string,
+    data: Partial<ProductImageSeparatorItem>,
+  ): Promise<ProductImageSeparatorItem | undefined> {
+    const [item] = await db.update(productImageSeparatorItems)
+      .set({ ...data, updatedAt: new Date() })
+      .where(eq(productImageSeparatorItems.id, id))
+      .returning();
+    return item;
+  }
+
+  async deleteProductImageSeparatorItem(id: string): Promise<ProductImageSeparatorItem | undefined> {
+    const [item] = await db.delete(productImageSeparatorItems)
+      .where(eq(productImageSeparatorItems.id, id))
+      .returning();
+    return item;
   }
 
   // Media Library operations

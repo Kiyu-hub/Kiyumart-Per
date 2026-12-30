@@ -245,6 +245,40 @@ export async function uploadToCloudinary(
   }
 }
 
+export async function uploadOriginalImageToCloudinary(
+  buffer: Buffer,
+  folder: string,
+): Promise<string> {
+  await ensureCloudinaryConfig();
+  const performUpload = () => new Promise<string>((resolve, reject) => {
+    const uploadStream = cloudinary.uploader.upload_stream(
+      { folder, resource_type: "image" },
+      (error, result) => {
+        if (error) reject(error);
+        else if (!result?.secure_url) reject(new Error("Cloudinary did not return an image URL."));
+        else resolve(result.secure_url);
+      },
+    );
+    const readableStream = new Readable();
+    readableStream.push(buffer);
+    readableStream.push(null);
+    readableStream.pipe(uploadStream);
+  });
+
+  try {
+    const url = await performUpload();
+    rotationCounter++;
+    return url;
+  } catch (error: any) {
+    if (!/invalid signature/i.test(String(error?.message || ""))) throw error;
+    resetCloudinaryConfigCache();
+    useEnvCloudinaryConfig();
+    const url = await performUpload();
+    rotationCounter++;
+    return url;
+  }
+}
+
 // Upload with full metadata (for videos)
 export async function uploadWithMetadata(
   buffer: Buffer,

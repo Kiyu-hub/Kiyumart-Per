@@ -245,6 +245,16 @@ async function run() {
   };
   const sellerToken = generateToken(seller);
   const superAdminToken = generateToken(superAdmin);
+  const separatorAnonymousResponse = await fetch(`http://localhost:${port}/api/admin/product-image-separator/collections`);
+  if (separatorAnonymousResponse.status !== 401) {
+    throw new Error('Unauthenticated users could access product image separator APIs');
+  }
+  const separatorSellerResponse = await fetch(`http://localhost:${port}/api/admin/product-image-separator/collections`, {
+    headers: { authorization: `Bearer ${sellerToken}` },
+  });
+  if (separatorSellerResponse.status !== 403) {
+    throw new Error('A seller could access product image separator APIs');
+  }
   const staleSummaryProduct = {
     ...product,
     stock: 8,

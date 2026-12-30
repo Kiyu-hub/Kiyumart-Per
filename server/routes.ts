@@ -103,9 +103,17 @@ import {
   buildTrimmedCloudinaryVideoUrl,
   resetCloudinaryConfigCache,
   uploadToCloudinary,
+  uploadOriginalImageToCloudinary,
   uploadWithMetadata,
   uploadWith4KEnhancement,
 } from "./cloudinary";
+import {
+  buildEnhancedProductImageUrl,
+  cropAndEnhanceProductImage,
+  detectProductsInImage,
+  isValidProductCropBox,
+  prepareProductImage,
+} from "./productImageSeparator";
 import multer from "multer";
 import sharp from "sharp";
 import { cleanNoticeText, cleanNoticeTitle } from "@shared/noticeText";
@@ -208,6 +216,10 @@ async function cleanupUnusedCloudinaryAssets(urls: string[], context: string): P
 }
 
 const upload = multer({ storage: multer.memoryStorage() });
+const productImageSeparatorUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 12 * 1024 * 1024 },
+});
 const PROFILE_IMAGE_MAX_BYTES = runtimeConfig.upload.profileImageMaxBytes;
 const AUDIO_UPLOAD_MAX_BYTES = runtimeConfig.upload.audioMaxBytes;
 const SUPPORT_MEDIA_MAX_BYTES = runtimeConfig.upload.supportMediaMaxBytes;
@@ -6805,6 +6817,541 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
     },
   );
+
+  const activeProductImageSeparatorJobs = new Set<string>();
+
+  const getSeparatorSource = async (jobId: string) => {
+    const job = await storage.getProductImageSeparatorJob(jobId);
+    if (!job) throw new Error("Image separation job not found.");
+    if (!isCloudinaryImageUrl(job.sourceImageUrl)) {
+      throw new Error("The stored source image is not a supported Cloudinary asset.");
+    }
+    const response = await fetch(job.sourceImageUrl, { signal: AbortSignal.timeout(30_000) });
+    if (!response.ok) throw new Error(`Could not load the original image (HTTP ${response.status}).`);
+    return { job, buffer: Buffer.from(await response.arrayBuffer()) };
+  };
+
+  const createSeparatorImageAssets = async (
+    imageBuffer: Buffer,
+    mainBox: any,
+    detailCrops: Array<{ label: string; box: any }>,
+    folder: string,
+    onDetails?: () => Promise<unknown>,
+  ) => {
+    const uploadedAssets: string[] = [];
+    try {
+      const mainCrop = await cropAndEnhanceProductImage(imageBuffer, mainBox);
+      const mainImageAssetUrl = await uploadToCloudinary(mainCrop.buffer, folder);
+      uploadedAssets.push(mainImageAssetUrl);
+      const mainImageUrl = buildEnhancedProductImageUrl(mainImageAssetUrl, mainCrop.width, mainCrop.height);
+
+      const detailImageAssetUrls: string[] = [];
+      const detailImageUrls: string[] = [];
+      const selectedDetailCrops = detailCrops.slice(0, 2);
+      for (let index = 0; index < selectedDetailCrops.length; index += 1) {
+        const detail = selectedDetailCrops[index];
+        if (index === 0) await onDetails?.();
+        const crop = await cropAndEnhanceProductImage(imageBuffer, detail.box, { padding: 0.015, outputLimit: 1400 });
+        const assetUrl = await uploadToCloudinary(crop.buffer, folder);
+        uploadedAssets.push(assetUrl);
+        detailImageAssetUrls.push(assetUrl);
+        detailImageUrls.push(buildEnhancedProductImageUrl(assetUrl, crop.width, crop.height));
+      }
+
+      return {
+        mainImageUrl,
+        mainImageAssetUrl,
+        detailImageUrls,
+        detailImageAssetUrls,
+        uploadedAssets,
+      };
+    } catch (error) {
+      await cleanupUnusedCloudinaryAssets(uploadedAssets, "Product image separator failed crop upload");
+      throw error;
+    }
+  };
+
+  const processProductImageSeparatorJob = async (jobId: string) => {
+    if (activeProductImageSeparatorJobs.has(jobId)) return;
+    activeProductImageSeparatorJobs.add(jobId);
+    try {
+      const { job, buffer } = await getSeparatorSource(jobId);
+      const prepared = await prepareProductImage(buffer);
+      await storage.updateProductImageSeparatorJob(jobId, { status: "processing", stage: "detecting", error: null });
+      const detections = await detectProductsInImage(prepared, job.requestedProductCount);
+      await storage.updateProductImageSeparatorJob(jobId, {
+        status: "processing",
+        stage: "separating",
+        detectedProductCount: detections.length,
+      });
+
+      for (let index = 0; index < detections.length; index += 1) {
+        const detection = detections[index];
+        await storage.updateProductImageSeparatorJob(jobId, { stage: "enhancing" });
+        const assets = await createSeparatorImageAssets(
+          prepared.buffer,
+          detection.box,
+          detection.detailCrops,
+          `kiyumart/product-image-separator/${jobId}`,
+          () => storage.updateProductImageSeparatorJob(jobId, { stage: "details" }),
+        );
+        try {
+          await storage.createProductImageSeparatorItem({
+            jobId,
+            name: detection.label || `Product ${index + 1}`,
+            description: "",
+            detectionLabel: detection.label || `Product ${index + 1}`,
+            confidence: Math.round(detection.confidence * 100),
+            needsReview: Boolean(detection.reviewReason),
+            reviewReason: detection.reviewReason,
+            cropBox: detection.box,
+            detailCrops: detection.detailCrops,
+            mainImageUrl: assets.mainImageUrl,
+            mainImageAssetUrl: assets.mainImageAssetUrl,
+            detailImageUrls: assets.detailImageUrls,
+            detailImageAssetUrls: assets.detailImageAssetUrls,
+            status: "pending_review",
+          });
+        } catch (error) {
+          await cleanupUnusedCloudinaryAssets(assets.uploadedAssets, "Product image separator item save failed");
+          throw error;
+        }
+      }
+
+      await storage.updateProductImageSeparatorJob(jobId, {
+        status: "completed",
+        stage: "review",
+        detectedProductCount: detections.length,
+        error: null,
+      });
+    } catch (error: any) {
+      const message = String(error?.message || "Image processing failed. Please retry.");
+      try {
+        await storage.updateProductImageSeparatorJob(jobId, {
+          status: "failed",
+          stage: "failed",
+          error: message.slice(0, 1000),
+        });
+      } catch (statusError) {
+        console.error("[PRODUCT IMAGE SEPARATOR] Failed to persist job failure:", statusError);
+      }
+      console.error(`[PRODUCT IMAGE SEPARATOR] Job ${jobId} failed:`, error);
+    } finally {
+      activeProductImageSeparatorJobs.delete(jobId);
+    }
+  };
+
+  const requireProductImageSeparatorAdmin = [
+    requireAuth,
+    requireRole("admin", "super_admin"),
+    requirePermission("manage_products"),
+  ];
+
+  app.get("/api/admin/product-image-separator/collections", ...requireProductImageSeparatorAdmin, async (_req: AuthRequest, res) => {
+    try {
+      res.setHeader("Cache-Control", "private, no-store");
+      res.json(await storage.getProductImageCollections());
+    } catch (error: any) {
+      sendApiError(res, error);
+    }
+  });
+
+  app.post("/api/admin/product-image-separator/collections", ...requireProductImageSeparatorAdmin, async (req: AuthRequest, res) => {
+    try {
+      const name = String(req.body?.name || "").trim();
+      const description = String(req.body?.description || "").trim();
+      if (!name || name.length > 120) {
+        return res.status(400).json({ error: "Collection name must be between 1 and 120 characters." });
+      }
+      const collection = await storage.createProductImageCollection({
+        name,
+        description: description.slice(0, 1000) || null,
+        createdBy: req.user!.id,
+      });
+      res.status(201).json(collection);
+    } catch (error: any) {
+      sendApiError(res, error);
+    }
+  });
+
+  app.get("/api/admin/product-image-separator/jobs", ...requireProductImageSeparatorAdmin, async (req: AuthRequest, res) => {
+    try {
+      res.setHeader("Cache-Control", "private, no-store");
+      const limit = Number(req.query.limit) || 30;
+      res.json(await storage.getProductImageSeparatorJobs(limit));
+    } catch (error: any) {
+      sendApiError(res, error);
+    }
+  });
+
+  app.post(
+    "/api/admin/product-image-separator/jobs",
+    ...requireProductImageSeparatorAdmin,
+    (req, res, next) => {
+      productImageSeparatorUpload.single("file")(req, res, (error: any) => {
+        if (error) {
+          const status = error?.code === "LIMIT_FILE_SIZE" ? 413 : 400;
+          return res.status(status).json({
+            error: status === 413 ? "Image must be 12 MB or smaller." : "Could not read the uploaded image.",
+          });
+        }
+        next();
+      });
+    },
+    async (req: AuthRequest, res) => {
+      let sourceImageUrl: string | null = null;
+      try {
+        const file = req.file;
+        if (!file) return res.status(400).json({ error: "Choose a JPG, PNG, or WebP image to upload." });
+        if (!["image/jpeg", "image/png", "image/webp"].includes(file.mimetype.toLowerCase())) {
+          return res.status(400).json({ error: "Only JPG, JPEG, PNG, and WebP images are supported." });
+        }
+        if (activeProductImageSeparatorJobs.size >= 2) {
+          return res.status(429).json({ error: "Two image jobs are already processing. Wait for one to finish." });
+        }
+
+        const prepared = await prepareProductImage(file.buffer);
+        if (prepared.mimeType !== file.mimetype.toLowerCase()) {
+          return res.status(400).json({ error: "The file extension and image contents do not match." });
+        }
+        const requestedCountRaw = String(req.body?.productCount || "").trim();
+        const requestedCount = requestedCountRaw ? Number(requestedCountRaw) : null;
+        if (requestedCount !== null && (!Number.isInteger(requestedCount) || requestedCount < 1 || requestedCount > 12)) {
+          return res.status(400).json({ error: "Product count must be a whole number from 1 to 12, or left blank for automatic detection." });
+        }
+
+        sourceImageUrl = await uploadOriginalImageToCloudinary(
+          file.buffer,
+          "kiyumart/product-image-separator/originals",
+        );
+        const job = await storage.createProductImageSeparatorJob({
+          sourceImageUrl,
+          sourceMimeType: prepared.mimeType,
+          sourceWidth: prepared.width,
+          sourceHeight: prepared.height,
+          requestedProductCount: requestedCount,
+          status: "processing",
+          stage: "analysing",
+          createdBy: req.user!.id,
+        });
+        void processProductImageSeparatorJob(job.id);
+        res.status(202).json(job);
+      } catch (error: any) {
+        if (sourceImageUrl) {
+          await cleanupUnusedCloudinaryAssets([sourceImageUrl], "Product image separator source upload failed");
+        }
+        sendApiError(res, error);
+      }
+    },
+  );
+
+  app.get("/api/admin/product-image-separator/jobs/:jobId", ...requireProductImageSeparatorAdmin, async (req, res) => {
+    try {
+      res.setHeader("Cache-Control", "private, no-store");
+      let job = await storage.getProductImageSeparatorJob(req.params.jobId);
+      if (!job) return res.status(404).json({ error: "Image separation job not found." });
+      const updatedAt = new Date(job.updatedAt).getTime();
+      if (
+        job.status === "processing"
+        && !activeProductImageSeparatorJobs.has(job.id)
+        && Number.isFinite(updatedAt)
+        && Date.now() - updatedAt > 30 * 60 * 1000
+      ) {
+        job = await storage.updateProductImageSeparatorJob(job.id, {
+          status: "failed",
+          stage: "failed",
+          error: "Processing was interrupted. Retry this job to continue.",
+        }) || job;
+      }
+      const items = await storage.getProductImageSeparatorItems(job.id);
+      res.json({ ...job, items });
+    } catch (error: any) {
+      sendApiError(res, error);
+    }
+  });
+
+  app.post("/api/admin/product-image-separator/jobs/:jobId/retry", ...requireProductImageSeparatorAdmin, async (req, res) => {
+    try {
+      const job = await storage.getProductImageSeparatorJob(req.params.jobId);
+      if (!job) return res.status(404).json({ error: "Image separation job not found." });
+      if (activeProductImageSeparatorJobs.has(job.id)) {
+        return res.status(409).json({ error: "This image job is already processing." });
+      }
+      if (job.status !== "failed") {
+        return res.status(409).json({ error: "Only failed image jobs can be retried." });
+      }
+      if (activeProductImageSeparatorJobs.size >= 2) {
+        return res.status(429).json({ error: "Two image jobs are already processing. Wait for one to finish." });
+      }
+      const existingItems = await storage.getProductImageSeparatorItems(job.id);
+      if (existingItems.some((item) => item.status === "approved" || item.status === "saved")) {
+        return res.status(409).json({ error: "Approved images are kept in this job. Start a new job from the original photo to retry processing." });
+      }
+      for (const item of existingItems.filter((entry) => entry.detectionLabel !== "Manual crop")) {
+        await storage.deleteProductImageSeparatorItem(item.id);
+        await cleanupUnusedCloudinaryAssets(
+          [item.mainImageAssetUrl, ...(item.detailImageAssetUrls || [])],
+          "Product image separator retry cleanup",
+        );
+      }
+      const retriedJob = await storage.updateProductImageSeparatorJob(job.id, {
+        status: "processing",
+        stage: "analysing",
+        detectedProductCount: 0,
+        error: null,
+      });
+      void processProductImageSeparatorJob(job.id);
+      res.status(202).json(retriedJob);
+    } catch (error: any) {
+      sendApiError(res, error);
+    }
+  });
+
+  app.post("/api/admin/product-image-separator/jobs/:jobId/manual-item", ...requireProductImageSeparatorAdmin, async (req, res) => {
+    try {
+      const job = await storage.getProductImageSeparatorJob(req.params.jobId);
+      if (!job) return res.status(404).json({ error: "Image separation job not found." });
+      if (!isValidProductCropBox(req.body?.box)) {
+        return res.status(400).json({ error: "Set a valid crop box within the source image." });
+      }
+      const name = String(req.body?.name || "").trim().slice(0, 160);
+      if (!name) return res.status(400).json({ error: "Enter a product name for this manual crop." });
+      const { buffer } = await getSeparatorSource(job.id);
+      const prepared = await prepareProductImage(buffer);
+      const assets = await createSeparatorImageAssets(
+        prepared.buffer,
+        req.body.box,
+        [],
+        `kiyumart/product-image-separator/${job.id}`,
+      );
+      try {
+        const item = await storage.createProductImageSeparatorItem({
+          jobId: job.id,
+          name,
+          description: "",
+          detectionLabel: "Manual crop",
+          confidence: 0,
+          needsReview: true,
+          reviewReason: "Manually cropped. Verify the full product and add detail images only if clearly visible.",
+          cropBox: req.body.box,
+          detailCrops: [],
+          mainImageUrl: assets.mainImageUrl,
+          mainImageAssetUrl: assets.mainImageAssetUrl,
+          detailImageUrls: [],
+          detailImageAssetUrls: [],
+          status: "pending_review",
+        });
+        res.status(201).json(item);
+      } catch (error) {
+        await cleanupUnusedCloudinaryAssets(assets.uploadedAssets, "Manual product crop save failed");
+        throw error;
+      }
+    } catch (error: any) {
+      sendApiError(res, error);
+    }
+  });
+
+  app.get("/api/admin/product-image-separator/collections/:collectionId/items", ...requireProductImageSeparatorAdmin, async (req, res) => {
+    try {
+      const collection = await storage.getProductImageCollection(req.params.collectionId);
+      if (!collection) return res.status(404).json({ error: "Product image collection not found." });
+      res.json(await storage.getProductImageSeparatorItemsByCollection(collection.id));
+    } catch (error: any) {
+      sendApiError(res, error);
+    }
+  });
+
+  app.get("/api/admin/product-image-separator/items/:itemId/download/:imageIndex", ...requireProductImageSeparatorAdmin, async (req, res) => {
+    try {
+      const item = await storage.getProductImageSeparatorItem(req.params.itemId);
+      if (!item) return res.status(404).json({ error: "Separated product image not found." });
+      const imageIndex = Number(req.params.imageIndex);
+      const assetUrls = [item.mainImageAssetUrl, ...(item.detailImageAssetUrls || [])];
+      if (!Number.isInteger(imageIndex) || imageIndex < 0 || imageIndex >= assetUrls.length) {
+        return res.status(404).json({ error: "Image not found." });
+      }
+      const assetUrl = assetUrls[imageIndex];
+      if (!isCloudinaryImageUrl(assetUrl)) return res.status(404).json({ error: "Image not found." });
+      const imageResponse = await fetch(assetUrl, { signal: AbortSignal.timeout(30_000) });
+      if (!imageResponse.ok) return res.status(502).json({ error: "Could not download this image from storage." });
+      const contentType = imageResponse.headers.get("content-type") || "application/octet-stream";
+      if (!contentType.startsWith("image/")) return res.status(502).json({ error: "Stored image has an invalid content type." });
+      const safeName = item.name.replace(/[^a-z0-9_-]+/gi, "-").slice(0, 80) || "product";
+      const extension = contentType.includes("webp") ? "webp" : contentType.includes("png") ? "png" : "jpg";
+      res.setHeader("Cache-Control", "private, no-store");
+      res.setHeader("Content-Type", contentType);
+      res.setHeader("Content-Disposition", `attachment; filename="${safeName}-image-${imageIndex + 1}.${extension}"`);
+      res.send(Buffer.from(await imageResponse.arrayBuffer()));
+    } catch (error: any) {
+      sendApiError(res, error);
+    }
+  });
+
+  app.patch("/api/admin/product-image-separator/items/:itemId", ...requireProductImageSeparatorAdmin, async (req, res) => {
+    try {
+      const item = await storage.getProductImageSeparatorItem(req.params.itemId);
+      if (!item) return res.status(404).json({ error: "Separated product image not found." });
+      const updates: Record<string, unknown> = {};
+      if (req.body?.name !== undefined) {
+        const name = String(req.body.name || "").trim();
+        if (!name || name.length > 160) return res.status(400).json({ error: "Product name must be between 1 and 160 characters." });
+        updates.name = name;
+      }
+      if (req.body?.description !== undefined) {
+        updates.description = String(req.body.description || "").trim().slice(0, 2000);
+      }
+      if (Object.keys(updates).length === 0) {
+        return res.status(400).json({ error: "Provide a product name or description to update." });
+      }
+      const updated = await storage.updateProductImageSeparatorItem(item.id, updates);
+      res.json(updated);
+    } catch (error: any) {
+      sendApiError(res, error);
+    }
+  });
+
+  app.post("/api/admin/product-image-separator/items/:itemId/crop", ...requireProductImageSeparatorAdmin, async (req, res) => {
+    try {
+      const item = await storage.getProductImageSeparatorItem(req.params.itemId);
+      if (!item) return res.status(404).json({ error: "Separated product image not found." });
+      if (!isValidProductCropBox(req.body?.box)) {
+        return res.status(400).json({ error: "Set a valid crop box within the source image." });
+      }
+      const { job, buffer } = await getSeparatorSource(item.jobId);
+      const prepared = await prepareProductImage(buffer);
+      const assets = await createSeparatorImageAssets(
+        prepared.buffer,
+        req.body.box,
+        item.detailCrops || [],
+        `kiyumart/product-image-separator/${job.id}`,
+      );
+      const updated = await storage.updateProductImageSeparatorItem(item.id, {
+        cropBox: req.body.box,
+        mainImageUrl: assets.mainImageUrl,
+        mainImageAssetUrl: assets.mainImageAssetUrl,
+        detailImageUrls: assets.detailImageUrls,
+        detailImageAssetUrls: assets.detailImageAssetUrls,
+        status: "pending_review",
+        collectionId: null,
+        approvedAt: null,
+        savedAt: null,
+      });
+      if (!updated) {
+        await cleanupUnusedCloudinaryAssets(assets.uploadedAssets, "Product crop update failed");
+        return res.status(404).json({ error: "Separated product image not found." });
+      }
+      await cleanupUnusedCloudinaryAssets(
+        [item.mainImageAssetUrl, ...(item.detailImageAssetUrls || [])],
+        "Product image crop replacement",
+      );
+      res.json(updated);
+    } catch (error: any) {
+      sendApiError(res, error);
+    }
+  });
+
+  app.post("/api/admin/product-image-separator/items/:itemId/approve", ...requireProductImageSeparatorAdmin, async (req, res) => {
+    try {
+      const item = await storage.getProductImageSeparatorItem(req.params.itemId);
+      if (!item) return res.status(404).json({ error: "Separated product image not found." });
+      const updated = await storage.updateProductImageSeparatorItem(item.id, {
+        status: "approved",
+        needsReview: false,
+        approvedAt: new Date(),
+      });
+      res.json(updated);
+    } catch (error: any) {
+      sendApiError(res, error);
+    }
+  });
+
+  app.post("/api/admin/product-image-separator/items/:itemId/enhance", ...requireProductImageSeparatorAdmin, async (req, res) => {
+    try {
+      const item = await storage.getProductImageSeparatorItem(req.params.itemId);
+      if (!item) return res.status(404).json({ error: "Separated product image not found." });
+      const { job, buffer } = await getSeparatorSource(item.jobId);
+      const prepared = await prepareProductImage(buffer);
+      const assets = await createSeparatorImageAssets(
+        prepared.buffer,
+        item.cropBox,
+        item.detailCrops || [],
+        `kiyumart/product-image-separator/${job.id}`,
+      );
+      const updated = await storage.updateProductImageSeparatorItem(item.id, {
+        mainImageUrl: assets.mainImageUrl,
+        mainImageAssetUrl: assets.mainImageAssetUrl,
+        detailImageUrls: assets.detailImageUrls,
+        detailImageAssetUrls: assets.detailImageAssetUrls,
+        status: "pending_review",
+        collectionId: null,
+        approvedAt: null,
+        savedAt: null,
+      });
+      if (!updated) {
+        await cleanupUnusedCloudinaryAssets(assets.uploadedAssets, "Product image enhancement replacement failed");
+        return res.status(404).json({ error: "Separated product image not found." });
+      }
+      await cleanupUnusedCloudinaryAssets(
+        [item.mainImageAssetUrl, ...(item.detailImageAssetUrls || [])],
+        "Product image enhancement replacement",
+      );
+      res.json(updated);
+    } catch (error: any) {
+      sendApiError(res, error);
+    }
+  });
+
+  app.delete("/api/admin/product-image-separator/items/:itemId", ...requireProductImageSeparatorAdmin, async (req, res) => {
+    try {
+      const item = await storage.deleteProductImageSeparatorItem(req.params.itemId);
+      if (!item) return res.status(404).json({ error: "Separated product image not found." });
+      const cleanupFailures = await cleanupUnusedCloudinaryAssets(
+        [item.mainImageAssetUrl, ...(item.detailImageAssetUrls || [])],
+        "Product image separator item deletion",
+      );
+      res.json({
+        deleted: true,
+        warning: cleanupFailures.length ? "The image was removed from the gallery, but Cloudinary cleanup needs attention." : null,
+      });
+    } catch (error: any) {
+      sendApiError(res, error);
+    }
+  });
+
+  app.post("/api/admin/product-image-separator/jobs/:jobId/save", ...requireProductImageSeparatorAdmin, async (req, res) => {
+    try {
+      const job = await storage.getProductImageSeparatorJob(req.params.jobId);
+      if (!job) return res.status(404).json({ error: "Image separation job not found." });
+      const collectionId = String(req.body?.collectionId || "").trim();
+      const itemIds: string[] = Array.isArray(req.body?.itemIds)
+        ? Array.from(new Set(req.body.itemIds.map((value: unknown) => String(value || "").trim()).filter(Boolean)))
+        : [];
+      if (!collectionId || itemIds.length === 0) {
+        return res.status(400).json({ error: "Choose a collection and at least one approved product image." });
+      }
+      const collection = await storage.getProductImageCollection(collectionId);
+      if (!collection) return res.status(404).json({ error: "Product image collection not found." });
+      const jobItems = await storage.getProductImageSeparatorItems(job.id);
+      const itemById = new Map(jobItems.map((item) => [item.id, item]));
+      const selectedItems = itemIds.map((id) => itemById.get(id));
+      if (selectedItems.some((item) => !item)) {
+        return res.status(400).json({ error: "One or more selected images do not belong to this processing job." });
+      }
+      if (selectedItems.some((item) => item!.status !== "approved" && item!.status !== "saved")) {
+        return res.status(400).json({ error: "Review and approve each image before saving it to a collection." });
+      }
+      const savedItems = await Promise.all(selectedItems.map((item) =>
+        storage.updateProductImageSeparatorItem(item!.id, {
+          collectionId,
+          status: "saved",
+          savedAt: new Date(),
+        }),
+      ));
+      res.json({ collection, items: savedItems });
+    } catch (error: any) {
+      sendApiError(res, error);
+    }
+  });
 
   app.get("/api/seller/products", requireAuth, requireRole("seller"), async (req: AuthRequest, res) => {
     try {

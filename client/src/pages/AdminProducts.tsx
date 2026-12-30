@@ -15,7 +15,7 @@ import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { PageLoadingState } from "@/components/ui/loading-state";
-import { Loader2, Search, Edit, Eye, ArrowLeft, Package, EyeOff, MessageCircle, Store, Layers3, Boxes, Plus, FileSpreadsheet, ArrowRightLeft } from "lucide-react";
+import { Loader2, Search, Edit, Eye, ArrowLeft, Package, EyeOff, MessageCircle, Store, Layers3, Boxes, Plus, FileSpreadsheet, ArrowRightLeft, ImagePlus } from "lucide-react";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { apiRequest, fetchApiJson, queryClient } from "@/lib/queryClient";
 import { isFoodVendorStore } from "@/lib/foodVendors";
@@ -389,6 +389,7 @@ export default function AdminProducts() {
       <MobileSellerShell title="Products" testId="m-admin-products"
         right={<div style={{ display: "flex", alignItems: "center" }}>
           {user?.role === "super_admin" && <button type="button" aria-label="Bulk upload products" title="Bulk upload products" onClick={() => navigate("/admin/products/bulk-upload")} style={{ width: 40, height: 44, border: "none", background: "transparent", color: pal.ink, display: "grid", placeItems: "center", cursor: "pointer" }}><Ico d={FileSpreadsheet} size={20} /></button>}
+          <button type="button" aria-label="AI Product Image Separator" title="AI Product Image Separator" onClick={() => navigate("/admin/products/image-separator")} style={{ width: 40, height: 44, border: "none", background: "transparent", color: pal.ink, display: "grid", placeItems: "center", cursor: "pointer" }}><Ico d={ImagePlus} size={20} /></button>
           <button type="button" aria-label="Add product" onClick={() => navigate("/admin/products/create")} style={{ width: 44, height: 44, border: "none", background: "transparent", color: pal.ink, display: "grid", placeItems: "center", cursor: "pointer" }}><Ico d={Plus} size={24} /></button>
         </div>}>
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8, padding: "6px 24px 0" }}>
@@ -507,6 +508,10 @@ export default function AdminProducts() {
                 Bulk upload
               </Button>
             )}
+            <Button variant="outline" onClick={() => navigate("/admin/products/image-separator")} data-testid="button-ai-product-image-separator">
+              <ImagePlus className="mr-2 h-4 w-4" />
+              AI Image Separator
+            </Button>
           </div>
 
           <div className="mb-5">

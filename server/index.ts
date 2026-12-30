@@ -1055,6 +1055,59 @@ app.use(cookieParser());
     await db.execute(sql`CREATE INDEX IF NOT EXISTS wholesale_quote_requests_buyer_idx ON wholesale_quote_requests(buyer_id)`);
     await db.execute(sql`CREATE INDEX IF NOT EXISTS wholesale_quote_requests_seller_idx ON wholesale_quote_requests(seller_id)`);
     await db.execute(sql`CREATE INDEX IF NOT EXISTS wholesale_quote_requests_product_idx ON wholesale_quote_requests(product_id)`);
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS product_image_collections (
+        id VARCHAR PRIMARY KEY DEFAULT gen_random_uuid(),
+        name TEXT NOT NULL,
+        description TEXT,
+        created_by VARCHAR NOT NULL REFERENCES users(id),
+        created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+      )
+    `);
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS product_image_separator_jobs (
+        id VARCHAR PRIMARY KEY DEFAULT gen_random_uuid(),
+        source_image_url TEXT NOT NULL,
+        source_mime_type VARCHAR(100) NOT NULL,
+        source_width INTEGER NOT NULL,
+        source_height INTEGER NOT NULL,
+        requested_product_count INTEGER,
+        detected_product_count INTEGER NOT NULL DEFAULT 0,
+        status VARCHAR(32) NOT NULL DEFAULT 'queued',
+        stage VARCHAR(48) NOT NULL DEFAULT 'queued',
+        error TEXT,
+        created_by VARCHAR NOT NULL REFERENCES users(id),
+        created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+      )
+    `);
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS product_image_separator_items (
+        id VARCHAR PRIMARY KEY DEFAULT gen_random_uuid(),
+        job_id VARCHAR NOT NULL REFERENCES product_image_separator_jobs(id) ON DELETE CASCADE,
+        collection_id VARCHAR REFERENCES product_image_collections(id) ON DELETE SET NULL,
+        name TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        detection_label TEXT NOT NULL,
+        confidence INTEGER NOT NULL DEFAULT 0,
+        needs_review BOOLEAN NOT NULL DEFAULT TRUE,
+        review_reason TEXT,
+        crop_box JSONB NOT NULL,
+        detail_crops JSONB NOT NULL DEFAULT '[]'::jsonb,
+        main_image_url TEXT NOT NULL,
+        main_image_asset_url TEXT NOT NULL,
+        detail_image_urls JSONB NOT NULL DEFAULT '[]'::jsonb,
+        detail_image_asset_urls JSONB NOT NULL DEFAULT '[]'::jsonb,
+        status VARCHAR(32) NOT NULL DEFAULT 'pending_review',
+        approved_at TIMESTAMP,
+        saved_at TIMESTAMP,
+        created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+      )
+    `);
+    await db.execute(sql`CREATE INDEX IF NOT EXISTS product_image_separator_items_job_idx ON product_image_separator_items(job_id, created_at)`);
+    await db.execute(sql`CREATE INDEX IF NOT EXISTS product_image_separator_items_collection_idx ON product_image_separator_items(collection_id, created_at)`);
     // Variant curation: displayOrder lets sellers re-order chips; isDefault
     // controls which variant a buyer sees first on the product page.
     await db.execute(sql`ALTER TABLE product_variants ADD COLUMN IF NOT EXISTS display_order integer DEFAULT 0`);

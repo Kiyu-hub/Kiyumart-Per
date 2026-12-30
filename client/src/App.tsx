@@ -74,6 +74,7 @@ const AdminPlatformEarnings = lazyWithRetry(() => import("@/pages/AdminPlatformE
 const AdminSellersPayouts = lazyWithRetry(() => import("@/pages/AdminSellersPayouts"));
 const AdminRiderPayouts = lazyWithRetry(() => import("@/pages/AdminRiderPayouts"));
 const AdminProducts = lazyWithRetry(() => import("@/pages/AdminProducts"));
+const AdminProductImageSeparator = lazyWithRetry(() => import("@/pages/AdminProductImageSeparator"));
 const AdminBulkProductUpload = lazyWithRetry(() => import("@/pages/AdminBulkProductUpload"));
 const AdminFoodProducts = lazyWithRetry(() => import("@/pages/AdminFoodProducts"));
 const AdminOrders = lazyWithRetry(() => import("@/pages/AdminOrders"));
@@ -658,6 +659,7 @@ function Router() {
       <Route path="/admin/media-library" component={AdminMediaLibrary} />
       <Route path="/admin/products/create" component={AdminProductCreate} />
       <Route path="/admin/products/bulk-upload" component={AdminBulkProductUpload} />
+      <Route path="/admin/products/image-separator" component={AdminProductImageSeparator} />
       <Route path="/admin/products/:id/edit" component={AdminProductEdit} />
       <Route path="/admin/food-products" component={GuardedAdminFoodProducts} />
       <Route path="/admin/products" component={AdminProducts} />

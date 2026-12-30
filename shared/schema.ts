@@ -878,6 +878,69 @@ export const productVariants = pgTable("product_variants", {
   createdAt: timestamp("created_at").defaultNow(),
 });
 
+export interface ProductImageCropBox {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface ProductImageDetailCrop {
+  label: string;
+  box: ProductImageCropBox;
+}
+
+export const productImageCollections = pgTable("product_image_collections", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  name: text("name").notNull(),
+  description: text("description"),
+  createdBy: varchar("created_by").notNull().references(() => users.id),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
+
+export const productImageSeparatorJobs = pgTable("product_image_separator_jobs", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  sourceImageUrl: text("source_image_url").notNull(),
+  sourceMimeType: varchar("source_mime_type", { length: 100 }).notNull(),
+  sourceWidth: integer("source_width").notNull(),
+  sourceHeight: integer("source_height").notNull(),
+  requestedProductCount: integer("requested_product_count"),
+  detectedProductCount: integer("detected_product_count").notNull().default(0),
+  status: varchar("status", { length: 32 }).notNull().default("queued"),
+  stage: varchar("stage", { length: 48 }).notNull().default("queued"),
+  error: text("error"),
+  createdBy: varchar("created_by").notNull().references(() => users.id),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
+
+export const productImageSeparatorItems = pgTable("product_image_separator_items", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  jobId: varchar("job_id").notNull().references(() => productImageSeparatorJobs.id, { onDelete: "cascade" }),
+  collectionId: varchar("collection_id").references(() => productImageCollections.id, { onDelete: "set null" }),
+  name: text("name").notNull(),
+  description: text("description").notNull().default(""),
+  detectionLabel: text("detection_label").notNull(),
+  confidence: integer("confidence").notNull().default(0),
+  needsReview: boolean("needs_review").notNull().default(true),
+  reviewReason: text("review_reason"),
+  cropBox: jsonb("crop_box").$type<ProductImageCropBox>().notNull(),
+  detailCrops: jsonb("detail_crops").$type<ProductImageDetailCrop[]>().notNull().default([]),
+  mainImageUrl: text("main_image_url").notNull(),
+  mainImageAssetUrl: text("main_image_asset_url").notNull(),
+  detailImageUrls: jsonb("detail_image_urls").$type<string[]>().notNull().default([]),
+  detailImageAssetUrls: jsonb("detail_image_asset_urls").$type<string[]>().notNull().default([]),
+  status: varchar("status", { length: 32 }).notNull().default("pending_review"),
+  approvedAt: timestamp("approved_at"),
+  savedAt: timestamp("saved_at"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+}, (table) => ({
+  jobIdx: index("product_image_separator_items_job_idx").on(table.jobId, table.createdAt),
+  collectionIdx: index("product_image_separator_items_collection_idx").on(table.collectionId, table.createdAt),
+}));
+
 // Store mode enum for banners
 export const storeModeEnum = pgEnum("store_mode", ["single", "multivendor", "both"]);
 
@@ -1592,6 +1655,9 @@ export type SupportMessage = typeof supportMessages.$inferSelect;
 
 export type InsertProductVariant = z.infer<typeof insertProductVariantSchema>;
 export type ProductVariant = typeof productVariants.$inferSelect;
+export type ProductImageCollection = typeof productImageCollections.$inferSelect;
+export type ProductImageSeparatorJob = typeof productImageSeparatorJobs.$inferSelect;
+export type ProductImageSeparatorItem = typeof productImageSeparatorItems.$inferSelect;
 
 export type InsertHeroBanner = z.infer<typeof insertHeroBannerSchema>;
 export type HeroBanner = typeof heroBanners.$inferSelect;

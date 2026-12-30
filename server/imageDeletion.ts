@@ -68,6 +68,15 @@ export async function deleteCloudinaryAssetIfUnreferenced(
       SELECT 1 FROM custom_order_requests WHERE photos::text LIKE ${search}
       UNION ALL
       SELECT 1 FROM cart_links WHERE items::text LIKE ${search}
+      UNION ALL
+      SELECT 1 FROM product_image_separator_jobs
+      WHERE source_image_url LIKE ${search}
+      UNION ALL
+      SELECT 1 FROM product_image_separator_items
+      WHERE main_image_url LIKE ${search}
+        OR main_image_asset_url LIKE ${search}
+        OR detail_image_urls::text LIKE ${search}
+        OR detail_image_asset_urls::text LIKE ${search}
     ) AS referenced
   `);
 
