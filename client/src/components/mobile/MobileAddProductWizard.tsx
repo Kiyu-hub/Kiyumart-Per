@@ -46,6 +46,7 @@ interface Props {
   onClose: () => void;
   store: { id: string; storeType?: string | null } | null | undefined;
   userId: string;
+  adminMode?: boolean;
   /** Edit an existing product with the same phone screens (owner, 7 Dec 2026). */
   editProduct?: any | null;
 }
@@ -186,7 +187,7 @@ function DynamicInput({ field, value, onChange }: { field: DynamicField; value: 
 }
 
 /* ── The wizard ──────────────────────────────────────────────────────────── */
-export default function MobileAddProductWizard({ open, onClose, store, userId, editProduct }: Props) {
+export default function MobileAddProductWizard({ open, onClose, store, userId, adminMode = false, editProduct }: Props) {
   const isEdit = Boolean(editProduct?.id);
   const { toast } = useToast();
   const queryClient = useQueryClient();
@@ -307,11 +308,18 @@ export default function MobileAddProductWizard({ open, onClose, store, userId, e
       }
     }
     let cancelled = false;
-    void fetch(`/api/seller/products/${encodeURIComponent(ep.id)}/variants`, { credentials: "include" })
-      .then((r) => (r.ok ? r.json() : []))
-      .catch(() => [])
-      .then((list: any[]) => {
-        if (cancelled) return;
+    const variantsPath = adminMode ? `/api/admin/products/${encodeURIComponent(ep.id)}/variants` : `/api/seller/products/${encodeURIComponent(ep.id)}/variants`;
+    void fetch(variantsPath, { credentials: "include" })
+      .then(async (response) => {
+        if (!response.ok) throw new Error("Could not load this product's saved color options.");
+        return response.json();
+      })
+      .catch((loadError: unknown) => {
+        if (!cancelled) setError(loadError instanceof Error ? loadError.message : "Could not load this product's saved color options.");
+        return null;
+      })
+      .then((list: any[] | null) => {
+        if (cancelled || !Array.isArray(list)) return;
         const variants = (Array.isArray(list) ? list : []).filter((v) => v && (v.color || v.size));
         setExistingVariants(variants.map((v) => ({ id: String(v.id), color: String(v.color || "").trim(), size: String(v.size || "").trim(), stock: Number(v.stock) || 0, images: Array.isArray(v.images) ? v.images : [] })));
         if (variants.length === 0) {
@@ -344,7 +352,7 @@ export default function MobileAddProductWizard({ open, onClose, store, userId, e
         setStock(nextStock);
       });
     return () => { cancelled = true; };
-  }, [open, isBeauty, editProduct?.id]);
+  }, [open, isBeauty, editProduct?.id, adminMode]);
 
   // Lock page scroll behind the full-screen flow.
   useEffect(() => {

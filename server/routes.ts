@@ -1,4 +1,4 @@
-import type { Express } from "express";
+import type { Express, Response as ExpressResponse } from "express";
 import { renderStudioPhoto, isCloudinaryImageUrl } from "./imageStudio";
 import { createServer, type Server } from "http";
 import { Server as SocketIOServer } from "socket.io";
@@ -8841,13 +8841,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
   const getVariantSummaryStock = (summary: any[] = []) =>
     buildVariantSummarySnapshot(summary).reduce((sum: number, variant: any) => sum + (Number(variant?.stock) || 0), 0);
 
-  app.get("/api/seller/products/:productId/variants", requireAuth, requireRole("seller"), async (req: AuthRequest, res) => {
+  const getEditableProductVariants = async (req: AuthRequest, res: ExpressResponse) => {
     try {
       res.setHeader("Cache-Control", "private, no-store");
       const { productId } = req.params;
       const variants = await storage.getProductVariants(productId);
       const product = await storage.getProduct(productId).catch(() => null);
-      if (!product || product.sellerId !== req.user!.id || product?.dynamicFields?.archived) {
+      const isSeller = req.user?.role === "seller";
+      if (!product || (isSeller && product.sellerId !== req.user!.id) || product?.dynamicFields?.archived) {
         return res.status(404).json({ error: "Product not found" });
       }
 
@@ -8878,7 +8879,22 @@ export async function registerRoutes(app: Express): Promise<Server> {
     } catch (error: any) {
       sendApiError(res, error);
     }
-  });
+  };
+
+  app.get(
+    "/api/seller/products/:productId/variants",
+    requireAuth,
+    requireRole("seller"),
+    requireRoleFeatureIfRole(["seller"], "products.edit"),
+    getEditableProductVariants,
+  );
+  app.get(
+    "/api/admin/products/:productId/variants",
+    requireAuth,
+    requireRole("admin", "super_admin"),
+    requirePermissionIfAdmin("manage_products"),
+    getEditableProductVariants,
+  );
 
   app.get("/api/products/:productId/variants", async (req, res) => {
     try {

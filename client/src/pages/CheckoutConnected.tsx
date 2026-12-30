@@ -199,6 +199,7 @@ export default function CheckoutConnected() {
   const [appliedCoupons, setAppliedCoupons] = useState<AppliedShopCoupon[]>([]);
   const [isRestoringCoupon, setIsRestoringCoupon] = useState(false);
   const [isPaymentReviewOpen, setIsPaymentReviewOpen] = useState(false);
+  const [isPreparingCheckout, setIsPreparingCheckout] = useState(false);
   const [isLaunchingInlinePayment, setIsLaunchingInlinePayment] = useState(false);
   // Phone: a payment that wasn't completed shows a simple sheet instead of a toast.
   const [mobilePaymentNotCompleted, setMobilePaymentNotCompleted] = useState(false);
@@ -677,6 +678,7 @@ export default function CheckoutConnected() {
   const finishPaidCheckout = (resolvedOrderId: string, reference?: string) => {
     // Clear the pending order ref on success
     pendingOrderRef.current = null;
+    setIsPreparingCheckout(false);
     clearPersistedCheckoutCoupon(user?.id);
     if (checkoutDraftStorageKey && typeof window !== "undefined") {
       window.localStorage.removeItem(checkoutDraftStorageKey);
@@ -776,6 +778,7 @@ export default function CheckoutConnected() {
       }
 
       setIsLaunchingInlinePayment(false);
+      setIsPreparingCheckout(false);
       setIsVerifyingInlinePayment(true);
 
       let verification: PaymentVerificationResult;
@@ -838,6 +841,7 @@ export default function CheckoutConnected() {
         });
       }
     } finally {
+      setIsPreparingCheckout(false);
       setIsLaunchingInlinePayment(false);
       setIsVerifyingInlinePayment(false);
       setPaystackWindowStarted(false);
@@ -865,6 +869,7 @@ export default function CheckoutConnected() {
         description: friendlyMessage,
         variant: "destructive",
       });
+      setIsPreparingCheckout(false);
       checkoutSubmissionLockedRef.current = false;
     },
   });
@@ -990,7 +995,7 @@ export default function CheckoutConnected() {
   // an empty-cart page.
   const paymentInFlight = Boolean(
     momoSession || mobilePayStep || isRedirectingToSuccess || isVerifyingInlinePayment ||
-    isLaunchingInlinePayment || paystackWindowStarted || createOrderMutation.isPending,
+    isPreparingCheckout || isLaunchingInlinePayment || paystackWindowStarted || createOrderMutation.isPending,
   );
 
   // Early return AFTER all hooks — cart empty and loading done
@@ -1092,7 +1097,7 @@ export default function CheckoutConnected() {
     : computeExactProcessingFee(discountedSubtotal + deliveryFee, processingFeeRate);
   const total = discountedSubtotal + deliveryFee + processingFee;
   const isInlinePaymentBusy =
-    createOrderMutation.isPending || isLaunchingInlinePayment || isVerifyingInlinePayment;
+    createOrderMutation.isPending || isPreparingCheckout || isLaunchingInlinePayment || isVerifyingInlinePayment;
 
   const handleApplyCoupon = () => {
     if (!couponCode.trim()) {
@@ -1242,16 +1247,32 @@ export default function CheckoutConnected() {
     if (checkoutSubmissionLockedRef.current || isInlinePaymentBusy) {
       return;
     }
-    const isValid = await validateCheckoutBeforePayment();
-    if (!isValid) return;
     checkoutSubmissionLockedRef.current = true;
-
+    setIsPreparingCheckout(true);
+    let isValid: boolean | undefined;
     try {
-      await syncCheckoutDetailsToProfile();
-    } catch (profileError) {
-      // Not something the buyer needs to act on; the order continues.
-      console.warn("[checkout] Could not save checkout details to profile:", profileError);
+      isValid = await validateCheckoutBeforePayment();
+    } catch (error: any) {
+      setIsPreparingCheckout(false);
+      checkoutSubmissionLockedRef.current = false;
+      toast({
+        title: "Checkout could not start",
+        description: error?.message || "Please check your connection and try again.",
+        variant: "destructive",
+      });
+      return;
     }
+    if (!isValid) {
+      setIsPreparingCheckout(false);
+      checkoutSubmissionLockedRef.current = false;
+      return;
+    }
+
+    // Saving a convenience copy to the profile must not block payment if that
+    // request is slow or unavailable.
+    void syncCheckoutDetailsToProfile().catch((profileError) => {
+      console.warn("[checkout] Could not save checkout details to profile:", profileError);
+    });
 
     const sellerId = itemsWithProducts[0]?.product?.sellerId || user?.id;
     const toOrderDelivery = (choice: ShopDeliveryChoice) =>
@@ -1313,7 +1334,20 @@ export default function CheckoutConnected() {
 
   const handlePlaceOrder = async () => {
     if (checkoutSubmissionLockedRef.current || isInlinePaymentBusy) return;
-    const isValid = await validateCheckoutBeforePayment();
+    setIsPreparingCheckout(true);
+    let isValid: boolean | undefined;
+    try {
+      isValid = await validateCheckoutBeforePayment();
+    } catch (error: any) {
+      setIsPreparingCheckout(false);
+      toast({
+        title: "Checkout could not start",
+        description: error?.message || "Please check your connection and try again.",
+        variant: "destructive",
+      });
+      return;
+    }
+    setIsPreparingCheckout(false);
     if (!isValid) return;
     setIsPaymentReviewOpen(true);
   };
@@ -1384,13 +1418,26 @@ export default function CheckoutConnected() {
     const mobilePaymentState: "opening" | "confirming" | null =
       isVerifyingInlinePayment || isRedirectingToSuccess
         ? "confirming"
-        : (createOrderMutation.isPending || isLaunchingInlinePayment) && !paystackWindowStarted && !payingByMomo
+        : (createOrderMutation.isPending || isPreparingCheckout || isLaunchingInlinePayment) && !paystackWindowStarted && !payingByMomo
           ? "opening"
           : null;
     const startMobilePay = async () => {
       if (isInlinePaymentBusy) return;
-      const ok = await validateCheckoutBeforePayment();
-      if (ok === false) return;
+      setIsPreparingCheckout(true);
+      let ok: boolean | undefined;
+      try {
+        ok = await validateCheckoutBeforePayment();
+      } catch (error: any) {
+        setIsPreparingCheckout(false);
+        toast({
+          title: "Checkout could not start",
+          description: error?.message || "Please check your connection and try again.",
+          variant: "destructive",
+        });
+        return;
+      }
+      setIsPreparingCheckout(false);
+      if (!ok) return;
       setMobilePaymentNotCompleted(false);
       setMobilePaymentFailureReason("");
       setMobilePayStep("choose");
@@ -2268,6 +2315,11 @@ export default function CheckoutConnected() {
                   <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                   Preparing payment...
                 </>
+              ) : isPreparingCheckout ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  Preparing your order...
+                </>
               ) : isLaunchingInlinePayment ? (
                 <>
                   <Loader2 className="mr-2 h-4 w-4 animate-spin" />
@@ -2289,15 +2341,19 @@ export default function CheckoutConnected() {
         </DialogContent>
       </Dialog>
 
-      {isLaunchingInlinePayment && (
+      {(isPreparingCheckout || isLaunchingInlinePayment) && (
         <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/50 backdrop-blur-sm">
           <div className="w-[min(92vw,24rem)] rounded-3xl border border-white/10 bg-background/95 p-6 text-center shadow-2xl">
             <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-300">
               <Loader2 className="h-6 w-6 animate-spin" />
             </div>
-            <h3 className="mt-4 text-xl font-semibold">Opening secure payment</h3>
+            <h3 className="mt-4 text-xl font-semibold">
+              {isPreparingCheckout ? "Preparing your order" : "Opening secure payment"}
+            </h3>
             <p className="mt-2 text-sm leading-6 text-muted-foreground">
-              Paystack is loading inside the app. Please complete your payment in the popup window that just opened.
+              {isPreparingCheckout
+                ? "Please wait while we prepare your checkout."
+                : "Paystack is loading inside the app. Please complete your payment in the popup window that just opened."}
             </p>
           </div>
         </div>

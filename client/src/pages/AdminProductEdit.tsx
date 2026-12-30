@@ -38,12 +38,20 @@ interface Product {
   discount: number | null;
   costPrice: string | null;
   stock: number;
-  images: string[];
+  images?: string[] | null;
   video: string | null;
   deliveryDuration: string | null;
   sellerId: string;
   storeId: string | null;
   dynamicFields?: Record<string, any>;
+}
+
+interface ProductVariant {
+  id: string;
+  color: string | null;
+  size: string | null;
+  stock: number;
+  images: string[];
 }
 
 const productFormSchema = insertProductSchema.extend({
@@ -68,6 +76,7 @@ export default function AdminProductEdit() {
   const { toast } = useToast();
   const [imageUrls, setImageUrls] = useState<string[]>([]);
   const [videoUrl, setVideoUrl] = useState("");
+  const [variantEdits, setVariantEdits] = useState<Record<string, { color: string; stock: number }>>({});
   const { isMobile } = useMobileDevice();
   // Admins need "Manage products" (super admins always have it).
   const { data: myPerms } = useQuery<Record<string, boolean> | null>({
@@ -99,6 +108,20 @@ export default function AdminProductEdit() {
       return res.json();
     },
     enabled: !!productId,
+  });
+
+  const {
+    data: productVariants = [],
+    isLoading: variantsLoading,
+    error: variantsError,
+  } = useQuery<ProductVariant[]>({
+    queryKey: ["/api/admin/products", productId, "variants"],
+    queryFn: async () => {
+      const response = await fetch(`/api/admin/products/${encodeURIComponent(productId)}/variants`, { credentials: "include" });
+      if (!response.ok) throw new Error("Could not load this product's color options.");
+      return response.json();
+    },
+    enabled: Boolean(productId),
   });
 
   const productSellerId = product?.sellerId;
@@ -154,6 +177,13 @@ export default function AdminProductEdit() {
     }
   }, [product, form]);
 
+  useEffect(() => {
+    setVariantEdits(Object.fromEntries(productVariants.map((variant) => [
+      variant.id,
+      { color: String(variant.color || ""), stock: Math.max(0, Number(variant.stock) || 0) },
+    ])));
+  }, [productVariants]);
+
   // Photos and video live outside the form fields; keep the form's copy in step
   // so its checks (3 photos, optional video) see them. Without this the form could never be sent.
   useEffect(() => {
@@ -170,13 +200,37 @@ export default function AdminProductEdit() {
         images: imageUrls,
         video: videoUrl || undefined,
       });
-      return response.json();
+      const updatedProduct = await response.json();
+      const variantErrors: string[] = [];
+      for (const variant of productVariants) {
+        const edit = variantEdits[variant.id];
+        if (!edit || (edit.color.trim() === String(variant.color || "").trim() && edit.stock === Number(variant.stock || 0))) {
+          continue;
+        }
+        try {
+          const variantResponse = await apiRequest("PUT", `/api/products/${encodeURIComponent(productId)}/variants/${encodeURIComponent(variant.id)}`, {
+            color: edit.color.trim(),
+            size: variant.size || "",
+            images: Array.isArray(variant.images) ? variant.images : [],
+            stock: edit.stock,
+          });
+          const result = await variantResponse.json();
+          if (result?.imageCleanupWarning) variantErrors.push(`${edit.color}: ${result.imageCleanupWarning}`);
+        } catch (error: any) {
+          variantErrors.push(`${edit.color || "Unnamed color"}: ${error?.message || "could not save"}`);
+        }
+      }
+      return { updatedProduct, variantErrors };
     },
-    onSuccess: (updatedProduct: any) => {
+    onSuccess: ({ updatedProduct, variantErrors }: { updatedProduct: any; variantErrors: string[] }) => {
       toast({
-        title: updatedProduct?.imageCleanupWarning ? "Product updated" : "Success",
-        description: updatedProduct?.imageCleanupWarning || "Product updated successfully",
-        variant: updatedProduct?.imageCleanupWarning ? "destructive" : "default",
+        title: variantErrors.length ? "Product updated with color issues" : updatedProduct?.imageCleanupWarning ? "Product updated" : "Success",
+        description: [
+          updatedProduct?.imageCleanupWarning,
+          variantErrors.length ? `Color options could not all be saved: ${variantErrors.join("; ")}` : null,
+          !updatedProduct?.imageCleanupWarning && !variantErrors.length ? "Product updated successfully" : null,
+        ].filter(Boolean).join(" "),
+        variant: updatedProduct?.imageCleanupWarning || variantErrors.length ? "destructive" : "default",
       });
       if (updatedProduct?.id) {
         queryClient.setQueryData(["/api/admin/products", updatedProduct.id], updatedProduct);
@@ -184,6 +238,8 @@ export default function AdminProductEdit() {
       queryClient.invalidateQueries({ queryKey: ["/api/admin/products"] });
       queryClient.invalidateQueries({ queryKey: ["/api/products"] });
       queryClient.invalidateQueries({ queryKey: ["/api/admin/products", productId] });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/products", productId, "variants"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/products", productId, "variants"] });
       queryClient.invalidateQueries({ queryKey: ["/api/homepage/featured-products"] });
       queryClient.invalidateQueries({ queryKey: ["/api/homepage/new-arrivals"] });
       navigate("/admin/products");
@@ -248,6 +304,7 @@ export default function AdminProductEdit() {
       <MobileAddProductWizard
         open
         editProduct={product}
+        adminMode
         onClose={() => navigate("/admin/products")}
         store={productStore || (product ? { id: product.storeId || "", storeType: product.dynamicFields?.storeType } : null)}
         userId={product?.sellerId || user?.id || ""}
@@ -406,6 +463,67 @@ export default function AdminProductEdit() {
                     <p className="mt-1 text-sm text-destructive">{form.formState.errors.deliveryDuration.message}</p>
                   )}
                 </div>
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle>Color options &amp; stock</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                {variantsLoading ? (
+                  <p className="text-sm text-muted-foreground">Loading saved color options…</p>
+                ) : variantsError ? (
+                  <p role="alert" className="text-sm text-destructive">{variantsError.message}</p>
+                ) : productVariants.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">No saved color options for this product.</p>
+                ) : (
+                  <div className="space-y-3">
+                    {productVariants.map((variant, index) => {
+                      const edit = variantEdits[variant.id] || { color: String(variant.color || ""), stock: Number(variant.stock) || 0 };
+                      const variantImages = Array.isArray(variant.images) ? variant.images : [];
+                      return (
+                        <div key={variant.id} className="grid gap-3 rounded-lg border p-3 sm:grid-cols-[minmax(0,1fr)_10rem]">
+                          <label className="space-y-1">
+                            <span className="text-xs font-medium text-muted-foreground">
+                              Color option{variant.size ? ` · ${variant.size}` : ""} {productVariants.filter((row) => row.color === variant.color).length > 1 ? `(${index + 1})` : ""}
+                            </span>
+                            <Input
+                              aria-label={`Color option ${index + 1}`}
+                              value={edit.color}
+                              maxLength={100}
+                              onChange={(event) => setVariantEdits((current) => ({
+                                ...current,
+                                [variant.id]: { ...edit, color: event.target.value },
+                              }))}
+                            />
+                          </label>
+                          <label className="space-y-1">
+                            <span className="text-xs font-medium text-muted-foreground">Stock</span>
+                            <Input
+                              aria-label={`Stock for color option ${index + 1}`}
+                              type="number"
+                              min={0}
+                              step={1}
+                              value={edit.stock}
+                              onChange={(event) => setVariantEdits((current) => ({
+                                ...current,
+                                [variant.id]: { ...edit, stock: Math.max(0, Number(event.target.value) || 0) },
+                              }))}
+                            />
+                          </label>
+                          {variantImages.length > 0 && (
+                            <div className="flex flex-wrap gap-2 sm:col-span-2">
+                              {variantImages.map((image, imageIndex) => (
+                                <img key={`${image}-${imageIndex}`} src={image} alt={`${variant.color || "Color"} option photo ${imageIndex + 1}`} className="h-14 w-14 rounded-md border object-cover" />
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </CardContent>
             </Card>
 

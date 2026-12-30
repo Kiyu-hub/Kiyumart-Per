@@ -245,6 +245,33 @@ async function run() {
   };
   const sellerToken = generateToken(seller);
   const superAdminToken = generateToken(superAdmin);
+  savedVariant = {
+    id: 'variant-green',
+    productId: product.id,
+    color: 'Forest Green',
+    size: null,
+    images: ['https://example.com/green.jpg'],
+    stock: 4,
+    originalStock: 4,
+  };
+  for (const { path: variantPath, token } of [
+    { path: `/api/admin/products/${product.id}/variants`, token: superAdminToken },
+    { path: `/api/seller/products/${product.id}/variants`, token: sellerToken },
+  ]) {
+    const variantsResponse = await fetch(`http://localhost:${port}${variantPath}`, {
+      headers: { authorization: `Bearer ${token}` },
+    });
+    const variants = await variantsResponse.json();
+    if (!variantsResponse.ok || variants[0]?.color !== 'Forest Green' || variants[0]?.stock !== 4) {
+      throw new Error(`Admin could not reload saved product color options from ${variantPath}: ${JSON.stringify(variants)}`);
+    }
+  }
+  const sellerAdminVariantResponse = await fetch(`http://localhost:${port}/api/admin/products/${product.id}/variants`, {
+    headers: { authorization: `Bearer ${sellerToken}` },
+  });
+  if (sellerAdminVariantResponse.status !== 403) {
+    throw new Error('A seller could access the admin product variant endpoint');
+  }
   const separatorAnonymousResponse = await fetch(`http://localhost:${port}/api/admin/product-image-separator/collections`);
   if (separatorAnonymousResponse.status !== 401) {
     throw new Error('Unauthenticated users could access product image separator APIs');
