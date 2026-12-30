@@ -21814,7 +21814,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // Paystack splits each seller's share directly to their Mobile Money subaccount.
       // Reject initialization below if any positive seller share cannot be split.
       {
-        const { buildSellerSplitPlan } = await import("./sellerSplit");
+        const { buildSellerSplitPlan, isPaystackSubaccountCode } = await import("./sellerSplit");
         const { ensureStoreSubaccountForCheckout } = await import("./sellerSubaccount");
         const commissionRate = parseFloat(settings.defaultCommissionRate?.toString() || "3");
         const storesById: Record<string, any> = {};
@@ -21824,15 +21824,20 @@ export async function registerRoutes(app: Express): Promise<Server> {
             const store = await storage.getStore(storeId);
             if (!store) return;
             let setupTimer: NodeJS.Timeout | undefined;
+            let verifiedSubaccountCode: string | null = null;
             try {
-              await Promise.race([
+              verifiedSubaccountCode = await Promise.race([
                 ensureStoreSubaccountForCheckout(store, settings),
-                new Promise((resolve) => {
-                  setupTimer = setTimeout(resolve, 8000);
+                new Promise<null>((resolve) => {
+                  setupTimer = setTimeout(() => resolve(null), 8000);
                 }),
               ]);
             } finally {
               if (setupTimer) clearTimeout(setupTimer);
+            }
+            if (!isPaystackSubaccountCode(verifiedSubaccountCode)) {
+              storesById[storeId] = { ...store, paystackSubaccountId: null };
+              return;
             }
             storesById[storeId] = store;
           } catch (storeError) {
@@ -29254,13 +29259,16 @@ export async function registerRoutes(app: Express): Promise<Server> {
             accounts.map((account: any) => [String(account?.subaccount_code || ""), account]),
           );
           const stores = await storage.getStores({});
-          const momo = stores.filter((store: any) => store.payoutType === "mobile_money" && store.isPayoutVerified);
+          const momo = stores.filter((store: any) => store.payoutType === "mobile_money");
           const configured = momo.filter((store: any) => /^ACCT_[A-Za-z0-9]+$/.test(String(store.paystackSubaccountId || "")));
           result.sellersWithMomo = momo.length;
           result.sellersConfiguredForSplit = configured.length;
           result.sellersReadyForSplit = configured.filter((store: any) => {
             const account = accountsByCode.get(String(store.paystackSubaccountId));
-            return account?.active === true && account?.is_verified === true && String(account?.currency || "").toUpperCase() === "GHS";
+            return store.isPayoutVerified === true &&
+              account?.active === true &&
+              account?.is_verified === true &&
+              String(account?.currency || "").toUpperCase() === "GHS";
           }).length;
           result.sellersMissingPaystackSubaccount = configured.filter(
             (store: any) => !accountsByCode.has(String(store.paystackSubaccountId)),
@@ -29269,7 +29277,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
             result.problems.push(`${result.sellersMissingPaystackSubaccount} configured seller subaccount(s) were not found in this Paystack account.`);
           }
           if (configured.length < momo.length) {
-            result.problems.push(`${momo.length - configured.length} verified Mobile Money seller(s) do not have a locally configured Paystack subaccount.`);
+            result.problems.push(`${momo.length - configured.length} Mobile Money seller payout setup(s) do not have a locally configured Paystack subaccount.`);
+          }
+          const unverifiedSetupCount = momo.filter((store: any) => store.isPayoutVerified !== true).length;
+          if (unverifiedSetupCount > 0) {
+            result.problems.push(`${unverifiedSetupCount} Mobile Money seller payout setup(s) have not passed wallet verification.`);
           }
           if (result.sellersReadyForSplit < configured.length) {
             result.problems.push(`${configured.length - result.sellersReadyForSplit} configured subaccount(s) are inactive, unverified, or not in GHS.`);
@@ -29743,9 +29755,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // Mobile Money wallet, so Paystack pays their share of every sale directly.
       const commissionRate = parseFloat(settings.defaultCommissionRate?.toString() || "3");
       const seller = await storage.getUser(store.primarySellerId!);
+      const { upsertMomoSubaccount, verifyMomoSubaccount } = await import("./sellerSubaccount");
       let paystackIdentifier: string;
       try {
-        const { upsertMomoSubaccount } = await import("./sellerSubaccount");
         paystackIdentifier = await upsertMomoSubaccount({
           store,
           details: { provider: normalizedPayoutDetails.provider, mobileNumber: normalizedPayoutDetails.mobileNumber },
@@ -29755,9 +29767,29 @@ export async function registerRoutes(app: Express): Promise<Server> {
           secretKey: paystackSecretKey,
         });
       } catch (subaccountError: any) {
+        const reason = String(subaccountError?.message || "Paystack could not confirm this Mobile Money wallet.");
         return res.status(502).json({
-          error: subaccountError?.message || "Could not set up your payout account with Paystack.",
-          userMessage: "We couldn't confirm this Mobile Money number with Paystack. Check the number and network, then try again.",
+          error: reason,
+          userMessage: `Paystack couldn't set up this Mobile Money wallet: ${reason}`,
+        });
+      }
+
+      const verification = await verifyMomoSubaccount(
+        paystackIdentifier,
+        { provider: normalizedPayoutDetails.provider, mobileNumber: normalizedPayoutDetails.mobileNumber },
+        paystackSecretKey,
+      );
+      if (!verification.verified) {
+        await storage.updateStore(req.params.storeId, {
+          paystackSubaccountId: paystackIdentifier,
+          payoutType,
+          payoutDetails: normalizedPayoutDetails,
+          isPayoutVerified: false,
+        });
+        const statusCode = verification.issue === "unavailable" || verification.issue === "key" ? 503 : 422;
+        return res.status(statusCode).json({
+          error: `Paystack payout verification failed: ${verification.reason}`,
+          userMessage: `${verification.reason} Your store won't be able to receive new order payments until this check passes.`,
         });
       }
 
@@ -29782,8 +29814,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
       try {
         const payoutSetupMessage =
           releasedPayouts.releasedCount > 0
-            ? `Your payout setup is complete. ${releasedPayouts.releasedCount} held payout${releasedPayouts.releasedCount === 1 ? "" : "s"} worth GHS ${releasedPayouts.releasedAmount.toFixed(2)} ${payoutType === "mobile_money" ? "have been queued for transfer" : "have been released"} for your seller account.`
-            : `Your payout setup is complete. Future seller earnings can now be transferred to your ${payoutType === "mobile_money" ? "mobile money wallet" : "bank account"}.`;
+            ? `Your Mobile Money wallet is verified. ${releasedPayouts.releasedCount} older payout${releasedPayouts.releasedCount === 1 ? "" : "s"} worth GHS ${releasedPayouts.releasedAmount.toFixed(2)} are awaiting admin review.`
+            : "Your Mobile Money wallet is verified. Paystack will route your seller share to it when a buyer payment succeeds.";
 
         await storage.createNotification({
           userId: store.primarySellerId!,

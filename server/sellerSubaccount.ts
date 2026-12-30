@@ -25,6 +25,111 @@ export function normalizeMomoDetails(raw: any): MomoDetails | null {
   return { provider, mobileNumber };
 }
 
+export type MomoSubaccountVerification =
+  | { verified: true }
+  | {
+      verified: false;
+      issue: "not_found" | "inactive" | "unverified" | "currency" | "wallet" | "network" | "key" | "unavailable";
+      reason: string;
+    };
+
+const verifiedSubaccounts = new Map<string, number>();
+const VERIFIED_SUBACCOUNT_CACHE_MS = 60_000;
+
+export async function verifyMomoSubaccount(
+  code: string,
+  details: MomoDetails,
+  secretKey?: string,
+): Promise<MomoSubaccountVerification> {
+  if (!secretKey) {
+    return {
+      verified: false,
+      issue: "key",
+      reason: "Paystack is not configured with a matching key pair. Contact support.",
+    };
+  }
+
+  const cacheKey = `${secretKey.slice(-8)}:${code}:${details.provider}:${details.mobileNumber}`;
+  const cachedAt = verifiedSubaccounts.get(cacheKey);
+  if (cachedAt && Date.now() - cachedAt < VERIFIED_SUBACCOUNT_CACHE_MS) return { verified: true };
+
+  try {
+    const response = await fetch(`https://api.paystack.co/subaccount/${encodeURIComponent(code)}`, {
+      headers: { Authorization: `Bearer ${secretKey}` },
+      signal: AbortSignal.timeout(8000),
+    });
+    const payload: any = await response.json().catch(() => ({}));
+    if (response.status === 404 || response.status === 400) {
+      return {
+        verified: false,
+        issue: "not_found",
+        reason: "Paystack can't find this payout account under the active API keys. Save the wallet again to reconnect it.",
+      };
+    }
+    if (response.status === 401 || response.status === 403) {
+      return {
+        verified: false,
+        issue: "key",
+        reason: "Paystack rejected the active API key. Check that the configured keys are valid and from the same mode.",
+      };
+    }
+    if (!response.ok || payload?.status !== true || !payload?.data) {
+      return {
+        verified: false,
+        issue: "unavailable",
+        reason: `Paystack couldn't verify the payout account right now${payload?.message ? `: ${payload.message}` : "."} Try again shortly.`,
+      };
+    }
+
+    const account = payload.data;
+    if (account.active !== true) {
+      return {
+        verified: false,
+        issue: "inactive",
+        reason: "Paystack has this payout account marked inactive. Review the wallet details or contact support.",
+      };
+    }
+    if (account.is_verified !== true) {
+      return {
+        verified: false,
+        issue: "unverified",
+        reason: "Paystack has not verified this payout account yet. Confirm the wallet details and try again later.",
+      };
+    }
+    if (String(account.currency || "").toUpperCase() !== "GHS") {
+      return {
+        verified: false,
+        issue: "currency",
+        reason: "Paystack returned a payout account that is not configured for GHS. Contact support.",
+      };
+    }
+    if (normalizeGhanaMobileMoneyNumber(account.account_number) !== details.mobileNumber) {
+      return {
+        verified: false,
+        issue: "wallet",
+        reason: "The wallet number Paystack has on this payout account doesn't match the number you entered. Save the correct number again.",
+      };
+    }
+    const expectedNetwork = resolveGhanaMobileMoneyBankCode(details.provider).toUpperCase();
+    if (String(account.settlement_bank || "").trim().toUpperCase() !== expectedNetwork) {
+      return {
+        verified: false,
+        issue: "network",
+        reason: "The network on the Paystack payout account doesn't match the selected Mobile Money provider. Check the provider and wallet number.",
+      };
+    }
+
+    verifiedSubaccounts.set(cacheKey, Date.now());
+    return { verified: true };
+  } catch {
+    return {
+      verified: false,
+      issue: "unavailable",
+      reason: "Paystack couldn't be reached to verify the payout account. Try again when the service is available.",
+    };
+  }
+}
+
 /**
  * Returns the store's subaccount code, creating it (or pointing it at new
  * Mobile Money details) with Paystack when needed. Throws on Paystack errors.
@@ -76,9 +181,8 @@ export async function upsertMomoSubaccount(params: {
 }
 
 /**
- * For sellers who set up Mobile Money before splits existed (no subaccount
- * yet): create one quietly at checkout. Never throws — returns null and the
- * seller's share falls back to the old transfer payout.
+ * For legacy sellers without a subaccount, create one at checkout. Returns
+ * null unless Paystack confirms the wallet is active, verified, and GHS-ready.
  */
 export async function ensureStoreSubaccountForCheckout(store: any, settings: any): Promise<string | null> {
   try {
@@ -86,10 +190,15 @@ export async function ensureStoreSubaccountForCheckout(store: any, settings: any
     const secretKey = resolvePaystackSecret(settings) || undefined;
     let existing = String(store.paystackSubaccountId || "").trim();
     if (isPaystackSubaccountCode(existing)) {
-      const status = await subaccountExistsForKey(existing, secretKey);
-      if (status !== false) return existing;
-      // Saved code belongs to the other Paystack mode (test vs live) or was
-      // removed: make a fresh one with the current keys.
+      const details = normalizeMomoDetails(store.payoutDetails);
+      if (store.payoutType !== "mobile_money" || !store.isPayoutVerified || !details) return null;
+      const verification = await verifyMomoSubaccount(existing, details, secretKey);
+      if (verification.verified) return existing;
+      if (verification.issue !== "not_found") {
+        console.warn(`[SPLIT] Paystack payout account isn't ready for store ${store.id}: ${verification.reason}`);
+        return null;
+      }
+      // The saved code may belong to another key mode or no longer exist.
       console.warn(`[SPLIT] Subaccount ${existing} not found with current Paystack keys; recreating for store ${store.id}`);
       existing = "";
     }
@@ -106,6 +215,11 @@ export async function ensureStoreSubaccountForCheckout(store: any, settings: any
       secretKey,
     });
     if (code) rememberSubaccount(code, secretKey);
+    const verification = await verifyMomoSubaccount(code, details, secretKey);
+    if (!verification.verified) {
+      console.warn(`[SPLIT] Newly configured Paystack payout account isn't ready for store ${store.id}: ${verification.reason}`);
+      return null;
+    }
     await storage.updateStore(store.id, { paystackSubaccountId: code } as any);
     store.paystackSubaccountId = code;
     return code;

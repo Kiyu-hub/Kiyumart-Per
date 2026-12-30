@@ -269,14 +269,16 @@ export default function SellerPaymentSetup() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/stores/my-store"] });
       toast({
-        title: "Success",
-        description: "Payment details set up successfully! You can now receive payments.",
+        title: "Mobile Money wallet verified",
+        description: "Paystack confirmed your wallet. Seller shares can now be sent when buyer payments succeed.",
       });
       setTimeout(() => navigate("/seller"), 1500);
     },
     onError: (error: any) => {
+      setVerified(false);
+      void queryClient.invalidateQueries({ queryKey: ["/api/stores/my-store"] });
       // apiRequest throws the JSON response, so error.error contains the message
-      const errorMsg = error.error || error.message || "Failed to set up payment details";
+      const errorMsg = error.userMessage || error.error || error.message || "Failed to set up payment details";
       
       // Provide additional context based on error type
       let title = "Setup Failed";

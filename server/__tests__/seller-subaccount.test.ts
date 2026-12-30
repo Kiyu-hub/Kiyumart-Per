@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import axios from "axios";
 import { paystackService } from "../paystack";
-import { upsertMomoSubaccount } from "../sellerSubaccount";
+import { upsertMomoSubaccount, verifyMomoSubaccount } from "../sellerSubaccount";
 
 async function run() {
   const originalPost = axios.post;
@@ -9,6 +9,7 @@ async function run() {
   const originalCreate = paystackService.createSubaccount;
   const originalUpdate = paystackService.updateSubaccount;
   const originalNodeEnv = process.env.NODE_ENV;
+  const originalFetch = globalThis.fetch;
 
   try {
     (axios as any).post = async () => ({ data: { status: false, message: "Invalid Mobile Money account" } });
@@ -59,11 +60,59 @@ async function run() {
     });
     assert.equal(existingCode, "ACCT_existing123");
     assert.equal(updateCalls, 1, "an unverified existing account must be confirmed by an update call");
+
+    const fetchWithAccount = (account: Record<string, unknown>, status = 200) => {
+      globalThis.fetch = (async () => ({
+        ok: status >= 200 && status < 300,
+        status,
+        json: async () => ({ status: status >= 200 && status < 300, data: account }),
+      })) as typeof fetch;
+    };
+    const mtnAccount = {
+      active: true,
+      is_verified: true,
+      currency: "GHS",
+      account_number: "0241234567",
+      settlement_bank: "MTN",
+    };
+    fetchWithAccount(mtnAccount);
+    assert.deepEqual(
+      await verifyMomoSubaccount("ACCT_verified456", { provider: "mtn", mobileNumber: "0241234567" }, "sk_live_verify"),
+      { verified: true },
+    );
+
+    fetchWithAccount({ ...mtnAccount, is_verified: false });
+    const unverified = await verifyMomoSubaccount(
+      "ACCT_unverified456",
+      { provider: "mtn", mobileNumber: "0241234567" },
+      "sk_live_verify",
+    );
+    assert.equal(unverified.verified, false);
+    if (!unverified.verified) assert.equal(unverified.issue, "unverified");
+
+    fetchWithAccount({ ...mtnAccount, account_number: "0501234567" });
+    const wrongWallet = await verifyMomoSubaccount(
+      "ACCT_wrongwallet456",
+      { provider: "mtn", mobileNumber: "0241234567" },
+      "sk_live_verify",
+    );
+    assert.equal(wrongWallet.verified, false);
+    if (!wrongWallet.verified) assert.equal(wrongWallet.issue, "wallet");
+
+    fetchWithAccount({ ...mtnAccount, currency: "USD" });
+    const wrongCurrency = await verifyMomoSubaccount(
+      "ACCT_wrongcurrency456",
+      { provider: "mtn", mobileNumber: "0241234567" },
+      "sk_live_verify",
+    );
+    assert.equal(wrongCurrency.verified, false);
+    if (!wrongCurrency.verified) assert.equal(wrongCurrency.issue, "currency");
   } finally {
     (axios as any).post = originalPost;
     (axios as any).put = originalPut;
     (paystackService as any).createSubaccount = originalCreate;
     (paystackService as any).updateSubaccount = originalUpdate;
+    globalThis.fetch = originalFetch;
     if (originalNodeEnv === undefined) delete process.env.NODE_ENV;
     else process.env.NODE_ENV = originalNodeEnv;
   }

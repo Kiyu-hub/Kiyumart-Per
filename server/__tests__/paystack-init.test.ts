@@ -51,6 +51,38 @@ async function run() {
       if (realFetch) return realFetch(url, opts);
       return { ok: false, status: 404, json: async () => ({}) } as any;
     }
+    if (typeof url === 'string' && url.includes('/subaccount/ACCT_test123')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          status: true,
+          data: {
+            active: true,
+            is_verified: true,
+            currency: 'GHS',
+            account_number: '0241234567',
+            settlement_bank: 'MTN',
+          },
+        }),
+      } as any;
+    }
+    if (typeof url === 'string' && url.includes('/subaccount/ACCT_inactive123')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          status: true,
+          data: {
+            active: false,
+            is_verified: true,
+            currency: 'GHS',
+            account_number: '0241234567',
+            settlement_bank: 'MTN',
+          },
+        }),
+      } as any;
+    }
     if (typeof url === 'string' && url.includes('/transaction/initialize')) {
       try {
         const body = JSON.parse(opts.body as string);
@@ -101,6 +133,33 @@ async function run() {
     if (!calls.includes('initialize:splitOrderIds=["order1"]')) throw new Error('Split-paid order ids missing from payment metadata');
 
     const originalCreateSubaccount = paystackService.createSubaccount;
+    const inactiveAccountOrder = {
+      ...order,
+      id: 'order-inactive-subaccount',
+      orderNumber: 'ORD-INACTIVE',
+      paymentStatus: 'pending',
+      paymentReference: null,
+    };
+    checkoutStore = {
+      ...checkoutStore,
+      paystackSubaccountId: 'ACCT_inactive123',
+    };
+    storageModule.storage.getOrder = async (id: string) =>
+      id === inactiveAccountOrder.id ? inactiveAccountOrder as any : id === 'order1' ? order : undefined;
+    const initializeCallsBeforeInactiveSeller = calls.filter((entry) => entry.startsWith('initialize:')).length;
+    const inactiveResponse = await fetch(`http://localhost:${port}/api/payments/initialize`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ orderId: inactiveAccountOrder.id, forceRetry: true }),
+    });
+    const inactiveBody = await inactiveResponse.json();
+    if (inactiveResponse.status !== 409 || !String(inactiveBody.userMessage || '').includes("payout account isn't ready")) {
+      throw new Error(`Payment was not blocked for an inactive seller subaccount: ${JSON.stringify(inactiveBody)}`);
+    }
+    if (calls.filter((entry) => entry.startsWith('initialize:')).length !== initializeCallsBeforeInactiveSeller) {
+      throw new Error('Paystack initialization was attempted for an inactive seller subaccount');
+    }
+
     const missingAccountOrder = {
       ...order,
       id: 'order-without-subaccount',
