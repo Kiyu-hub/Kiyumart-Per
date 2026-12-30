@@ -7,6 +7,7 @@ import { registerRoutes } from '../routes';
 import * as storageModule from '../storage';
 import { generateToken } from '../auth';
 import processPaystackChargeSuccess from '../payments';
+import { paystackService } from '../paystack';
 
 async function run() {
   const calls: string[] = [];
@@ -17,7 +18,8 @@ async function run() {
 
   // Mock store and order
   // Seller paid by Mobile Money through a Paystack subaccount (owner decision, 29 Nov 2026).
-  storageModule.storage.getStore = async (id: string) => ({ id: 'store1', primarySellerId: 'seller1', name: 'Primary Store', paystackSubaccountId: 'ACCT_test123', isPayoutVerified: true, payoutType: 'mobile_money', payoutDetails: { provider: 'mtn', mobileNumber: '0241234567' } } as any);
+  let checkoutStore: any = { id: 'store1', primarySellerId: 'seller1', name: 'Primary Store', paystackSubaccountId: 'ACCT_test123', isPayoutVerified: true, payoutType: 'mobile_money', payoutDetails: { provider: 'mtn', mobileNumber: '0241234567' } };
+  storageModule.storage.getStore = async (id: string) => checkoutStore;
 
   const order = {
     id: 'order1',
@@ -97,6 +99,38 @@ async function run() {
     if (!calls.includes('initialize:split_share=ACCT_test123:9000')) throw new Error('Seller share (9000) to ACCT_test123 missing from the split');
     if (!calls.includes('initialize:transaction_charge=undefined')) throw new Error('transaction_charge must not be sent with a split');
     if (!calls.includes('initialize:splitOrderIds=["order1"]')) throw new Error('Split-paid order ids missing from payment metadata');
+
+    const originalCreateSubaccount = paystackService.createSubaccount;
+    const missingAccountOrder = {
+      ...order,
+      id: 'order-without-subaccount',
+      orderNumber: 'ORD-2',
+      paymentStatus: 'pending',
+      paymentReference: null,
+    };
+    checkoutStore = {
+      ...checkoutStore,
+      paystackSubaccountId: null,
+    };
+    storageModule.storage.getOrder = async (id: string) =>
+      id === 'order1' ? order : id === missingAccountOrder.id ? missingAccountOrder as any : undefined;
+    (paystackService as any).createSubaccount = async () => {
+      throw new Error('Simulated Paystack subaccount setup failure');
+    };
+    const initializeCallsBeforeUnconfiguredSeller = calls.filter((entry) => entry.startsWith('initialize:')).length;
+    const blockedResponse = await fetch(`http://localhost:${port}/api/payments/initialize`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ orderId: missingAccountOrder.id, forceRetry: true }),
+    });
+    const blockedBody = await blockedResponse.json();
+    if (blockedResponse.status !== 409 || !String(blockedBody.userMessage || "").includes("payout account isn't ready")) {
+      throw new Error(`Payment was not clearly blocked for a seller without a Paystack subaccount: ${JSON.stringify(blockedBody)}`);
+    }
+    if (calls.filter((entry) => entry.startsWith('initialize:')).length !== initializeCallsBeforeUnconfiguredSeller) {
+      throw new Error('Paystack charged an order without a confirmed seller subaccount split');
+    }
+    (paystackService as any).createSubaccount = originalCreateSubaccount;
 
     console.log('✅ paystack-init.test passed');
 

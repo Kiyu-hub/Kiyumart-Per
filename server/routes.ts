@@ -579,29 +579,54 @@ function getPaystackKeyMode(value?: string | null): "test" | "live" | null {
   return null;
 }
 
-/**
- * Sellers are paid only through Paystack's free settlement (the split), never by
- * transfer. A shop can therefore only take orders once its Mobile Money payout
- * is set up; returns the names of shops in the list that aren't ready yet.
- */
+/** Returns the names of sellers whose Paystack Mobile Money split account is not ready. */
 async function shopsNotReadyForPayment(sellerIds: string[]): Promise<string[]> {
-  const { normalizeMomoDetails } = await import("./sellerSubaccount");
-  const notReady: string[] = [];
-  for (const sellerId of Array.from(new Set(sellerIds.filter(Boolean)))) {
+  const { normalizeMomoDetails, ensureStoreSubaccountForCheckout } = await import("./sellerSubaccount");
+  const { isPaystackSubaccountCode } = await import("./sellerSplit");
+  const settings = await storage.getPlatformSettings();
+  const readiness = await Promise.all(Array.from(new Set(sellerIds.filter(Boolean))).map(async (sellerId) => {
     const store: any = await storage.getStoreByPrimarySeller(sellerId).catch(() => null);
-    const ready =
+    const payoutDetailsReady =
       store &&
       store.payoutType === "mobile_money" &&
       store.isPayoutVerified === true &&
       Boolean(normalizeMomoDetails(store.payoutDetails));
-    if (!ready) notReady.push(String(store?.name || "This shop"));
-  }
-  return notReady;
+    if (!payoutDetailsReady) return String(store?.name || "This shop");
+
+    let setupTimer: NodeJS.Timeout | undefined;
+    let subaccountCode: string | null = null;
+    try {
+      subaccountCode = await Promise.race([
+        ensureStoreSubaccountForCheckout(store, settings),
+        new Promise<null>((resolve) => {
+          setupTimer = setTimeout(() => resolve(null), 8000);
+        }),
+      ]);
+    } finally {
+      if (setupTimer) clearTimeout(setupTimer);
+    }
+    return isPaystackSubaccountCode(subaccountCode) ? null : String(store?.name || "This shop");
+  }));
+  return readiness.filter((name): name is string => Boolean(name));
 }
 
 function notReadyMessage(names: string[]): string {
   const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
-  return `${list} can't take payments yet because the seller hasn't finished setting up how they get paid. Remove ${names.length === 1 ? "its" : "their"} items to continue, or try again later.`;
+  return `${list} can't take payments yet because their Paystack Mobile Money payout account isn't ready. Please try again later or remove their items to continue.`;
+}
+
+async function shopsNotListedForMarketplace(sellerIds: string[]): Promise<string[]> {
+  const hidden: string[] = [];
+  for (const sellerId of Array.from(new Set(sellerIds.filter(Boolean)))) {
+    const store: any = await storage.getStoreByPrimarySeller(sellerId).catch(() => null);
+    if (store?.isListed === false) hidden.push(String(store.name || "This shop"));
+  }
+  return hidden;
+}
+
+function notListedMessage(names: string[]): string {
+  const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+  return `${list} isn't available in the marketplace yet. Please remove their items or try again later.`;
 }
 
 /** Asks Paystack whether a secret key is valid. accepted=null means Paystack couldn't be reached. */
@@ -3381,7 +3406,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
         // allowPendingPromotion=true bypasses the role gate — the user is still
         // "buyer" at this point and will be promoted to "seller" just below.
         try {
-          await storage.ensureStoreForSeller(user.id, { requireApproval: false, allowPendingPromotion: true });
+          const store = await storage.ensureStoreForSeller(user.id, { requireApproval: false, allowPendingPromotion: true });
+          await storage.updateStore(store.id, { isListed: false });
         } catch (storeError: any) {
           console.error(`[Approval] CRITICAL: Failed to ensure store for seller ${user.id}:`, storeError.message);
           // Store creation failed - DO NOT approve user, return error so admin can retry
@@ -6739,7 +6765,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }),
     );
     const activeStoreIds = new Set(
-      (activeStores || []).map((store: any) => String(store.id)).filter(Boolean),
+      (activeStores || [])
+        .filter((store: any) => store.isListed !== false)
+        .map((store: any) => String(store.id))
+        .filter(Boolean),
     );
     const activeApprovedSellerIds = new Set(
       (allSellers || [])
@@ -7589,6 +7618,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const product = await storage.getProduct(productId);
       if (!product) return res.status(404).json({ error: "Product not found" });
       if (!product.isActive) return res.status(400).json({ error: "This product is no longer available" });
+      {
+        const hiddenShops = await shopsNotListedForMarketplace([product.sellerId]);
+        if (hiddenShops.length > 0) {
+          const userMessage = notListedMessage(hiddenShops);
+          return res.status(409).json({ error: "Store is not listed", userMessage, blockedShops: hiddenShops });
+        }
+      }
       {
         const blockedShops = await shopsNotReadyForPayment([product.sellerId]);
         if (blockedShops.length > 0) {
@@ -12533,7 +12569,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
       
       // Detect multi-vendor cart
       {
-        const blockedShops = await shopsNotReadyForPayment(Array.from(productsBySeller.keys()));
+        const sellerIds = Array.from(productsBySeller.keys());
+        const hiddenShops = await shopsNotListedForMarketplace(sellerIds);
+        if (hiddenShops.length > 0) {
+          const userMessage = notListedMessage(hiddenShops);
+          return res.status(409).json({ error: "Store is not listed", userMessage, blockedShops: hiddenShops });
+        }
+        const blockedShops = await shopsNotReadyForPayment(sellerIds);
         if (blockedShops.length > 0) {
           return res.status(400).json({ error: "Shop payout not set up", userMessage: notReadyMessage(blockedShops), blockedShops });
         }
@@ -19319,6 +19361,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // before charging — never trust client prices.
       const cartMode = (cartLink as any).mode === "browse" ? "browse" : "prefilled";
       {
+        const hiddenShops = await shopsNotListedForMarketplace([cartLink.sellerId]);
+        if (hiddenShops.length > 0) {
+          const userMessage = notListedMessage(hiddenShops);
+          return res.status(409).json({ error: "Store is not listed", userMessage, blockedShops: hiddenShops });
+        }
         const blockedShops = await shopsNotReadyForPayment([cartLink.sellerId]);
         if (blockedShops.length > 0) {
           return res.status(400).json({ error: notReadyMessage(blockedShops), userMessage: notReadyMessage(blockedShops) });
@@ -21764,33 +21811,34 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return Math.round(sellerShare * 100);
       };
 
-      // Paystack split (owner decision, 29 Nov 2026): one payment, each shop's share
-      // goes to that seller's Mobile Money subaccount, KiyuMart keeps the rest
-      // (commission + the buyer's Paystack charge + any KiyuMart delivery fee) and
-      // pays Paystack's fee, which the buyer's charge covers. Buyers are never
-      // blocked by a seller's payout setup: an unsplit share stays with KiyuMart
-      // and is paid out by the payout worker as before.
+      // Paystack splits each seller's share directly to their Mobile Money subaccount.
+      // Reject initialization below if any positive seller share cannot be split.
       {
         const { buildSellerSplitPlan } = await import("./sellerSplit");
         const { ensureStoreSubaccountForCheckout } = await import("./sellerSubaccount");
         const commissionRate = parseFloat(settings.defaultCommissionRate?.toString() || "3");
         const storesById: Record<string, any> = {};
-        for (const order of orders) {
-          if (!order.storeId || storesById[order.storeId]) continue;
+        const storeIds = Array.from(new Set(orders.map((order) => order.storeId).filter(Boolean))) as string[];
+        await Promise.all(storeIds.map(async (storeId) => {
           try {
-            const store = await storage.getStore(order.storeId);
-            if (store) {
-              // Never let a slow Paystack subaccount call hold up the buyer.
+            const store = await storage.getStore(storeId);
+            if (!store) return;
+            let setupTimer: NodeJS.Timeout | undefined;
+            try {
               await Promise.race([
                 ensureStoreSubaccountForCheckout(store, settings),
-                new Promise((resolve) => setTimeout(resolve, 5000)),
+                new Promise((resolve) => {
+                  setupTimer = setTimeout(resolve, 8000);
+                }),
               ]);
-              storesById[order.storeId] = store;
+            } finally {
+              if (setupTimer) clearTimeout(setupTimer);
             }
+            storesById[storeId] = store;
           } catch (storeError) {
             console.error("[payments/initialize] Could not load store for split:", storeError);
           }
-        }
+        }));
         for (const order of orders) {
           if (order.commissionRate != null) continue;
           const store = order.storeId ? storesById[order.storeId] : undefined;
@@ -21805,6 +21853,22 @@ export async function registerRoutes(app: Express): Promise<Server> {
           totalKobo: paymentPayload.amount,
           currency: orders[0].currency || "GHS",
         });
+        const unpaidSellerOrderIds = plan.unsplitOrderIds.filter(
+          (orderId) => (plan.sellerShareKobo[orderId] || 0) > 0,
+        );
+        if (unpaidSellerOrderIds.length > 0) {
+          clearTimeout(timeout);
+          const blockedShops = Array.from(new Set(unpaidSellerOrderIds.map((orderId) => {
+            const order = orders.find((candidate: any) => String(candidate.id) === String(orderId));
+            const store = order?.storeId ? storesById[order.storeId] : undefined;
+            return String(store?.name || "A shop");
+          })));
+          return res.status(409).json({
+            error: "Seller payout account is not ready",
+            userMessage: notReadyMessage(blockedShops),
+            blockedShops,
+          });
+        }
         // transaction_charge only applies to single-subaccount splits; never send it.
         delete paymentPayload.transaction_charge;
         paymentPayload.metadata.commissionRate = commissionRate;
@@ -27461,6 +27525,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const storeData = {
         ...req.body,
         primarySellerId: req.user!.role === "seller" ? req.user!.id : req.body.primarySellerId,
+        isListed: false,
       };
       const store = await storage.createStore(storeData);
       res.json(store);
@@ -27468,6 +27533,21 @@ export async function registerRoutes(app: Express): Promise<Server> {
       sendApiError(res, error);
     }
   });
+
+  app.get(
+    "/api/admin/stores",
+    requireAuth,
+    requireRole("admin", "super_admin"),
+    async (req: AuthRequest, res) => {
+      try {
+        const stores = await storage.getStores();
+        const viewer = await resolveAdminStoreViewer(req.user);
+        res.json(stores.map((store: any) => toAdminStoreView(store, viewer)));
+      } catch (error: any) {
+        sendApiError(res, error);
+      }
+    },
+  );
 
   app.get("/api/stores", async (req, res) => {
     try {
@@ -27477,7 +27557,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         isApproved: isApproved === "true" ? true : isApproved === "false" ? false : undefined,
       });
       // KM-006: public endpoint — allowlisted fields only.
-      res.json(toPublicStores(stores));
+      res.json(toPublicStores(stores.filter((store: any) => store.isListed !== false)));
     } catch (error: any) {
       sendApiError(res, error);
     }
@@ -27500,7 +27580,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const userCity = (city || "").trim().toLowerCase();
       const userRegion = (region || "").trim().toLowerCase();
 
-      const allStores = await storage.getStores({ isActive: true, isApproved: true });
+      const allStores = (await storage.getStores({ isActive: true, isApproved: true }))
+        .filter((store: any) => store.isListed !== false);
       const wanted = ids && ids !== "all"
         ? new Set(ids.split(",").map((s) => s.trim()).filter(Boolean))
         : null;
@@ -27686,6 +27767,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (!store || store.deletedAt) {
         return res.status(404).json({ error: "Store not found" });
       }
+      if (Object.prototype.hasOwnProperty.call(req.body || {}, "isListed")) {
+        return res.status(400).json({ error: "Use the marketplace listing action to change store visibility." });
+      }
       const patchAccessError = getStorePatchAccessError(req.user!.role, req.body);
       if (patchAccessError) {
         return res.status(patchAccessError.status).json({ error: patchAccessError.message });
@@ -27749,6 +27833,43 @@ export async function registerRoutes(app: Express): Promise<Server> {
       sendApiError(res, error);
     }
   });
+
+  app.patch(
+    "/api/admin/stores/:id/listing",
+    requireAuth,
+    requireRole("admin", "super_admin"),
+    requirePermission("manage_stores"),
+    async (req: AuthRequest, res) => {
+      try {
+        if (typeof req.body?.isListed !== "boolean") {
+          return res.status(400).json({ error: "isListed must be a boolean value." });
+        }
+        const store = await storage.getStore(req.params.id);
+        if (!store || store.deletedAt) {
+          return res.status(404).json({ error: "Store not found." });
+        }
+        if (req.body.isListed) {
+          if (store.isActive === false || store.isApproved === false) {
+            return res.status(409).json({ error: "Only active, approved stores can be listed." });
+          }
+          const products = await storage.getProducts({ storeId: store.id, isActive: true });
+          const hasActiveProducts = products.some((product: any) => !product?.dynamicFields?.archived);
+          if (!hasActiveProducts) {
+            return res.status(400).json({
+              error: "Add at least one active product before listing this store.",
+              userMessage: "This store needs at least one active product before it can appear in the marketplace.",
+            });
+          }
+        }
+        const updated = await storage.updateStore(store.id, { isListed: req.body.isListed });
+        if (!updated) return res.status(404).json({ error: "Store not found." });
+        clearProductListCache();
+        res.json(toAdminStoreView(updated, await resolveAdminStoreViewer(req.user)));
+      } catch (error: any) {
+        sendApiError(res, error);
+      }
+    },
+  );
 
   app.delete(
     "/api/stores/:id",

@@ -137,7 +137,7 @@ export default function AdminHeroBanners() {
 
   // Fetch stores for product selector
   const { data: stores = [] } = useQuery<StoreInfo[]>({
-    queryKey: ["/api/stores"],
+    queryKey: ["/api/admin/stores"],
     enabled: isAuthenticated && (user?.role === "admin" || user?.role === "super_admin"),
   });
 

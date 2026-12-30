@@ -371,6 +371,7 @@ export default function AdminApplications() {
       toast({ title: "Success", description: "Application approved successfully" });
       await queryClient.invalidateQueries({ queryKey: ["/api/users"] });
       await queryClient.invalidateQueries({ queryKey: ["/api/stores"] });
+      await queryClient.invalidateQueries({ queryKey: ["/api/admin/stores"] });
       await queryClient.invalidateQueries({ queryKey: ["/api/stores/my-store"] });
       setViewDetailsOpen(false);
     },

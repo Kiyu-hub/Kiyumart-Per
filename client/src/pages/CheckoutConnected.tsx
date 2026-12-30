@@ -201,9 +201,11 @@ export default function CheckoutConnected() {
   const [isPaymentReviewOpen, setIsPaymentReviewOpen] = useState(false);
   const [isPreparingCheckout, setIsPreparingCheckout] = useState(false);
   const [isLaunchingInlinePayment, setIsLaunchingInlinePayment] = useState(false);
+  const [checkoutError, setCheckoutError] = useState("");
   // Phone: a payment that wasn't completed shows a simple sheet instead of a toast.
   const [mobilePaymentNotCompleted, setMobilePaymentNotCompleted] = useState(false);
   const [mobilePaymentFailureReason, setMobilePaymentFailureReason] = useState("");
+  const [mobilePaymentFailureMessage, setMobilePaymentFailureMessage] = useState("");
   // True once Paystack's own window is opening; our loading screen steps aside.
   const [paystackWindowStarted, setPaystackWindowStarted] = useState(false);
   // Phone: paying on KiyuMart's own screens (approved proposal 2, 5 Dec 2026).
@@ -678,6 +680,7 @@ export default function CheckoutConnected() {
   const finishPaidCheckout = (resolvedOrderId: string, reference?: string) => {
     // Clear the pending order ref on success
     pendingOrderRef.current = null;
+    setCheckoutError("");
     setIsPreparingCheckout(false);
     clearPersistedCheckoutCoupon(user?.id);
     if (checkoutDraftStorageKey && typeof window !== "undefined") {
@@ -820,7 +823,9 @@ export default function CheckoutConnected() {
           ? "Payment was cancelled. Your order is still pending — tap Pay Again to retry."
           : isPaystackLoadIssue
             ? "Secure payment is taking longer than expected to open. Please try again in a moment."
-            : normalizedMessage || "Failed to initialize payment. Please try again.";
+            : insufficientFunds
+              ? getPaymentFailureMessage(failureReason)
+              : String(error?.userMessage || normalizedMessage || "Failed to initialize payment. Please try again.");
       if (isMobile && paymentChoiceRef.current?.method === "momo" && !rawMessage.startsWith("401:")) {
         // Stay on the number screen with a plain message.
         if (orderReleased) pendingOrderRef.current = null;
@@ -833,14 +838,11 @@ export default function CheckoutConnected() {
         setMobilePayStep("number");
       } else if (isMobile && !rawMessage.startsWith("401:")) {
         setMobilePaymentFailureReason(normalizedMessage);
+        setMobilePaymentFailureMessage(friendlyMessage);
         setMobilePaymentNotCompleted(true);
       } else {
+        setCheckoutError(friendlyMessage);
         setIsPaymentReviewOpen(true);
-        toast({
-          title: wasCancelled ? "Payment Cancelled" : insufficientFunds ? "Insufficient funds" : "Payment Initialization Failed",
-          description: insufficientFunds ? getPaymentFailureMessage(failureReason) : friendlyMessage,
-          variant: wasCancelled ? "default" : "destructive",
-        });
       }
     } finally {
       setIsPreparingCheckout(false);
@@ -866,11 +868,17 @@ export default function CheckoutConnected() {
       const friendlyMessage = rawMessage.startsWith("401:")
         ? "Your session expired. Please log in again before placing the order."
         : rawMessage.replace(/^\d+:\s*/, "") || "Failed to create order";
-      toast({
-        title: "Order Failed",
-        description: friendlyMessage,
-        variant: "destructive",
-      });
+      if (isMobile && paymentChoiceRef.current?.method === "momo") {
+        setMomoError(friendlyMessage);
+        setMobilePayStep("number");
+      } else if (isMobile) {
+        setMobilePaymentFailureReason(rawMessage);
+        setMobilePaymentFailureMessage(friendlyMessage);
+        setMobilePaymentNotCompleted(true);
+      } else {
+        setCheckoutError(friendlyMessage);
+        setIsPaymentReviewOpen(true);
+      }
       setIsPreparingCheckout(false);
       checkoutSubmissionLockedRef.current = false;
     },
@@ -1249,6 +1257,7 @@ export default function CheckoutConnected() {
     if (checkoutSubmissionLockedRef.current || isInlinePaymentBusy) {
       return;
     }
+    setCheckoutError("");
     checkoutSubmissionLockedRef.current = true;
     setIsPreparingCheckout(true);
     let isValid: boolean | undefined;
@@ -1442,6 +1451,7 @@ export default function CheckoutConnected() {
       if (!ok) return;
       setMobilePaymentNotCompleted(false);
       setMobilePaymentFailureReason("");
+      setMobilePaymentFailureMessage("");
       setMobilePayStep("choose");
     };
     return (
@@ -1456,9 +1466,9 @@ export default function CheckoutConnected() {
           state="failed"
           isDark={isDarkMobile}
           amountLabel={payAmountLabel}
-          failureMessage={getPaymentFailureMessage(mobilePaymentFailureReason)}
-          onRetry={() => { setMobilePaymentNotCompleted(false); setMobilePaymentFailureReason(""); setMobilePayStep("choose"); }}
-          onClose={() => setMobilePaymentNotCompleted(false)}
+          failureMessage={mobilePaymentFailureMessage || getPaymentFailureMessage(mobilePaymentFailureReason)}
+          onRetry={() => { setMobilePaymentNotCompleted(false); setMobilePaymentFailureReason(""); setMobilePaymentFailureMessage(""); setMobilePayStep("choose"); }}
+          onClose={() => { setMobilePaymentNotCompleted(false); setMobilePaymentFailureMessage(""); }}
         />
       )}
       {!mobilePaymentState && mobilePayStep === "choose" && (
@@ -2209,6 +2219,17 @@ export default function CheckoutConnected() {
           </div>
 
           <div className="flex-1 space-y-5 overflow-y-auto px-6 py-5">
+            {checkoutError && (
+              <div
+                role="alert"
+                aria-live="assertive"
+                className="rounded-2xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+                data-testid="checkout-payment-error"
+              >
+                <p className="font-semibold">We couldn't start your payment</p>
+                <p className="mt-1 leading-5">{checkoutError}</p>
+              </div>
+            )}
             <div className="rounded-2xl border border-border/70 bg-card/70 p-4">
               <div className="flex items-start justify-between gap-4">
                 <div>

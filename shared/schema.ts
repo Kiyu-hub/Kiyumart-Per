@@ -394,6 +394,7 @@ export const stores = pgTable("stores", {
   storeTypeMetadata: jsonb("store_type_metadata").$type<Record<string, any>>(),
   isActive: boolean("is_active").default(true),
   isApproved: boolean("is_approved").default(true),
+  isListed: boolean("is_listed").notNull().default(false),
   
   // Paystack Payment Integration Fields
   paystackSubaccountId: text("paystack_subaccount_id"), // Paystack subaccount code (e.g., ACCT_xxxxxxxx)

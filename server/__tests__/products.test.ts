@@ -126,6 +126,7 @@ async function run() {
     name: `Featured Store ${index + 1}`,
     isActive: true,
     isApproved: true,
+    isListed: index !== 6,
   }));
   const multiShopProducts = multiShopStores.flatMap((store, index) => {
     const base = {
@@ -168,11 +169,15 @@ async function run() {
 
   const featuredResp = await fetch(`http://localhost:${port}/api/homepage/featured-products`);
   const featuredJson = await featuredResp.json();
-  if (featuredJson.length !== multiShopStores.length) {
-    throw new Error(`Homepage featured feed should return one item from each shop; got ${featuredJson.length}`);
+  const listedStores = multiShopStores.filter((store) => store.isListed);
+  if (featuredJson.length !== listedStores.length) {
+    throw new Error(`Homepage featured feed should return one item from each listed shop; got ${featuredJson.length}`);
   }
-  if (new Set(featuredJson.map((item: any) => item.storeId)).size !== multiShopStores.length) {
-    throw new Error('Homepage featured feed returned multiple products from a shop or omitted a shop');
+  if (new Set(featuredJson.map((item: any) => item.storeId)).size !== listedStores.length) {
+    throw new Error('Homepage featured feed returned multiple products from a shop or included an unlisted shop');
+  }
+  if (featuredJson.some((item: any) => item.storeId === 'featured-store-7')) {
+    throw new Error('Homepage featured feed included a store hidden by an admin');
   }
   if (!featuredJson.some((item: any) => item.id === 'admin-featured')) {
     throw new Error('Homepage featured feed did not prioritize an admin-selected product');

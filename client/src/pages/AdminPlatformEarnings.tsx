@@ -218,9 +218,9 @@ export default function AdminPlatformEarnings() {
   });
 
   const { data: stores = [] } = useQuery<StoreOption[]>({
-    queryKey: ["/api/stores", "platform-earnings"],
+    queryKey: ["/api/admin/stores", "platform-earnings"],
     queryFn: async () => {
-      const response = await fetch("/api/stores", { credentials: "include" });
+      const response = await fetch("/api/admin/stores", { credentials: "include" });
       if (!response.ok) return [];
       const payload = await response.json();
       return Array.isArray(payload) ? payload : [];
@@ -241,6 +241,7 @@ export default function AdminPlatformEarnings() {
             return [
               "/api/analytics",
               "/api/stores",
+              "/api/admin/stores",
               "/api/admin/finance-summary",
               "/api/admin/platform-earnings",
               "/api/admin/transactions",

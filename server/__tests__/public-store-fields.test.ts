@@ -41,6 +41,7 @@ const PUBLIC_EXPECTED = [
   "location",
   "isActive",
   "isApproved",
+  "isListed",
   "verificationStatus",
 ];
 
@@ -67,6 +68,7 @@ function fakeStore(id: string, sellerId: string, extra: Record<string, any> = {}
     minOrderAmount: "0",
     isActive: true,
     isApproved: true,
+    isListed: true,
     verificationStatus: "approved",
     createdAt: new Date("2026-01-01T00:00:00Z"),
     updatedAt: new Date("2026-01-01T00:00:00Z"),
@@ -125,8 +127,9 @@ async function run() {
   // ── Route-level: stub storage with fake records ─────────────────────────
   const stores = [
     fakeStore("store1", "seller1", { sellerName: "Seller One", averageRating: "4.50", totalOrders: 3, productCount: 7 }),
-    fakeStore("store2", "seller2", { isApproved: false, sellerName: "Seller Two", averageRating: "0", totalOrders: 0, productCount: 0 }),
+    fakeStore("store2", "seller2", { isListed: false, sellerName: "Seller Two", averageRating: "0", totalOrders: 0, productCount: 0 }),
   ];
+  let activeProductsForStore2: any[] = [];
   const usersById: Record<string, any> = {
     seller1: { id: "seller1", email: "seller1@example.invalid", role: "seller", isApproved: true, isActive: true, emailVerified: true, profileImage: "https://example.invalid/p1.png" },
     seller2: { id: "seller2", email: "seller2@example.invalid", role: "seller", isApproved: true, isActive: true, emailVerified: true, profileImage: null },
@@ -140,6 +143,13 @@ async function run() {
       (filters?.isActive === undefined || st.isActive === filters.isActive) &&
       (filters?.isApproved === undefined || st.isApproved === filters.isApproved),
     );
+  s.getProducts = async ({ storeId }: { storeId?: string }) => storeId === "store2" ? activeProductsForStore2 : [];
+  s.updateStore = async (id: string, patch: Record<string, unknown>) => {
+    const store = stores.find((item) => item.id === id);
+    if (!store) return undefined;
+    Object.assign(store, patch);
+    return store;
+  };
   s.getStore = async (id: string) => stores.find((st) => st.id === id);
   s.getStoreByPrimarySeller = async (sellerId: string) => stores.find((st) => st.primarySellerId === sellerId);
   s.getUser = async (id: string) => usersById[id];
@@ -167,13 +177,35 @@ async function run() {
     console.log("GET /api/stores (public list)");
     let r = await fetch(`${base}/api/stores`);
     let body: any = await r.json();
-    check(r.status === 200 && Array.isArray(body) && body.length === 2, "returns 200 with both fake stores (visibility unchanged)");
+    check(r.status === 200 && Array.isArray(body) && body.length === 1, "public list omits an admin-hidden store");
     body.forEach((st: any, i: number) => assertPublicShape(`list[${i}]`, st));
     check(body[0].sellerName === "Seller One" && body[0].productCount === 7 && body[0].averageRating === "4.50", "list keeps derived public fields");
 
     r = await fetch(`${base}/api/stores?isActive=true&isApproved=true`);
     body = await r.json();
     check(r.status === 200 && body.length === 1 && body[0].id === "store1", "list filters still work");
+
+    console.log("GET /api/admin/stores (protected listing management)");
+    r = await fetch(`${base}/api/admin/stores`, { headers: auth("super1") });
+    body = await r.json();
+    check(r.status === 200 && body.length === 2 && body.some((store: any) => store.id === "store2" && store.isListed === false), "admin can see hidden stores");
+    r = await fetch(`${base}/api/admin/stores/store2/listing`, {
+      method: "PATCH",
+      headers: { ...auth("super1"), "Content-Type": "application/json" },
+      body: JSON.stringify({ isListed: true }),
+    });
+    check(r.status === 400 && stores[1].isListed === false, "an empty store cannot be listed");
+    activeProductsForStore2 = [{ id: "product2", dynamicFields: {} }];
+    r = await fetch(`${base}/api/admin/stores/store2/listing`, {
+      method: "PATCH",
+      headers: { ...auth("super1"), "Content-Type": "application/json" },
+      body: JSON.stringify({ isListed: true }),
+    });
+    body = await r.json();
+    check(r.status === 200 && body.isListed === true, "admin can list a store with active products");
+    r = await fetch(`${base}/api/stores`);
+    body = await r.json();
+    check(body.length === 2 && body.some((store: any) => store.id === "store2"), "listing makes the store visible publicly");
 
     console.log("GET /api/stores/:id (public detail)");
     r = await fetch(`${base}/api/stores/store1`);

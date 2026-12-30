@@ -549,6 +549,7 @@ export function EditSellerDialog({ sellerData, labelled }: { sellerData: SellerD
       queryClient.invalidateQueries({ queryKey: ["/api/users"] });
       queryClient.invalidateQueries({ queryKey: ["/api/admin/seller-stats"] });
       queryClient.invalidateQueries({ queryKey: ["/api/stores"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/stores"] });
       queryClient.invalidateQueries({ queryKey: ["/api/stores/by-seller", sellerData.id] });
       queryClient.invalidateQueries({ queryKey: ["/api/seller-profile", sellerData.id] });
       queryClient.invalidateQueries({ predicate: (q) => String(q.queryKey?.[0] ?? "").startsWith(`/api/admin/sellers/${sellerData.id}/`) });
@@ -1317,6 +1318,7 @@ function ApproveRejectDialog({ sellerData }: { sellerData: SellerData }) {
       await queryClient.invalidateQueries({ queryKey: ["/api/admin/seller-stats"] });
       await queryClient.refetchQueries({ queryKey: ["/api/users"] });
       await queryClient.invalidateQueries({ queryKey: ["/api/stores"] });
+      await queryClient.invalidateQueries({ queryKey: ["/api/admin/stores"] });
       await queryClient.invalidateQueries({ queryKey: ["/api/stores/my-store"] });
       setOpen(false);
       setAction(null);

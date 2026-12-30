@@ -279,8 +279,8 @@ export default function AdminProducts() {
   });
 
   const { data: stores = [] } = useQuery<StoreRecord[]>({
-    queryKey: ["/api/stores", "admin-products"],
-    queryFn: () => fetchApiJson<StoreRecord[]>("/api/stores"),
+    queryKey: ["/api/admin/stores", "admin-products"],
+    queryFn: () => fetchApiJson<StoreRecord[]>("/api/admin/stores"),
     enabled: isAuthenticated && (user?.role === "admin" || user?.role === "super_admin"),
     refetchOnMount: "always",
   });

@@ -5750,6 +5750,7 @@ export class DbStorage implements IStorage {
       commissionEnabled: stores.commissionEnabled,
       isActive: stores.isActive,
       isApproved: stores.isApproved,
+      isListed: stores.isListed,
       deletedAt: stores.deletedAt,
       createdAt: stores.createdAt,
       productCount: sql<number>`(SELECT COUNT(*)::integer FROM products p WHERE p.store_id = ${stores.id})`,
@@ -5817,7 +5818,8 @@ export class DbStorage implements IStorage {
       latitude: (seller as any).storeLatitude || null,
       longitude: (seller as any).storeLongitude || null,
       isActive: true,
-      isApproved: true
+      isApproved: true,
+      isListed: false,
     };
 
     console.log(`[ensureStoreForSeller] Creating new store for seller ${sellerId}:`, {
@@ -5876,6 +5878,7 @@ export class DbStorage implements IStorage {
         storeTypeMetadata: stores.storeTypeMetadata,
         isActive: stores.isActive,
         isApproved: stores.isApproved,
+        isListed: stores.isListed,
         paystackSubaccountId: stores.paystackSubaccountId,
         payoutType: stores.payoutType,
         payoutDetails: stores.payoutDetails,

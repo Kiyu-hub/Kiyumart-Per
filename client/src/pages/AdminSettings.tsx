@@ -1294,9 +1294,9 @@ export default function AdminSettings() {
   }, {} as Record<string, FooterPage[]>);
 
   const { data: stores = [] } = useQuery<Array<{id: string; name: string; isActive: boolean}>>({
-    queryKey: ["/api/stores"],
+    queryKey: ["/api/admin/stores"],
     queryFn: async () => {
-      const res = await fetch("/api/stores");
+      const res = await fetch("/api/admin/stores");
       return res.json();
     },
   });

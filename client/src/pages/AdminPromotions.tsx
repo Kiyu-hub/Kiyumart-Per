@@ -133,9 +133,9 @@ export default function AdminPromotions() {
   }, [authLoading, isAuthenticated, navigate, user]);
 
   const { data: stores = [] } = useQuery<any[]>({
-    queryKey: ["/api/stores"],
+    queryKey: ["/api/admin/stores"],
     queryFn: async () => {
-      const res = await fetch("/api/stores");
+      const res = await fetch("/api/admin/stores");
       return res.json();
     },
   });

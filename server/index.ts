@@ -527,6 +527,17 @@ app.use(cookieParser());
     await db.execute(sql`ALTER TABLE platform_settings ADD COLUMN IF NOT EXISTS allow_rider_registration boolean DEFAULT false`);
     await db.execute(sql`ALTER TABLE platform_settings ADD COLUMN IF NOT EXISTS show_homepage_featured_section boolean DEFAULT true`);
     await db.execute(sql`ALTER TABLE platform_settings ADD COLUMN IF NOT EXISTS show_homepage_new_arrival_section boolean DEFAULT true`);
+    await db.execute(sql`ALTER TABLE stores ADD COLUMN IF NOT EXISTS is_listed boolean`);
+    await db.execute(sql`
+      UPDATE stores AS s
+      SET is_listed = EXISTS (
+        SELECT 1 FROM products AS p
+        WHERE p.store_id = s.id AND p.is_active = true
+      )
+      WHERE is_listed IS NULL
+    `);
+    await db.execute(sql`ALTER TABLE stores ALTER COLUMN is_listed SET DEFAULT false`);
+    await db.execute(sql`ALTER TABLE stores ALTER COLUMN is_listed SET NOT NULL`);
     await db.execute(sql`ALTER TABLE platform_settings ALTER COLUMN ads_enabled SET DEFAULT false`);
     await db.execute(sql`ALTER TABLE platform_settings ALTER COLUMN hero_banner_enabled SET DEFAULT false`);
     await db.execute(sql`ALTER TABLE platform_settings ALTER COLUMN sidebar_ad_enabled SET DEFAULT false`);

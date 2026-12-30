@@ -37,6 +37,7 @@ export const PUBLIC_STORE_FIELDS = [
   "minOrderAmount",
   "isActive",
   "isApproved",
+  "isListed",
   "verificationStatus",
   "createdAt",
   "updatedAt",

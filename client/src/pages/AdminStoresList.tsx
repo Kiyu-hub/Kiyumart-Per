@@ -33,6 +33,8 @@ interface StoreType {
   primarySellerId: string | null;
   isActive: boolean;
   isApproved: boolean;
+  isListed: boolean;
+  productCount?: number;
   deletedAt?: string | null;
   commissionEnabled?: boolean;
   createdAt: string;
@@ -77,6 +79,7 @@ const storeSchema = z.object({
   }),
   primarySellerId: z.string().min(1, "Please select a seller"),
 });
+
 type StoreFormData = z.infer<typeof storeSchema>;
 
 function CreateStoreDialog({ sellers }: { sellers: Seller[] }) {
@@ -114,6 +117,7 @@ function CreateStoreDialog({ sellers }: { sellers: Seller[] }) {
         title: "Success",
         description: "Store created successfully",
       });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/stores"] });
       queryClient.invalidateQueries({ queryKey: ["/api/stores"] });
       form.reset();
       setOpen(false);
@@ -317,6 +321,7 @@ function VerificationReviewDialog({ store, onClose }: { store: StoreType; onClos
     mutationFn: () => apiRequest("POST", `/api/admin/stores/${store.id}/approve-verification`),
     onSuccess: () => {
       toast({ title: "Store verified!", description: `${store.name} is now verified.` });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/stores"] });
       queryClient.invalidateQueries({ queryKey: ["/api/stores"] });
       onClose();
     },
@@ -327,6 +332,7 @@ function VerificationReviewDialog({ store, onClose }: { store: StoreType; onClos
     mutationFn: () => apiRequest("POST", `/api/admin/stores/${store.id}/reject-verification`, { reason: rejectReason }),
     onSuccess: () => {
       toast({ title: "Application rejected", description: "The seller has been notified." });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/stores"] });
       queryClient.invalidateQueries({ queryKey: ["/api/stores"] });
       onClose();
     },
@@ -450,7 +456,7 @@ export default function AdminStoresList() {
   }, [isAuthenticated, authLoading, user, navigate]);
 
   const { data: stores = [], isLoading: storesLoading } = useQuery<StoreType[]>({
-    queryKey: ["/api/stores"],
+    queryKey: ["/api/admin/stores"],
     enabled: isAuthenticated && (user?.role === "admin" || user?.role === "super_admin"),
   });
 
@@ -466,12 +472,38 @@ export default function AdminStoresList() {
     },
     onSuccess: () => {
       toast({ title: "Store removed", description: "Its storefront is hidden. Order and financial history remains available for audit." });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/stores"] });
       queryClient.invalidateQueries({ queryKey: ["/api/stores"] });
     },
     onError: (error: any) => {
       toast({
         title: "Error",
         description: error.message || "Failed to delete store",
+        variant: "destructive",
+      });
+    },
+  });
+
+  const listingMutation = useMutation({
+    mutationFn: async ({ store, isListed }: { store: StoreType; isListed: boolean }) => {
+      const response = await apiRequest("PATCH", `/api/admin/stores/${store.id}/listing`, { isListed });
+      return await response.json() as StoreType;
+    },
+    onSuccess: (updatedStore) => {
+      toast({
+        title: updatedStore.isListed ? "Store listed" : "Store hidden",
+        description: updatedStore.isListed
+          ? "The store is now visible in the marketplace."
+          : "The store is no longer visible in the marketplace.",
+      });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/stores"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/stores"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/products"] });
+    },
+    onError: (error: any) => {
+      toast({
+        title: "Couldn't update marketplace visibility",
+        description: error.userMessage || error.message || "Please try again.",
         variant: "destructive",
       });
     },
@@ -531,6 +563,20 @@ export default function AdminStoresList() {
                   right={
                     <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 6 }}>
                       {v ? <StatusBadge tone={v.tone}>{v.t}</StatusBadge> : null}
+                      {!st.deletedAt && (
+                        <button
+                          type="button"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            listingMutation.mutate({ store: st, isListed: !st.isListed });
+                          }}
+                          disabled={listingMutation.isPending}
+                          style={{ color: st.isListed ? "#b91c1c" : "#00796B", fontSize: 12, fontWeight: 600, opacity: listingMutation.isPending ? 0.5 : 1 }}
+                          data-testid={`button-store-listing-${st.id}`}
+                        >
+                          {st.isListed ? "Hide from marketplace" : "List in marketplace"}
+                        </button>
+                      )}
                       {user?.role === "super_admin" && myAdminPermissions?.canDeleteStoreData && (
                         <button
                           type="button"
@@ -691,6 +737,17 @@ export default function AdminStoresList() {
                               className="gap-1 border-amber-400 text-amber-700 hover:bg-amber-50 dark:text-amber-300 dark:hover:bg-amber-900/20"
                             >
                               <ShieldAlert className="h-3.5 w-3.5" /> Review
+                            </Button>
+                          )}
+                          {!store.deletedAt && (
+                            <Button
+                              variant={store.isListed ? "outline" : "default"}
+                              size="sm"
+                              onClick={() => listingMutation.mutate({ store, isListed: !store.isListed })}
+                              disabled={listingMutation.isPending}
+                              data-testid={`button-store-listing-${store.id}`}
+                            >
+                              {store.isListed ? "Hide" : "List"}
                             </Button>
                           )}
                           <Button
