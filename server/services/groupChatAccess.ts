@@ -1,6 +1,6 @@
 export const GROUP_ACCESS: Record<string, readonly string[]> = {
   staff: ["super_admin", "admin", "agent", "pickup_agent"],
-  sellers: ["super_admin", "admin", "seller"],
+  sellers: ["super_admin", "admin", "agent", "pickup_agent", "seller"],
   riders: ["super_admin", "rider"],
 };
 

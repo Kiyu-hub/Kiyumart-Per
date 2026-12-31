@@ -41,7 +41,7 @@ const GROUP_LABELS: Record<string, string> = {
 
 const ALLOWED_ROLES: Record<string, string[]> = {
   staff:   ["super_admin", "admin", "agent", "pickup_agent"],
-  sellers: ["super_admin", "admin", "seller"],
+  sellers: ["super_admin", "admin", "agent", "pickup_agent", "seller"],
   riders:  ["super_admin", "rider"],
 };
 
@@ -207,7 +207,7 @@ export default function GroupChatPage({ group }: GroupChatPageProps) {
             <Ico d={MI.send} size={20} color="#fff" />
           </button>
         </div>
-        {["admin", "super_admin"].includes(role)
+        {["admin", "super_admin", "agent", "pickup_agent"].includes(role)
           ? <MobileAdminDrawer open={phoneMenuOpen} onClose={() => setPhoneMenuOpen(false)} role={role} />
           : <MobileSellerDrawer open={phoneMenuOpen} onClose={() => setPhoneMenuOpen(false)} />}
       </div>

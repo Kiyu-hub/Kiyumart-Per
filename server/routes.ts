@@ -1779,8 +1779,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const groupChatRooms: Record<string, string[]> = {
         super_admin:   ["group_chat_staff", "group_chat_sellers", "group_chat_riders"],
         admin:         ["group_chat_staff", "group_chat_sellers"],
-        agent:         ["group_chat_staff"],
-        pickup_agent:  ["group_chat_staff"],
+        agent:         ["group_chat_staff", "group_chat_sellers"],
+        pickup_agent:  ["group_chat_staff", "group_chat_sellers"],
         seller:        ["group_chat_sellers"],
         rider:         ["group_chat_riders"],
       };
@@ -29486,15 +29486,50 @@ export async function registerRoutes(app: Express): Promise<Server> {
             result.problems.push("Paystack subaccount verification is incomplete because the account directory exceeds the health-check page limit.");
           }
           const accountsByCode = new Map(
-            accounts.map((account: any) => [String(account?.subaccount_code || ""), account]),
+            accounts.map((account: any) => [normalizePaystackSubaccountCode(account?.subaccount_code), account]),
           );
           const stores = await storage.getStores({});
-          const momo = stores.filter((store: any) => store.payoutType === "mobile_money");
-          const configured = momo.filter((store: any) => /^ACCT_[A-Za-z0-9]+$/.test(String(store.paystackSubaccountId || "")));
+          const momo = stores.filter((store: any) =>
+            !store.deletedAt &&
+            store.isActive === true &&
+            store.isApproved === true &&
+            store.payoutType === "mobile_money",
+          );
+          const configured = momo.filter((store: any) =>
+            /^ACCT_[A-Z0-9]+$/.test(normalizePaystackSubaccountCode(store.paystackSubaccountId)),
+          );
+          const missingCodes = Array.from(new Set(configured
+            .map((store: any) => normalizePaystackSubaccountCode(store.paystackSubaccountId))
+            .filter((code: string) => !accountsByCode.has(normalizePaystackSubaccountCode(code)))));
+          const directLookups = await Promise.all(missingCodes.map(async (code) => {
+            try {
+              const response = await fetch(`https://api.paystack.co/subaccount/${encodeURIComponent(code)}`, {
+                headers,
+                signal: AbortSignal.timeout(10000),
+              });
+              const body: any = await response.json().catch(() => ({}));
+              if (response.ok && body?.status === true && body?.data?.subaccount_code) {
+                return { code, account: body.data, error: null };
+              }
+              if (response.status === 404 || response.status === 400) {
+                return { code, account: null, error: null };
+              }
+              return { code, account: null, error: String(body?.message || `Paystack returned ${response.status}`) };
+            } catch (error: any) {
+              return { code, account: null, error: String(error?.message || "Paystack lookup failed") };
+            }
+          }));
+          for (const lookup of directLookups) {
+            if (lookup.account) accountsByCode.set(normalizePaystackSubaccountCode(lookup.code), lookup.account);
+          }
+          const lookupFailures = directLookups.filter((lookup) => lookup.error).length;
+          if (lookupFailures) {
+            result.problems.push(`Could not directly verify ${lookupFailures} configured Paystack subaccount(s). Retry the check when Paystack is reachable.`);
+          }
           result.sellersWithMomo = momo.length;
           result.sellersConfiguredForSplit = configured.length;
           result.sellersReadyForSplit = configured.filter((store: any) => {
-            const account = accountsByCode.get(String(store.paystackSubaccountId));
+            const account = accountsByCode.get(normalizePaystackSubaccountCode(store.paystackSubaccountId));
             const details = normalizeMomoDetails(store.payoutDetails);
             const currency = String(account?.currency || "").trim().toUpperCase();
             return store.isPayoutVerified === true &&
@@ -29505,7 +29540,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
               normalizeGhanaMobileMoneyProvider(account?.settlement_bank) === details?.provider;
           }).length;
           result.sellersMismatchedPaystackSubaccount = configured.filter((store: any) => {
-            const account = accountsByCode.get(String(store.paystackSubaccountId));
+            const account = accountsByCode.get(normalizePaystackSubaccountCode(store.paystackSubaccountId));
             if (!account) return false;
             const details = normalizeMomoDetails(store.payoutDetails);
             const currency = String(account?.currency || "").trim().toUpperCase();
@@ -29515,7 +29550,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
               normalizeGhanaMobileMoneyProvider(account?.settlement_bank) !== details.provider;
           }).length;
           result.sellersMissingPaystackSubaccount = configured.filter(
-            (store: any) => !accountsByCode.has(String(store.paystackSubaccountId)),
+            (store: any) => !accountsByCode.has(normalizePaystackSubaccountCode(store.paystackSubaccountId)),
           ).length;
           if (result.sellersMissingPaystackSubaccount > 0) {
             result.problems.push(`${result.sellersMissingPaystackSubaccount} configured seller subaccount(s) were not found in this Paystack account.`);

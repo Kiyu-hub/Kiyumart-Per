@@ -6,6 +6,7 @@ import { registerRoutes } from "../routes";
 import { storage } from "../storage";
 import { generateToken } from "../auth";
 import { paystackService } from "../paystack";
+import { db } from "../../db";
 import { deactivateSubaccountIfOrphaned } from "../sellerAccountReconciliation";
 
 const admin = {
@@ -33,6 +34,8 @@ async function run() {
   const originalUpdateStore = storageAny.updateStore;
   const originalUpdateSubaccount = paystackService.updateSubaccount;
   const originalFetch = globalThis.fetch;
+  const dbAny = db as any;
+  const originalDbSelect = dbAny.select;
   let stores: any[] = [];
   let remoteAccounts = [account];
   let paystackDeactivationCalls = 0;
@@ -60,7 +63,20 @@ async function run() {
     return { status: true, data: { subaccount_code: code, active: data.active } };
   };
   globalThis.fetch = (async (input, init) => {
-    if (String(input).startsWith("https://api.paystack.co/")) {
+    const url = String(input);
+    if (url === "https://api.paystack.co/balance") {
+      return new Response(JSON.stringify({
+        status: true,
+        data: [{ currency: "GHS", balance: 10000 }],
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    if (url.endsWith("/subaccount/ACCT_HEALTHONLY")) {
+      return new Response(JSON.stringify({
+        status: true,
+        data: { ...account, subaccount_code: "ACCT_HEALTHONLY" },
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    if (url.startsWith("https://api.paystack.co/")) {
       return new Response(JSON.stringify({
         status: true,
         data: remoteAccounts,
@@ -259,14 +275,66 @@ async function run() {
     if (response.status !== 200 || body.deactivated !== 1 || remoteAccounts[0].active !== false) {
       throw new Error("An unlinked KiyuMart seller subaccount should be deactivated.");
     }
+
+    stores = [
+      {
+        id: "store-health-active",
+        payoutType: "mobile_money",
+        payoutDetails: { provider: "mtn", mobileNumber: "0241234567" },
+        paystackSubaccountId: " ACCT_HEALTHONLY ",
+        isPayoutVerified: true,
+        isActive: true,
+        isApproved: true,
+        deletedAt: null,
+      },
+      {
+        id: "store-health-inactive",
+        payoutType: "mobile_money",
+        paystackSubaccountId: "ACCT_INACTIVE",
+        isPayoutVerified: false,
+        isActive: false,
+        isApproved: true,
+        deletedAt: null,
+      },
+      {
+        id: "store-health-deleted",
+        payoutType: "mobile_money",
+        paystackSubaccountId: "ACCT_DELETED",
+        isPayoutVerified: false,
+        isActive: true,
+        isApproved: true,
+        deletedAt: new Date(),
+      },
+    ];
+    remoteAccounts = [];
+    dbAny.select = () => ({
+      from() { return this; },
+      where() { return this; },
+      orderBy() { return this; },
+      limit: async () => [],
+    });
+    response = await fetch(`${base}/api/admin/paystack/health`, { headers });
+    body = await response.json();
+    if (
+      response.status !== 200 ||
+      body.sellersWithMomo !== 1 ||
+      body.sellersConfiguredForSplit !== 1 ||
+      body.sellersReadyForSplit !== 1 ||
+      body.sellersMissingPaystackSubaccount !== 0
+    ) {
+      throw new Error(`Paystack health should ignore inactive/deleted stores and directly verify listed-code misses: ${response.status} ${JSON.stringify(body)}`);
+    }
   } finally {
+    server.closeAllConnections();
     await new Promise<void>((resolve) => server.close(() => resolve()));
+    await new Promise<void>((resolve) => setTimeout(resolve, 200));
     storageAny.getUser = originalGetUser;
     storageAny.getPlatformSettings = originalGetPlatformSettings;
     storageAny.getStores = originalGetStores;
     storageAny.updateStore = originalUpdateStore;
     (paystackService as any).updateSubaccount = originalUpdateSubaccount;
     globalThis.fetch = originalFetch;
+    dbAny.select = originalDbSelect;
   }
 
   console.log("seller-account-reconciliation.test passed");

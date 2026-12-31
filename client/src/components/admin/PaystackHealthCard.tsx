@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Loader2, CheckCircle2, AlertTriangle, RefreshCw } from "lucide-react";
 
@@ -29,11 +29,26 @@ function Row({ label, value, ok }: { label: string; value: string; ok?: boolean 
   );
 }
 
-/** Read-only Paystack status for the super admin: keys, mode, currency, split readiness. */
+/** Paystack status for admins: keys, mode, currency and seller split readiness. */
 export default function PaystackHealthCard() {
+  const queryClient = useQueryClient();
   const { data, isFetching, refetch, error } = useQuery<Health>({
     queryKey: ["/api/admin/paystack/health"],
     staleTime: 60_000,
+  });
+  const reconcile = useMutation({
+    mutationFn: async () => {
+      const response = await fetch("/api/admin/paystack/reconcile-seller-accounts", {
+        method: "POST",
+        credentials: "include",
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload?.error || `Seller account reconciliation failed (${response.status})`);
+      return payload as { message?: string };
+    },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["/api/admin/paystack/health"] });
+    },
   });
 
   return (
@@ -43,13 +58,27 @@ export default function PaystackHealthCard() {
           <h4 className="text-sm font-semibold">Payment check</h4>
           <p className="text-xs text-muted-foreground">Checks your Paystack keys and seller splits. Nothing is charged.</p>
         </div>
-        <Button type="button" variant="outline" size="sm" onClick={() => refetch()} disabled={isFetching}>
-          {isFetching ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
-          <span className="ml-2">Check again</span>
-        </Button>
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => reconcile.mutate()}
+            disabled={!data?.keysAccepted || reconcile.isPending}
+          >
+            {reconcile.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
+            <span className="ml-2">Reconcile seller accounts</span>
+          </Button>
+          <Button type="button" variant="outline" size="sm" onClick={() => refetch()} disabled={isFetching}>
+            {isFetching ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
+            <span className="ml-2">Check again</span>
+          </Button>
+        </div>
       </div>
 
       {error ? <p className="text-sm text-red-600">Could not run the check. Try again.</p> : null}
+      {reconcile.error ? <p role="alert" className="mb-2 text-sm text-red-600">{reconcile.error.message}</p> : null}
+      {reconcile.data?.message ? <p role="status" className="mb-2 text-sm text-muted-foreground">{reconcile.data.message}</p> : null}
       {!data && isFetching ? <p className="text-sm text-muted-foreground">Checking…</p> : null}
 
       {data ? (
@@ -90,6 +119,9 @@ export default function PaystackHealthCard() {
           />
           <p className="mt-2 text-xs text-muted-foreground">
             Checkout sends per-order flat shares. Subaccount percentage settings are a fallback, not the live order split rule.
+          </p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Reconciliation links only unique active Paystack wallets that match the seller’s saved number and network. Orphaned KiyuMart subaccounts may be disabled.
           </p>
           {data.lastPaystackRefusal ? (
             <p className="text-xs text-muted-foreground mt-2">
